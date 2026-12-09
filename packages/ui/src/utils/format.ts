@@ -181,6 +181,34 @@ function signedFigure(n: number, decimals: number, plus: boolean): string {
 }
 
 /**
+ * Plain grouped number (en-IN, true minus `\u2212`, optional `+`), returning
+ * `fallback` (`—`) when missing or non-finite.
+ */
+export function formatNumber(
+  value: number | string | null | undefined,
+  opts: { decimals?: number; plus?: boolean; fallback?: string } = {},
+): string {
+  if (value == null || value === '') return opts.fallback ?? NOT_A_FIGURE;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return opts.fallback ?? NOT_A_FIGURE;
+  return signedFigure(n, opts.decimals ?? 2, opts.plus ?? false);
+}
+
+/** Percentage with en-IN grouping and true minus (`18.2%`, `−3.0%`, `+4.5%`). */
+export function formatPercent(
+  value: number | string | null | undefined,
+  opts: { decimals?: number; plus?: boolean; fallback?: string } = {},
+): string {
+  const fallback = opts.fallback ?? NOT_A_FIGURE;
+  const formatted = formatNumber(value, {
+    decimals: opts.decimals ?? 1,
+    plus: opts.plus,
+    fallback,
+  });
+  return formatted === fallback ? fallback : `${formatted}%`;
+}
+
+/**
  * A density figure in kg/m³ without its unit, where the label or column names
  * it: 1 decimal like `formatQuantity` (`741.2`). `plus` signs a change (`+0.6`,
  * `−5.3`; one that rounds to zero reads `0.0`). A missing reading is `—`.

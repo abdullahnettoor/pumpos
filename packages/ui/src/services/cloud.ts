@@ -26,6 +26,8 @@ import {
   AttendantReportFilters,
   DecantationReport,
   DecantationReportFilters,
+  ProductSalesQuery,
+  ProductSalesReport,
   BusinessDayList,
   InsightsAttendantVariance,
   InsightsCreditHealth,
@@ -1078,6 +1080,21 @@ export class CloudShiftService {
     });
     if (filters.attendantId) query.set('attendantId', filters.attendantId);
     return request<AttendantHandoverReport>(`/reports/attendant-handovers?${query.toString()}`);
+  }
+
+  /** Product-wise Sales report (R01, behind `reports.wave1`). */
+  async getProductSalesReport(filters: ProductSalesQuery): Promise<ProductSalesReport> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    if (filters.category) query.set('category', filters.category);
+    if (filters.productId) query.set('productId', filters.productId);
+    if (filters.shiftId) query.set('shiftId', filters.shiftId);
+    if (filters.nozzleId) query.set('nozzleId', filters.nozzleId);
+    if (filters.attendantId) query.set('attendantId', filters.attendantId);
+    return request<ProductSalesReport>(`/reports/product-sales?${query.toString()}`);
   }
 
   /**

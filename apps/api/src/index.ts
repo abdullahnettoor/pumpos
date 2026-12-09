@@ -68,6 +68,7 @@ type Bindings = {
   SUPABASE_DIRECT_URL?: string;
   ENVIRONMENT?: string;
   ALLOW_DEMO_ORGS?: string;
+  FEATURE_FLAGS?: string;
   // Supabase Auth Admin (Phase A). Server-only secrets used to provision staff
   // login accounts, reset passwords, and ban/unban users. Set via:
   //   wrangler secret put SUPABASE_SECRET_KEY

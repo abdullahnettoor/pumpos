@@ -6,7 +6,13 @@ import { DailyDssrView } from './DailyDssrView.js';
 import { DSR_LABEL } from '@pump/shared';
 import { principalFor } from '../access/effectivePrincipal.js';
 import { PageFrame } from './page-frame/index.js';
-import { ROUTES } from '../nav-intent/routes.js';
+import {
+  ROUTES,
+  PRODUCT_SALES_ROUTE,
+  isReportsSubRoute,
+  parseProductSalesRoute,
+} from '../nav-intent/routes.js';
+import type { RouteNavigate } from '../nav-intent/useRoutePath.js';
 import type { NavIntent } from '../nav-intent/store.js';
 import { DsrListPanel } from './reports/DsrListPanel.js';
 import { ExpenseRegister } from './reports/ExpenseRegister.js';
@@ -17,6 +23,7 @@ import { ReportsNav, type ReportsNavGroup, type ReportsNavItem } from './reports
 import { ProfitLossView } from './reports/ProfitLossView.js';
 import { AttendantHandoverReportPanel } from './reports/AttendantHandoverReportPanel.js';
 import { DecantationReportPanel } from './reports/DecantationReportPanel.js';
+import { ProductSalesPanel } from './reports/ProductSalesPanel.js';
 import { useAccess } from '../query/hooks.js';
 import {
   lockedFeatureLocked,
@@ -24,6 +31,7 @@ import {
   lockedFeatureVisible,
 } from '../access/lockedFeatureState.js';
 import { ATTENDANT_REPORT_CAPABILITY, can, resolveBusinessDate } from '@pump/shared';
+import { isFeatureEnabled } from '../utils/featureFlags.js';
 import { useRunTask } from '../utils/runTask.js';
 import { officeSubmitKeys } from '../office-records/submitKeys.js';
 import { dailyDssrPreviewQuery, invalidateAfterDssrGenerate } from '../query/hooks.js';
@@ -35,6 +43,9 @@ interface ReportsOverviewProps {
   userRole: 'Owner' | 'Manager' | 'Accountant' | 'Staff';
   /** Leaves Reports for another page (a cash & bank row opens its account on Accounts). */
   onNavigate?: (path: string, intent?: NavIntent) => void;
+  /** Current route (`#/reports/...`) so report filters and bookmarks resolve cleanly. */
+  route?: string;
+  onRouteChange?: RouteNavigate;
 }
 
 /**
@@ -44,6 +55,7 @@ interface ReportsOverviewProps {
  */
 type ReportsTab =
   | 'daily-dssr'
+  | 'product-sales'
   | 'attendant-handovers'
   | 'decantations'
   | 'pnl'
@@ -56,6 +68,8 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   selectedStation,
   userRole,
   onNavigate,
+  route,
+  onRouteChange,
 }) => {
   const qc = useQueryClient();
   const runTask = useRunTask();
@@ -67,6 +81,8 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   // One decision drives both the tab and its panel, so they cannot disagree.
   const { data: access } = useAccess();
   const attendantReport = lockedFeatureState(access, ATTENDANT_REPORT_CAPABILITY);
+  const canViewReports = can(principalFor(userRole), 'reports.view');
+  const showProductSales = isFeatureEnabled('reports.wave1') && canViewReports;
   /*
    * Two axes, as the server checks them. The Role must allow it, or the tab
    * would 403 on click. A locked report still shows, with a lock (#605): the
@@ -77,14 +93,35 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const showAttendantReport =
     can(principalFor(userRole), 'reports.attendant') && lockedFeatureVisible(attendantReport);
   const { intent, token: intentToken } = useNavIntentEntry();
+  const routeProductSales = !!route && parseProductSalesRoute(route) !== null;
+  const routeHiddenReport =
+    !!route && isReportsSubRoute(route) && !(routeProductSales && showProductSales);
+
+  useEffect(() => {
+    if (routeHiddenReport && onRouteChange) {
+      onRouteChange(ROUTES.reports, { replace: true });
+    }
+  }, [routeHiddenReport, onRouteChange]);
+
   const activeTab: ReportsTab = intent?.openDssrDate
     ? 'daily-dssr'
     : intent?.openReportsTab === 'gst'
       ? 'gst'
-      : selectedTab;
+      : routeProductSales && showProductSales
+        ? 'product-sales'
+        : selectedTab === 'product-sales' && !showProductSales
+          ? 'daily-dssr'
+          : selectedTab;
   const setActiveTab = (tab: ReportsTab) => {
     clearNavIntent();
     setSelectedTab(tab);
+    if (onRouteChange) {
+      if (tab === 'product-sales' && showProductSales) {
+        onRouteChange(PRODUCT_SALES_ROUTE);
+      } else if (route && isReportsSubRoute(route)) {
+        onRouteChange(ROUTES.reports);
+      }
+    }
   };
   const [activeDailyDssr, setActiveDailyDssr] = useState<any | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(() =>
@@ -179,6 +216,15 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
       heading: 'Sales',
       items: [
         { id: 'daily-dssr', label: DSR_LABEL, concept: 'dssr' },
+        ...(showProductSales
+          ? [
+              {
+                id: 'product-sales',
+                label: 'Product-wise sales',
+                concept: 'product-sales',
+              } satisfies ReportsNavItem<ReportsTab>,
+            ]
+          : []),
         ...(showAttendantReport
           ? [
               {
@@ -306,6 +352,14 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
 
           {activeTab === 'decantations' && can(principalFor(userRole), 'reports.view') && (
             <DecantationReportPanel selectedStation={selectedStation} />
+          )}
+
+          {activeTab === 'product-sales' && showProductSales && (
+            <ProductSalesPanel
+              selectedStation={selectedStation}
+              route={route}
+              onRouteChange={onRouteChange}
+            />
           )}
         </div>
       </div>

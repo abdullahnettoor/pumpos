@@ -73,6 +73,23 @@ export function formatCalendarRange(from: string, to: string): string {
 }
 
 /**
+ * Short label for a Business Date range: `"Sep 2026"` when `from..to` is a full
+ * calendar month, otherwise `formatCalendarRange(from, to)`.
+ */
+export function formatBusinessRangeLabel(from: string, to: string): string {
+  const a = CALENDAR_DATE.exec(from);
+  const b = CALENDAR_DATE.exec(to);
+  if (!a || !b) return `${from} – ${to}`;
+  const [ay, am, ad] = [Number(a[1]), Number(a[2]), Number(a[3])];
+  const [by, bm, bd] = [Number(b[1]), Number(b[2]), Number(b[3])];
+  if (ay === by && am === bm && ad === 1) {
+    const lastDay = new Date(Date.UTC(ay, am, 0)).getUTCDate();
+    if (bd === lastDay) return `${SHORT_MONTH_NAMES[am - 1]} ${ay}`;
+  }
+  return formatCalendarRange(from, to);
+}
+
+/**
  * The calendar day of an instant on a clock: `timeZone`, or this device's
  * zone when omitted. Null for an invalid date.
  */

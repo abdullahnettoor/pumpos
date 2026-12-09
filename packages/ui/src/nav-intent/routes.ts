@@ -75,6 +75,65 @@ export function accountRoute(accountId: string, range?: RouteRange | null): stri
   return `${path}?${new URLSearchParams({ from: range.from, to: range.to }).toString()}`;
 }
 
+export interface ProductSalesRouteFilters {
+  from?: string;
+  to?: string;
+  category?: string;
+  productId?: string;
+  shiftId?: string;
+  nozzleId?: string;
+  attendantId?: string;
+}
+
+export const PRODUCT_SALES_ROUTE = `${ROUTES.reports}/product-sales`;
+
+/** Product-wise Sales sub-route with optional filter query parameters (#735). */
+export function productSalesRoute(filters?: ProductSalesRouteFilters): string {
+  if (!filters) return PRODUCT_SALES_ROUTE;
+  const params = new URLSearchParams();
+  if (
+    filters.from &&
+    filters.to &&
+    isCalendarDate(filters.from) &&
+    isCalendarDate(filters.to) &&
+    filters.from <= filters.to
+  ) {
+    params.set('from', filters.from);
+    params.set('to', filters.to);
+  }
+  if (filters.category) params.set('category', filters.category);
+  if (filters.productId) params.set('productId', filters.productId);
+  if (filters.shiftId) params.set('shiftId', filters.shiftId);
+  if (filters.nozzleId) params.set('nozzleId', filters.nozzleId);
+  if (filters.attendantId) params.set('attendantId', filters.attendantId);
+  const qs = params.toString();
+  return qs ? `${PRODUCT_SALES_ROUTE}?${qs}` : PRODUCT_SALES_ROUTE;
+}
+
+/** Parse `/reports/product-sales?...` into its validated filters, or null for any other path. */
+export function parseProductSalesRoute(path: string): ProductSalesRouteFilters | null {
+  const [bare, query = ''] = path.split('?');
+  if (bare !== PRODUCT_SALES_ROUTE) return null;
+  const params = new URLSearchParams(query);
+  const from = params.get('from') ?? '';
+  const to = params.get('to') ?? '';
+  const hasRange = isCalendarDate(from) && isCalendarDate(to) && from <= to;
+  return {
+    ...(hasRange ? { from, to } : {}),
+    category: params.get('category') || undefined,
+    productId: params.get('productId') || undefined,
+    shiftId: params.get('shiftId') || undefined,
+    nozzleId: params.get('nozzleId') || undefined,
+    attendantId: params.get('attendantId') || undefined,
+  };
+}
+
+/** True for any `/reports/<subpath>` address below the Reports overview. */
+export function isReportsSubRoute(path: string): boolean {
+  const [bare] = path.split('?');
+  return bare.startsWith(`${ROUTES.reports}/`) && bare.length > `${ROUTES.reports}/`.length;
+}
+
 /**
  * The account and period an account route names, or null for any other path.
  * A period that is not two dates in order is dropped (the page shows its

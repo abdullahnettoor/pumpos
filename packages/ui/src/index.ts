@@ -13,6 +13,9 @@ export {
   pageRoute,
   accountRoute,
   parseAccountRoute,
+  PRODUCT_SALES_ROUTE,
+  productSalesRoute,
+  parseProductSalesRoute,
   navTarget,
   NAV_PAGES,
   NAV_GROUPS,
@@ -203,12 +206,15 @@ export {
   MINUS,
   formatSignedMoney,
   signedMoneyParts,
+  formatNumber,
+  formatPercent,
   formatQuantity,
   formatDensity,
   formatTemperature,
   formatCompactMoney,
   formatDateSpan,
 } from './utils/format.js';
+export { isFeatureEnabled } from './utils/featureFlags.js';
 // signedMoneyParts / FigureSign / SignedFigure: the variance vocabulary (utils/variance.ts, #518) builds on them.
 export type { FigureSign, SignedFigure } from './utils/format.js';
 export { MONEY_TERMS } from './utils/moneyTerms.js';
@@ -288,6 +294,7 @@ export type { DecantationRow } from './components/inventory/decantation/decantat
 export { keepsIdempotencyKey } from './utils/idempotency.js';
 export { keyForBody, newSaveKey, resetSaveKey, type SaveKey } from './utils/saveKey.js';
 export { DecantationReportPanel } from './components/reports/DecantationReportPanel.js';
+export { ProductSalesPanel } from './components/reports/ProductSalesPanel.js';
 export * from './components/inventory/density/index.js';
 
 export * from './theme/index.js';

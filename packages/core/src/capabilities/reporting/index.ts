@@ -24,3 +24,6 @@ export * from './payables/get-payables.js';
 export * from './decantation-report/ports.js';
 export * from './decantation-report/compose.js';
 export * from './decantation-report/get-decantation-report.js';
+export * from './product-sales/ports.js';
+export * from './product-sales/compose.js';
+export * from './product-sales/get-product-sales-report.js';
