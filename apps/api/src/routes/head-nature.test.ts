@@ -32,6 +32,7 @@ const headRow = (nature: string) => ({
   organizationId: ORG,
   name: 'Generator Diesel',
   nature,
+  kind: nature,
   isSystem: true,
   taxConfig: null,
   isActive: true,
@@ -143,27 +144,29 @@ describe.each([
   {
     path: 'expenses',
     table: schema.expenses,
-    row: (nature: string | null) => ({
+    row: (nature: string | null, kind: string | null = null) => ({
       expense: { id: 'e1', amount: '10' },
       categoryName: 'X',
       categoryNature: nature,
+      categoryKind: kind,
     }),
   },
   {
     path: 'income',
     table: schema.otherIncome,
-    row: (nature: string | null) => ({
+    row: (nature: string | null, kind: string | null = null) => ({
       id: 'i1',
       amount: '10',
       categoryName: 'X',
       categoryNature: nature,
+      categoryKind: kind,
     }),
   },
 ])('GET /transactions/$path: the head Type on each entry', (list) => {
-  const read = async (nature: string | null) => {
+  const read = async (nature: string | null, kind: string | null = null) => {
     const app = new Hono<{ Variables: { db: any; user: any } }>();
     app.use('*', async (c, next) => {
-      c.set('db', fakeDb([], list.table, [list.row(nature)], false));
+      c.set('db', fakeDb([], list.table, [list.row(nature, kind)], false));
       c.set('user', {
         id: 'u',
         email: 'u@e.com',
@@ -184,6 +187,11 @@ describe.each([
     expect((await read('INDIRECT')).categoryNature).toBe('INDIRECT');
   });
 
+  it('prefers canonical kind when it conflicts with legacy nature', async () => {
+    expect((await read('INDIRECT', 'DIRECT')).categoryKind).toBe('DIRECT');
+    expect((await read('DIRECT', 'INDIRECT')).categoryKind).toBe('INDIRECT');
+  });
+
   it('reads an entry whose head is gone as Indirect', async () => {
     expect((await read(null)).categoryNature).toBe('INDIRECT');
   });
@@ -193,8 +201,20 @@ describe.each(KINDS)('$kind heads: Type (Direct / Indirect)', (k) => {
   it('defaults the Type to INDIRECT on create', async () => {
     const r = await call(k, 'Owner', 'POST', { name: 'Tea' });
     expect(r.status).toBe(200);
-    expect(r.saved).toMatchObject({ name: 'Tea', nature: 'INDIRECT', isSystem: false });
-    expect(r.data.nature).toBe('INDIRECT');
+    expect(r.saved).toMatchObject({
+      name: 'Tea',
+      nature: 'INDIRECT',
+      kind: 'INDIRECT',
+      isSystem: false,
+    });
+    expect(r.data).toMatchObject({ nature: 'INDIRECT', kind: 'INDIRECT' });
+  });
+
+  it('accepts the requested title-case kind alias and stores it with nature', async () => {
+    const r = await call(k, 'Owner', 'POST', { name: 'Kind Diesel', kind: 'Direct' });
+    expect(r.status).toBe(200);
+    expect(r.saved).toMatchObject({ nature: 'DIRECT', kind: 'DIRECT', isSystem: false });
+    expect(r.data).toMatchObject({ nature: 'DIRECT', kind: 'DIRECT' });
   });
 
   it('accepts DIRECT on create and records it on the event', async () => {
@@ -216,11 +236,18 @@ describe.each(KINDS)('$kind heads: Type (Direct / Indirect)', (k) => {
     });
   });
 
+  it('accepts an Indirect kind-only update and synchronizes legacy nature', async () => {
+    const r = await call(k, 'Owner', 'PUT', { kind: 'Indirect' }, [headRow('DIRECT')]);
+    expect(r.status).toBe(200);
+    expect(r.set).toMatchObject({ nature: 'INDIRECT', kind: 'INDIRECT' });
+    expect(r.data).toMatchObject({ nature: 'INDIRECT', kind: 'INDIRECT' });
+  });
+
   it('returns the Type on the list', async () => {
     const r = await call(k, 'Staff', 'GET', undefined, [headRow('DIRECT')]);
     expect(r.status).toBe(200);
     expect(r.data).toEqual([
-      expect.objectContaining({ name: 'Generator Diesel', nature: 'DIRECT' }),
+      expect.objectContaining({ name: 'Generator Diesel', nature: 'DIRECT', kind: 'DIRECT' }),
     ]);
   });
 

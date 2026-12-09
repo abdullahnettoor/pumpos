@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DEFAULT_HEAD_NATURE, HEAD_NATURES } from '@pump/shared';
+import { DEFAULT_HEAD_NATURE, categoryKindOf } from '@pump/shared';
 import type { HeadNature } from '@pump/shared';
 import {
   BusinessEvents,
@@ -25,6 +25,7 @@ export interface Head {
   organizationId: string;
   name: string;
   nature: HeadNature;
+  kind: HeadNature;
   isSystem: boolean;
   /** Income heads only: GST treatment. */
   taxConfig?: Record<string, unknown> | null;
@@ -52,11 +53,16 @@ const nameSchema = z
   .min(1, 'Category name is required')
   .max(MAX_NAME, `Category name is too long (max ${MAX_NAME})`);
 
-const natureSchema = z.enum(HEAD_NATURES, { message: 'Type must be DIRECT or INDIRECT' });
+const natureSchema = z
+  .enum(['DIRECT', 'INDIRECT', 'Direct', 'Indirect'], {
+    message: 'Type must be DIRECT or INDIRECT',
+  })
+  .transform((value) => categoryKindOf(value));
 
 const createSchema = z.object({
   name: nameSchema,
   nature: natureSchema.optional(),
+  kind: natureSchema.optional(),
   taxConfig: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
@@ -64,13 +70,20 @@ const updateSchema = z.object({
   id: z.string().min(1),
   name: nameSchema.optional(),
   nature: natureSchema.optional(),
+  kind: natureSchema.optional(),
   taxConfig: z.record(z.string(), z.unknown()).nullable().optional(),
   isActive: z.boolean().optional(),
 });
 
 /** `nature` is widened to string: the use-case validates it and refuses an unknown value. */
-export type CreateHeadCommand = Omit<z.input<typeof createSchema>, 'nature'> & { nature?: string };
-export type UpdateHeadCommand = Omit<z.input<typeof updateSchema>, 'nature'> & { nature?: string };
+export type CreateHeadCommand = Omit<z.input<typeof createSchema>, 'nature' | 'kind'> & {
+  nature?: string;
+  kind?: string;
+};
+export type UpdateHeadCommand = Omit<z.input<typeof updateSchema>, 'nature' | 'kind'> & {
+  nature?: string;
+  kind?: string;
+};
 
 const EVENTS = {
   expense: {
@@ -107,11 +120,13 @@ export class CreateHead implements UseCase<CreateHeadCommand, Head> {
     if (await this.deps.heads.existsByName(ctx.organizationId, cmd.name))
       return err(duplicateName());
 
+    const type = cmd.kind ?? cmd.nature ?? DEFAULT_HEAD_NATURE;
     const head: Head = {
       id: ctx.ids.newId(),
       organizationId: ctx.organizationId,
       name: cmd.name,
-      nature: cmd.nature ?? DEFAULT_HEAD_NATURE,
+      nature: type,
+      kind: type,
       isSystem: false,
       ...(this.kind === 'income' ? { taxConfig: cmd.taxConfig ?? null, isActive: true } : {}),
     };
@@ -123,7 +138,13 @@ export class CreateHead implements UseCase<CreateHeadCommand, Head> {
         eventType: events.created,
         aggregateType: events.aggregateType,
         aggregateId: head.id,
-        payload: { categoryId: head.id, kind: this.kind, name: head.name, nature: head.nature },
+        payload: {
+          categoryId: head.id,
+          kind: this.kind,
+          categoryKind: head.kind,
+          name: head.name,
+          nature: head.nature,
+        },
       }),
     ]);
     return ok(head);
@@ -145,6 +166,7 @@ export class UpdateHead implements UseCase<UpdateHeadCommand, Head> {
     const touched =
       cmd.name !== undefined ||
       cmd.nature !== undefined ||
+      cmd.kind !== undefined ||
       (income && (cmd.taxConfig !== undefined || cmd.isActive !== undefined));
     if (!touched) return err(validationError('Nothing to update'));
 
@@ -159,10 +181,12 @@ export class UpdateHead implements UseCase<UpdateHeadCommand, Head> {
       return err(duplicateName());
     }
 
+    const type = cmd.kind ?? cmd.nature;
     const updated: Head = {
       ...existing,
       name: cmd.name ?? existing.name,
-      nature: cmd.nature ?? existing.nature,
+      nature: type ?? existing.nature,
+      kind: type ?? existing.kind ?? existing.nature,
       ...(income
         ? {
             taxConfig: cmd.taxConfig !== undefined ? cmd.taxConfig : existing.taxConfig,
@@ -183,6 +207,7 @@ export class UpdateHead implements UseCase<UpdateHeadCommand, Head> {
           kind: this.kind,
           name: updated.name,
           nature: { before: existing.nature, after: updated.nature },
+          categoryKind: { before: existing.kind ?? existing.nature, after: updated.kind },
         },
       }),
     ]);

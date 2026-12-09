@@ -439,8 +439,8 @@ dssrRouter.get('/profit-loss', async (c) => {
              SUM(direct_income + indirect_income)::float8 AS "otherIncome"
       FROM (
         SELECT e.entry_date,
-               CASE WHEN c.nature = 'DIRECT' THEN e.amount ELSE 0 END AS direct_expense,
-               CASE WHEN c.nature = 'DIRECT' THEN 0 ELSE e.amount END AS indirect_expense,
+               CASE WHEN c.kind = 'DIRECT' THEN e.amount ELSE 0 END AS direct_expense,
+               CASE WHEN c.kind = 'DIRECT' THEN 0 ELSE e.amount END AS indirect_expense,
                0 AS direct_income, 0 AS indirect_income
           FROM expenses e
           LEFT JOIN expense_categories c ON c.id = e.category_id AND c.organization_id = e.organization_id
@@ -448,8 +448,8 @@ dssrRouter.get('/profit-loss', async (c) => {
            AND e.entry_date BETWEEN ${from} AND ${to} AND e.status <> 'VOIDED'
         UNION ALL
         SELECT o.entry_date, 0, 0,
-               CASE WHEN c.nature = 'DIRECT' THEN o.amount ELSE 0 END,
-               CASE WHEN c.nature = 'DIRECT' THEN 0 ELSE o.amount END
+               CASE WHEN c.kind = 'DIRECT' THEN o.amount ELSE 0 END,
+               CASE WHEN c.kind = 'DIRECT' THEN 0 ELSE o.amount END
           FROM other_income o
           LEFT JOIN income_categories c ON c.id = o.category_id AND c.organization_id = o.organization_id
          WHERE o.organization_id = ${org} AND o.station_id = ${stationId}

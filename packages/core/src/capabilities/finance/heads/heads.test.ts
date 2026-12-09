@@ -28,9 +28,10 @@ const seeded = (over: Partial<Head> = {}): Head => ({
   id: 'h-1',
   organizationId: 'org-1',
   name: 'Generator Diesel',
-  nature: 'DIRECT',
   isSystem: true,
   ...over,
+  nature: over.kind ?? over.nature ?? 'DIRECT',
+  kind: over.kind ?? over.nature ?? 'DIRECT',
 });
 
 const KINDS: HeadKind[] = ['expense', 'income'];

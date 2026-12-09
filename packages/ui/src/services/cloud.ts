@@ -1317,7 +1317,11 @@ export class CloudTransactionService {
     return request<any>('/transactions/expense-categories');
   }
 
-  async createExpenseCategory(payload: { name: string; nature?: HeadNature }): Promise<any> {
+  async createExpenseCategory(payload: {
+    name: string;
+    nature?: HeadNature;
+    kind?: HeadNature;
+  }): Promise<any> {
     return request<any>('/transactions/expense-categories', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -1326,7 +1330,7 @@ export class CloudTransactionService {
 
   async updateExpenseCategory(
     id: string,
-    payload: { name?: string; nature?: HeadNature },
+    payload: { name?: string; nature?: HeadNature; kind?: HeadNature },
   ): Promise<any> {
     return request<any>(`/transactions/expense-categories/${id}`, {
       method: 'PUT',
@@ -1342,6 +1346,7 @@ export class CloudTransactionService {
     name: string;
     taxConfig?: Record<string, unknown> | null;
     nature?: HeadNature;
+    kind?: HeadNature;
   }): Promise<any> {
     return request<any>('/transactions/income-categories', {
       method: 'POST',
@@ -1356,6 +1361,7 @@ export class CloudTransactionService {
       taxConfig?: Record<string, unknown> | null;
       isActive?: boolean;
       nature?: HeadNature;
+      kind?: HeadNature;
     },
   ): Promise<any> {
     return request<any>(`/transactions/income-categories/${id}`, {

@@ -552,8 +552,22 @@ export interface ExpenseCategory {
   id: string;
   organizationId: string;
   name: string;
+  /** Legacy alias; kind is canonical for category classification. */
   nature: HeadNature;
+  kind: HeadNature;
   isSystem: boolean;
+}
+
+export interface IncomeCategory {
+  id: string;
+  organizationId: string;
+  name: string;
+  /** Legacy alias; kind is canonical for category classification. */
+  nature: HeadNature;
+  kind: HeadNature;
+  taxConfig: Record<string, unknown> | null;
+  isSystem: boolean;
+  isActive: boolean;
 }
 
 export interface Expense {

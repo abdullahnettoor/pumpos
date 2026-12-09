@@ -6,7 +6,7 @@ import {
   readStationLegal,
 } from '../infra/transaction-reference-sql.js';
 import { z } from 'zod';
-import { validateParams } from '../utils/validator.js';
+import { validateJson, validateParams } from '../utils/validator.js';
 import { and, desc, eq, gte, ilike, inArray, lte, ne, sql, type SQL } from 'drizzle-orm';
 import { schema, type DbClient } from '@pump/db';
 import {
@@ -14,7 +14,7 @@ import {
   DEFAULT_EXPENSE_HEADS,
   DEFAULT_INCOME_HEADS,
   hasOrganizationWideStationAccess,
-  headNatureOf,
+  categoryKindOf,
   ATTENDANT_PHONE_HANDOVER_CAPABILITY,
   isAttendant,
   isAuthorizedForStation,
@@ -1022,6 +1022,23 @@ transactionsRouter.get('/vehicles/search', async (c) => {
 // EXPENSE CATEGORIES
 // ====================================================
 
+const categoryKindSchema = z.enum(['DIRECT', 'INDIRECT', 'Direct', 'Indirect']);
+const categoryCreateSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  nature: categoryKindSchema.optional(),
+  kind: categoryKindSchema.optional(),
+  taxConfig: z.record(z.string(), z.unknown()).nullable().optional(),
+  isActive: z.boolean().optional(),
+});
+const categoryUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  nature: categoryKindSchema.optional(),
+  kind: categoryKindSchema.optional(),
+  taxConfig: z.record(z.string(), z.unknown()).nullable().optional(),
+  isActive: z.boolean().optional(),
+});
+const categoryParamsSchema = z.object({ id: z.string().uuid() });
+
 transactionsRouter.get('/expense-categories', async (c) => {
   const db = c.var.db;
   const user = c.var.user;
@@ -1037,6 +1054,7 @@ transactionsRouter.get('/expense-categories', async (c) => {
           organizationId: user.organizationId,
           name,
           nature,
+          kind: nature,
           isSystem: true,
         })),
       )
@@ -1046,7 +1064,14 @@ transactionsRouter.get('/expense-categories', async (c) => {
       .from(schema.expenseCategories)
       .where(eq(schema.expenseCategories.organizationId, user.organizationId));
   }
-  return c.json({ success: true, data: list });
+  return c.json({
+    success: true,
+    data: list.map((row) => ({
+      ...row,
+      kind: categoryKindOf(row.kind ?? row.nature),
+      nature: categoryKindOf(row.kind ?? row.nature),
+    })),
+  });
 });
 
 // Create a custom expense head (org-scoped, deduped by name). `nature` (Direct /
@@ -1054,6 +1079,7 @@ transactionsRouter.get('/expense-categories', async (c) => {
 transactionsRouter.post(
   '/expense-categories',
   writePolicyGuard('POST /transactions/expense-categories'),
+  validateJson(categoryCreateSchema),
   async (c) => {
     const user = c.var.user;
     if (!can(user, 'expenses.categories')) return forbiddenInsufficient(c);
@@ -1074,6 +1100,8 @@ transactionsRouter.post(
 transactionsRouter.put(
   '/expense-categories/:id',
   writePolicyGuard('PUT /transactions/expense-categories/:id'),
+  validateParams(categoryParamsSchema),
+  validateJson(categoryUpdateSchema),
   async (c) => {
     const user = c.var.user;
     if (!can(user, 'expenses.categories')) return forbiddenInsufficient(c);
@@ -1109,6 +1137,7 @@ transactionsRouter.get('/income-categories', async (c) => {
           organizationId: user.organizationId,
           name,
           nature,
+          kind: nature,
           isSystem: true,
         })),
       )
@@ -1118,12 +1147,20 @@ transactionsRouter.get('/income-categories', async (c) => {
       .from(schema.incomeCategories)
       .where(eq(schema.incomeCategories.organizationId, user.organizationId));
   }
-  return c.json({ success: true, data: list });
+  return c.json({
+    success: true,
+    data: list.map((row) => ({
+      ...row,
+      kind: categoryKindOf(row.kind ?? row.nature),
+      nature: categoryKindOf(row.kind ?? row.nature),
+    })),
+  });
 });
 
 transactionsRouter.post(
   '/income-categories',
   writePolicyGuard('POST /transactions/income-categories'),
+  validateJson(categoryCreateSchema),
   async (c) => {
     const user = c.var.user;
     if (!can(user, 'expenses.categories')) return forbiddenInsufficient(c);
@@ -1141,6 +1178,8 @@ transactionsRouter.post(
 transactionsRouter.put(
   '/income-categories/:id',
   writePolicyGuard('PUT /transactions/income-categories/:id'),
+  validateParams(categoryParamsSchema),
+  validateJson(categoryUpdateSchema),
   async (c) => {
     const user = c.var.user;
     if (!can(user, 'expenses.categories')) return forbiddenInsufficient(c);
@@ -1247,6 +1286,7 @@ transactionsRouter.get('/income', async (c) => {
       categoryId: schema.otherIncome.categoryId,
       categoryName: schema.incomeCategories.name,
       categoryNature: schema.incomeCategories.nature,
+      categoryKind: schema.incomeCategories.kind,
       fundingAccountId: schema.otherIncome.fundingAccountId,
       accountName: schema.financialAccounts.name,
       accountType: schema.financialAccounts.accountType,
@@ -1278,7 +1318,11 @@ transactionsRouter.get('/income', async (c) => {
   // The head's current Type, read live: re-classifying a head re-classifies its entries.
   return c.json({
     success: true,
-    data: rows.map((r) => ({ ...r, categoryNature: headNatureOf(r.categoryNature) })),
+    data: rows.map((r) => ({
+      ...r,
+      categoryKind: categoryKindOf(r.categoryKind ?? r.categoryNature),
+      categoryNature: categoryKindOf(r.categoryKind ?? r.categoryNature),
+    })),
   });
 });
 
@@ -1815,6 +1859,7 @@ transactionsRouter.get('/expenses', async (c) => {
       expense: schema.expenses,
       categoryName: schema.expenseCategories.name,
       categoryNature: schema.expenseCategories.nature,
+      categoryKind: schema.expenseCategories.kind,
       accountName: schema.financialAccounts.name,
       accountType: schema.financialAccounts.accountType,
     })
@@ -1831,7 +1876,8 @@ transactionsRouter.get('/expenses', async (c) => {
     data: rows.map((r) => ({
       ...r.expense,
       categoryName: r.categoryName ?? 'General',
-      categoryNature: headNatureOf(r.categoryNature),
+      categoryKind: categoryKindOf(r.categoryKind ?? r.categoryNature),
+      categoryNature: categoryKindOf(r.categoryKind ?? r.categoryNature),
       accountName: r.accountName,
       accountType: r.accountType,
     })),

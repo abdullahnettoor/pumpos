@@ -5,8 +5,10 @@
  */
 export const HEAD_NATURES = ['DIRECT', 'INDIRECT'] as const;
 export type HeadNature = (typeof HEAD_NATURES)[number];
+export type CategoryKind = HeadNature;
 
 export const DEFAULT_HEAD_NATURE: HeadNature = 'INDIRECT';
+export const DEFAULT_CATEGORY_KIND: CategoryKind = 'INDIRECT';
 
 export const HEAD_NATURE_LABEL: Record<HeadNature, string> = {
   DIRECT: 'Direct',
@@ -41,5 +43,15 @@ export const DEFAULT_INCOME_HEADS: readonly DefaultHead[] = [
 
 /** A head's Type as read from storage: anything missing or unknown is Indirect. */
 export function headNatureOf(value: unknown): HeadNature {
-  return value === 'DIRECT' ? 'DIRECT' : DEFAULT_HEAD_NATURE;
+  if (typeof value !== 'string') return DEFAULT_HEAD_NATURE;
+  return value === 'DIRECT' || value === 'Direct'
+    ? 'DIRECT'
+    : value === 'INDIRECT' || value === 'Indirect'
+      ? 'INDIRECT'
+      : DEFAULT_HEAD_NATURE;
+}
+
+/** Category kind compatibility alias. Accepts repository uppercase values and issue-API title-case values. */
+export function categoryKindOf(value: unknown): CategoryKind {
+  return headNatureOf(value);
 }

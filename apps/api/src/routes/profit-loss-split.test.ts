@@ -59,7 +59,7 @@ describe('profit-loss office totals', () => {
     const query = new PgDialect().sqlToQuery(statement as SQL);
     expect(query.sql).toMatch(/expense_categories/i);
     expect(query.sql).toMatch(/income_categories/i);
-    expect(query.sql).toMatch(/nature/i);
+    expect(query.sql).toMatch(/kind/i);
     expect(query.sql).toMatch(/organization_id/i);
     expect(query.params).toContain('org');
     expect(query.params).toContain('station');
