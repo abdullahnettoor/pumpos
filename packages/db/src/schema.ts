@@ -239,8 +239,12 @@ export const products = pgTable('products', {
   // Optional merchandise refinements: manufacturer/brand, finer category label,
   // and a selling price (MRP) used to prefill merchandise sales.
   brand: varchar('brand', { length: 150 }),
+  // Free text per organization (canonical spelling reused); 'Fuel' is reserved
+  // for tank fuels, which report as Fuel from product_type (#727).
   category: varchar('category', { length: 100 }),
   sellingPrice: numeric('selling_price', { precision: 12, scale: 2 }),
+  // Stock at or below this shows as Below reorder in the stock report (#727).
+  reorderLevel: numeric('reorder_level', { precision: 14, scale: 3 }),
   // Rolling weighted-average landed cost per unit (pre-tax for GST items where
   // input tax is creditable; tax-inclusive for fuel/VAT). Recomputed on each
   // purchase; seeded from opening cost at onboarding. Drives COGS / margin.

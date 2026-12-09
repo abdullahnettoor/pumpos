@@ -466,6 +466,7 @@ describe('ProductRepository.listCategories', () => {
       brand: null,
       category: 'Engine Oil',
       sellingPrice: null,
+      reorderLevel: null,
       costBasis: null,
       taxConfig: {},
       isActive: true,
@@ -486,6 +487,7 @@ describe('ProductRepository.listCategories', () => {
       brand: null,
       category: 'Coolant',
       sellingPrice: null,
+      reorderLevel: null,
       costBasis: null,
       taxConfig: {},
       isActive: false, // archived product
@@ -506,6 +508,7 @@ describe('ProductRepository.listCategories', () => {
       brand: null,
       category: null, // null category ignored
       sellingPrice: null,
+      reorderLevel: null,
       costBasis: null,
       taxConfig: {},
       isActive: true,
@@ -526,6 +529,7 @@ describe('ProductRepository.listCategories', () => {
       brand: null,
       category: 'Grease',
       sellingPrice: null,
+      reorderLevel: null,
       costBasis: null,
       taxConfig: {},
       isActive: true,
@@ -535,5 +539,68 @@ describe('ProductRepository.listCategories', () => {
 
     const categories = await repo.listCategories('org-1');
     expect(categories).toEqual(['Coolant', 'Engine Oil']);
+  });
+});
+
+describe('Fuel category and reorder level (#727)', () => {
+  const setup = () => {
+    const repo = new InMemoryProductRepo();
+    const events = new InProcessEventDispatcher({ store: new InMemoryEventStore() });
+    return { repo, events, ctx: makeContext() };
+  };
+  const adBlue = {
+    name: 'AdBlue 10 L',
+    code: 'ADB-10',
+    productType: 'ADDITIVE',
+    unit: 'Nos',
+  } as const;
+
+  it('refuses Fuel as the category of a non-fuel product', async () => {
+    const { repo, events, ctx } = setup();
+    const result = await new CreateProduct({ repository: repo, events }).execute(
+      { ...adBlue, category: ' fuel ' },
+      ctx,
+    );
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.message).toContain('kept for tank fuels');
+  });
+
+  it('lets a tank fuel carry the Fuel category', async () => {
+    const { repo, events, ctx } = setup();
+    const result = await new CreateProduct({ repository: repo, events }).execute(
+      { name: 'Petrol', code: 'MS', productType: 'FUEL', unit: 'L', category: 'Fuel' },
+      ctx,
+    );
+    expect(result.success).toBe(true);
+  });
+
+  it('refuses renaming a product to Fuel but still edits a legacy Fuel row', async () => {
+    const { repo, events, ctx } = setup();
+    const created = await new CreateProduct({ repository: repo, events }).execute(adBlue, ctx);
+    const id = created.success ? created.data.id : '';
+    const update = new UpdateProduct({ repository: repo, events });
+
+    expect((await update.execute({ id, category: 'Fuel' }, ctx)).success).toBe(false);
+
+    const legacy = await repo.findById(id, ctx.organizationId);
+    await repo.save({ ...legacy!, category: 'Fuel' });
+    expect((await update.execute({ id, sellingPrice: 450 }, ctx)).success).toBe(true);
+  });
+
+  it('stores, changes and clears the reorder level', async () => {
+    const { repo, events, ctx } = setup();
+    const created = await new CreateProduct({ repository: repo, events }).execute(
+      { ...adBlue, reorderLevel: 6 },
+      ctx,
+    );
+    expect(created.success && created.data.reorderLevel).toBe('6');
+    const id = created.success ? created.data.id : '';
+    const update = new UpdateProduct({ repository: repo, events });
+
+    const changed = await update.execute({ id, reorderLevel: '12.5' }, ctx);
+    expect(changed.success && changed.data.reorderLevel).toBe('12.5');
+    const cleared = await update.execute({ id, reorderLevel: null }, ctx);
+    expect(cleared.success && cleared.data.reorderLevel).toBeNull();
+    expect((await update.execute({ id, reorderLevel: -1 }, ctx)).success).toBe(false);
   });
 });

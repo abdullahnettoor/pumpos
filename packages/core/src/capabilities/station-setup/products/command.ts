@@ -16,6 +16,7 @@ export interface CreateProductCommand {
   brand?: string | null;
   category?: string | null;
   sellingPrice?: string | number | null;
+  reorderLevel?: string | number | null;
   /** Opening weighted-average cost per unit (seeds cost_basis at onboarding). */
   costBasis?: string | number | null;
   /** Opening stock quantity for merchandise (ITEM); posts an OpeningBalance movement. */
@@ -38,6 +39,7 @@ export interface UpdateProductCommand {
   brand?: string | null;
   category?: string | null;
   sellingPrice?: string | number | null;
+  reorderLevel?: string | number | null;
   taxConfig?: ProductTaxConfig;
   isActive?: boolean;
 }

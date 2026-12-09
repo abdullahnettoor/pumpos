@@ -184,6 +184,7 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
   const [brand, setBrand] = useState('');
   const [category, setCategory] = useState('');
   const [sellingPrice, setSellingPrice] = useState('');
+  const [reorderLevel, setReorderLevel] = useState('');
   const [costPrice, setCostPrice] = useState('');
   const [openingStock, setOpeningStock] = useState('');
   const [gstRate, setGstRate] = useState(18);
@@ -224,6 +225,7 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
         brand: brand.trim() || null,
         category: category.trim() || null,
         sellingPrice: sellingPrice === '' ? null : Number(sellingPrice),
+        reorderLevel: productType === 'FUEL' || reorderLevel === '' ? null : Number(reorderLevel),
         taxConfig: {
           gst_rate: gstRate,
           vat_rate: vatRate,
@@ -283,6 +285,7 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
     setBrand(p.brand ?? '');
     setCategory(p.category ?? '');
     setSellingPrice(p.sellingPrice != null ? String(p.sellingPrice) : '');
+    setReorderLevel(p.reorderLevel != null ? String(Number(p.reorderLevel)) : '');
     setCostPrice(p.costBasis != null && Number(p.costBasis) > 0 ? String(p.costBasis) : '');
     // taxConfig is a jsonb column; normalize in case it arrives as a JSON string
     // so the GST rate / HSN / inclusive flag reliably repopulate on edit.
@@ -343,6 +346,7 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
     setBrand('');
     setCategory('');
     setSellingPrice('');
+    setReorderLevel('');
     setCostPrice('');
     setOpeningStock('');
     setGstRate(18);
@@ -547,7 +551,12 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
             />
           </Field>
 
-          <ProductCategoryField value={category} onChange={setCategory} categories={categories} />
+          <ProductCategoryField
+            value={category}
+            onChange={setCategory}
+            categories={categories}
+            isFuel={productType === 'FUEL'}
+          />
 
           <Field
             label={`Selling price (₹)${productType === 'FUEL' ? ' — fuel uses price schedule' : ''}`}
@@ -578,6 +587,20 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
                 />
               </Field>
             )}
+
+          {productType !== 'FUEL' && inventoryType === 'ITEM' && stockTracked && (
+            <Field
+              label={`Reorder level (${unit || 'units'})`}
+              hint="Stock at or below this shows as Below reorder in the stock report."
+            >
+              <NumberInput
+                value={reorderLevel}
+                onChange={(e) => setReorderLevel(e.target.value)}
+                min={0}
+                placeholder="Optional"
+              />
+            </Field>
+          )}
 
           {productType !== 'FUEL' && !editingProduct && inventoryType === 'ITEM' && (
             <Field

@@ -28,7 +28,8 @@ const PERSIST_PREFIXES = new Set([
   'pricing',
   'organization',
 ]);
-// Bump to invalidate all persisted client caches on next load. v9 drops
+// Bump to invalidate all persisted client caches on next load. v10 drops
+// persisted `products` from before they carried a reorder level (#727). v9 drops
 // persisted `expense-categories` lists from before heads carried a Type (#685).
 // v8 drops the
 // Access Document, which now carries effective Permissions and is never persisted
@@ -38,7 +39,7 @@ const PERSIST_PREFIXES = new Set([
 // persisted Access Document (Phase E1); v3 dropped stale empty `stations`
 // lists cached while a user briefly resolved to a wrong/empty org (Phase A
 // duplicate-auth-user bug).
-const CACHE_BUSTER = 'v9';
+const CACHE_BUSTER = 'v10';
 
 /** localStorage key the persisted static/semi cache is written to. */
 export const PERSISTED_QUERY_CACHE_KEY = 'pumpos-rq-cache';
