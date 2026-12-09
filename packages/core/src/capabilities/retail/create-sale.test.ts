@@ -147,6 +147,7 @@ function customer(): Customer {
     name: 'Ravi',
     phone: null,
     creditLimit: '100000',
+    creditDays: null,
     fleetCode: null,
     isPrepaid: false,
     prepaidBalance: '0',
