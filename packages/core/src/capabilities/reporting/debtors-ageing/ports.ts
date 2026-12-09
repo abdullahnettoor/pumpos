@@ -13,6 +13,7 @@ export interface DebtorsAgeingSource {
 
 export interface DebtorsAgeingQuery {
   organizationId: string;
+  stationId: string;
   asOf: string;
   customerId?: string;
   customerType?: 'Regular' | 'Credit' | 'Fleet';

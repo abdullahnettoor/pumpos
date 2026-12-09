@@ -31,12 +31,19 @@ export interface DebtorAgeingRow {
   bills: DebtorAgeingBill[];
 }
 
+export interface PartyAgeingDueWindow {
+  label: string;
+  bills: number;
+  amount: number;
+}
+
 export interface DebtorsAgeingReport {
   asOf: string;
   totals: PartyAgeingTotals;
   customerCount: number;
   overLimitCount: number;
   overdueCount: number;
+  due: PartyAgeingDueWindow[];
   rows: DebtorAgeingRow[];
 }
 

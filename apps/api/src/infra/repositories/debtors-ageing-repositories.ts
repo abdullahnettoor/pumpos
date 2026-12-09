@@ -4,6 +4,20 @@ import type { DebtorsAgeingQuery, DebtorsAgeingReader, DebtorsAgeingSource } fro
 import { onCustomerLedger } from '../customer-ledger-sql.js';
 import { fifoCtes } from './fifo-ctes.js';
 
+interface DebtorAgeingDbRow {
+  customer_id: string;
+  customer_name: string;
+  customer_type: 'Regular' | 'Credit' | 'Fleet';
+  credit_limit: unknown;
+  credit_days: unknown;
+  bills: Array<{
+    billId: string;
+    billDate: string;
+    openAmount: unknown;
+    reference: string | null;
+  }> | null;
+}
+
 export class DrizzleDebtorsAgeingReader implements DebtorsAgeingReader {
   constructor(private readonly db: DbClient) {}
   async read(q: DebtorsAgeingQuery): Promise<DebtorsAgeingSource> {
@@ -13,7 +27,8 @@ export class DrizzleDebtorsAgeingReader implements DebtorsAgeingReader {
              ct.reference_type, ct.reference_id
       FROM customer_transactions ct JOIN business_days bd ON bd.id=ct.business_day_id
       JOIN customers cu ON cu.id=ct.customer_id AND cu.organization_id=${q.organizationId}
-      WHERE bd.organization_id=${q.organizationId} AND ct.amount>0 AND ${onCustomerLedger('ct')}
+      WHERE bd.organization_id=${q.organizationId} AND bd.station_id=${q.stationId}
+        AND ct.amount>0 AND ${onCustomerLedger('ct')}
         AND bd.business_date<=${q.asOf}
         ${q.customerId ? sql`AND ct.customer_id=${q.customerId}` : sql``}
         ${q.customerType ? sql`AND cu.customer_type=${q.customerType}` : sql``}
@@ -22,7 +37,8 @@ export class DrizzleDebtorsAgeingReader implements DebtorsAgeingReader {
              'Collection'::text AS type,-co.amount AS signed,'COLLECTION'::text AS kind,
              'Collection'::text AS reference_type,NULL::uuid AS reference_id
       FROM collections co JOIN customers cu ON cu.id=co.customer_id AND cu.organization_id=${q.organizationId}
-      WHERE co.organization_id=${q.organizationId} AND co.entry_date<=${q.asOf}
+      WHERE co.organization_id=${q.organizationId} AND co.station_id=${q.stationId}
+        AND co.entry_date<=${q.asOf}
         ${q.customerId ? sql`AND co.customer_id=${q.customerId}` : sql``}
     `;
     const rows = await this.db.execute(sql`WITH
@@ -42,13 +58,13 @@ export class DrizzleDebtorsAgeingReader implements DebtorsAgeingReader {
         ${q.customerType ? sql`AND cu.customer_type=${q.customerType}` : sql``}
       ORDER BY cu.name,cu.id`);
     return {
-      rows: (rows as any[]).map((r) => ({
+      rows: (rows as unknown as DebtorAgeingDbRow[]).map((r) => ({
         customerId: r.customer_id,
         customerName: r.customer_name,
         customerType: r.customer_type,
         creditLimit: r.credit_limit == null ? null : Number(r.credit_limit),
         creditDays: r.credit_days == null ? null : Number(r.credit_days),
-        bills: (r.bills ?? []).map((b: any) => ({
+        bills: (r.bills ?? []).map((b) => ({
           billId: b.billId,
           billDate: b.billDate,
           openAmount: Number(b.openAmount),

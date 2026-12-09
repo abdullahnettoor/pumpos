@@ -44,6 +44,7 @@ export class GetDebtorsAgeing implements UseCase<GetDebtorsAgeingCommand, Debtor
     if (!isValidBusinessDate(asOf)) return err(validationError('Invalid as-of date'));
     const source = await this.reader.read({
       organizationId: ctx.organizationId,
+      stationId: data.stationId,
       asOf,
       customerId: data.customerId,
       customerType: data.customerType,

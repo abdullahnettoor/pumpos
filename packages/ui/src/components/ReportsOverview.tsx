@@ -30,7 +30,7 @@ import { DecantationReportPanel } from './reports/DecantationReportPanel.js';
 import { ProductSalesPanel } from './reports/ProductSalesPanel.js';
 import { StockStatementPanel } from './reports/StockStatementPanel.js';
 import { TankVariationPanel } from './reports/TankVariationPanel.js';
-import { PartyAgeingPanel } from './reports/PartyAgeingPanel.js';
+import { DebtorsAgeingPanel } from './reports/DebtorsAgeingPanel.js';
 import { useAccess } from '../query/hooks.js';
 import {
   lockedFeatureLocked,
@@ -381,7 +381,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
           )}
 
           {activeTab === 'debtors-ageing' && isFeatureEnabled('reports.wave3') && (
-            <PartyAgeingPanel station={selectedStation} />
+            <DebtorsAgeingPanel station={selectedStation} />
           )}
 
           {activeTab === 'pnl' && can(principalFor(userRole), 'finance.viewProfitLoss') && (

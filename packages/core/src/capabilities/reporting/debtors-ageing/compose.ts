@@ -82,12 +82,35 @@ export function composeDebtorsAgeing(
     .filter((row) => !filters.overLimit || row.overLimit)
     .filter((row) => row.balance > 0);
   const totals = { d0_30: 0, d31_60: 0, d61_90: 0, d90_plus: 0, total: 0 };
+  const dueWindows = [
+    { label: 'Overdue', bills: 0, amount: 0 },
+    { label: 'Due 0–7 days', bills: 0, amount: 0 },
+    { label: 'Due 8–30 days', bills: 0, amount: 0 },
+    { label: 'Due 31+ days', bills: 0, amount: 0 },
+  ];
   for (const row of reportRows) {
     totals.d0_30 += row.ageing.d0_30;
     totals.d31_60 += row.ageing.d31_60;
     totals.d61_90 += row.ageing.d61_90;
     totals.d90_plus += row.ageing.d90_plus;
     totals.total += row.balance;
+    for (const bill of row.bills) {
+      if (!bill.dueDate) continue;
+      const daysToDue = Math.max(
+        0,
+        Math.round((Date.parse(bill.dueDate) - Date.parse(asOf)) / 86400000),
+      );
+      const window =
+        bill.overdueDays > 0
+          ? dueWindows[0]
+          : daysToDue <= 7
+            ? dueWindows[1]
+            : daysToDue <= 30
+              ? dueWindows[2]
+              : dueWindows[3];
+      window.bills += 1;
+      window.amount = round2(window.amount + bill.openAmount);
+    }
   }
   return {
     asOf,
@@ -101,6 +124,7 @@ export function composeDebtorsAgeing(
     customerCount: reportRows.length,
     overLimitCount: reportRows.filter((r) => r.overLimit).length,
     overdueCount: reportRows.filter((r) => r.overdue).length,
+    due: dueWindows,
     rows: reportRows,
   };
 }
