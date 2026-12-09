@@ -128,6 +128,55 @@ export function parseProductSalesRoute(path: string): ProductSalesRouteFilters |
   };
 }
 
+export interface StockStatementRouteFilters {
+  from?: string;
+  to?: string;
+  category?: string;
+  productId?: string;
+  lowStockOnly?: boolean;
+}
+
+export const STOCK_STATEMENT_ROUTE = `${ROUTES.reports}/stock-statement`;
+
+/** Stock Statement sub-route with optional filter query parameters (#737). */
+export function stockStatementRoute(filters?: StockStatementRouteFilters): string {
+  if (!filters) return STOCK_STATEMENT_ROUTE;
+  const params = new URLSearchParams();
+  if (
+    filters.from &&
+    filters.to &&
+    isCalendarDate(filters.from) &&
+    isCalendarDate(filters.to) &&
+    filters.from <= filters.to
+  ) {
+    params.set('from', filters.from);
+    params.set('to', filters.to);
+  }
+  if (filters.category) params.set('category', filters.category);
+  if (filters.productId) params.set('productId', filters.productId);
+  if (filters.lowStockOnly) params.set('lowStockOnly', 'true');
+  const qs = params.toString();
+  return qs ? `${STOCK_STATEMENT_ROUTE}?${qs}` : STOCK_STATEMENT_ROUTE;
+}
+
+/** Parse `/reports/stock-statement?...` into its validated filters, or null for any other path. */
+export function parseStockStatementRoute(path: string): StockStatementRouteFilters | null {
+  const [bare, query = ''] = path.split('?');
+  if (bare !== STOCK_STATEMENT_ROUTE) return null;
+  const params = new URLSearchParams(query);
+  const from = params.get('from') ?? '';
+  const to = params.get('to') ?? '';
+  const hasRange = isCalendarDate(from) && isCalendarDate(to) && from <= to;
+  return {
+    from: hasRange ? from : undefined,
+    to: hasRange ? to : undefined,
+    category: params.get('category') || undefined,
+    productId: params.get('productId') || undefined,
+    lowStockOnly:
+      params.get('lowStockOnly') === 'true' || params.get('lowStockOnly') === '1' || undefined,
+  };
+}
+
 export interface TankVariationRouteFilters {
   from?: string;
   to?: string;
@@ -137,7 +186,7 @@ export interface TankVariationRouteFilters {
 
 export const TANK_VARIATION_ROUTE = `${ROUTES.reports}/tank-variation`;
 
-/** Tank Stock & Variation sub-route with optional filter query parameters (#736). */
+/** Tank variation sub-route with optional filters (#736). */
 export function tankVariationRoute(filters?: TankVariationRouteFilters): string {
   if (!filters) return TANK_VARIATION_ROUTE;
   const params = new URLSearchParams();
@@ -157,7 +206,7 @@ export function tankVariationRoute(filters?: TankVariationRouteFilters): string 
   return qs ? `${TANK_VARIATION_ROUTE}?${qs}` : TANK_VARIATION_ROUTE;
 }
 
-/** Parse `/reports/tank-variation?...` into its validated filters, or null for any other path. */
+/** Parse a tank variation path into validated filters, or null for another path. */
 export function parseTankVariationRoute(path: string): TankVariationRouteFilters | null {
   const [bare, query = ''] = path.split('?');
   if (bare !== TANK_VARIATION_ROUTE) return null;

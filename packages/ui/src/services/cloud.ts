@@ -28,6 +28,8 @@ import {
   DecantationReportFilters,
   ProductSalesQuery,
   ProductSalesReport,
+  StockStatementQuery,
+  StockStatementReport,
   TankVariationQuery,
   TankVariationReport,
   BusinessDayList,
@@ -1134,6 +1136,19 @@ export class CloudShiftService {
     if (filters.nozzleId) query.set('nozzleId', filters.nozzleId);
     if (filters.attendantId) query.set('attendantId', filters.attendantId);
     return request<ProductSalesReport>(`/reports/product-sales?${query.toString()}`);
+  }
+
+  /** Stock Statement (period) report (R03, behind `reports.wave2`). */
+  async getStockStatementReport(filters: StockStatementQuery): Promise<StockStatementReport> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    if (filters.category) query.set('category', filters.category);
+    if (filters.productId) query.set('productId', filters.productId);
+    if (filters.lowStockOnly) query.set('lowStockOnly', 'true');
+    return request<StockStatementReport>(`/reports/stock-statement?${query.toString()}`);
   }
 
   /** Fuel Tank Stock & Variation Register (R04, behind `reports.wave2`). */

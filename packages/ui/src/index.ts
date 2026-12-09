@@ -16,6 +16,10 @@ export {
   PRODUCT_SALES_ROUTE,
   productSalesRoute,
   parseProductSalesRoute,
+  STOCK_STATEMENT_ROUTE,
+  stockStatementRoute,
+  parseStockStatementRoute,
+  TANK_VARIATION_ROUTE,
   tankVariationRoute,
   parseTankVariationRoute,
   navTarget,
@@ -298,6 +302,7 @@ export { keepsIdempotencyKey } from './utils/idempotency.js';
 export { keyForBody, newSaveKey, resetSaveKey, type SaveKey } from './utils/saveKey.js';
 export { DecantationReportPanel } from './components/reports/DecantationReportPanel.js';
 export { ProductSalesPanel } from './components/reports/ProductSalesPanel.js';
+export { StockStatementPanel } from './components/reports/StockStatementPanel.js';
 export { TankVariationPanel } from './components/reports/TankVariationPanel.js';
 export * from './components/inventory/density/index.js';
 

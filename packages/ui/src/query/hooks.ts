@@ -239,14 +239,30 @@ export const queryKeys = {
       filters?.nozzleId ?? '',
       filters?.attendantId ?? '',
     ] as const,
-  tankVariationReport: (
+  stockStatementReport: (
     stationId: string,
     from: string,
     to: string,
     filters?: {
-      tankId?: string;
+      category?: string;
       productId?: string;
+      lowStockOnly?: boolean;
     },
+  ) =>
+    [
+      'stock-statement-report',
+      stationId,
+      from,
+      to,
+      filters?.category ?? '',
+      filters?.productId ?? '',
+      filters?.lowStockOnly ? 'low' : '',
+    ] as const,
+  tankVariationReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: { tankId?: string; productId?: string },
   ) =>
     [
       'tank-variation-report',
@@ -1598,6 +1614,41 @@ export function useProductSalesReport(
   });
 }
 
+export function useStockStatementReport(
+  filters: {
+    stationId: string | null | undefined;
+    from: string | null | undefined;
+    to: string | null | undefined;
+    category?: string;
+    productId?: string;
+    lowStockOnly?: boolean;
+  },
+  options?: { enabled?: boolean },
+) {
+  const { stationId, category, productId, lowStockOnly } = filters;
+  const from = filters.from ?? '';
+  const to = filters.to ?? '';
+  return useQuery({
+    queryKey: queryKeys.stockStatementReport(stationId ?? '', from, to, {
+      category,
+      productId,
+      lowStockOnly,
+    }),
+    queryFn: () =>
+      shiftService.getStockStatementReport({
+        stationId: stationId!,
+        from,
+        to,
+        category,
+        productId,
+        lowStockOnly,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
 export function useTankVariationReport(
   filters: {
     stationId: string | null | undefined;
@@ -1608,23 +1659,20 @@ export function useTankVariationReport(
   },
   options?: { enabled?: boolean },
 ) {
-  const { stationId, from, to, tankId, productId } = filters;
-  const fromStr = from ?? '';
-  const toStr = to ?? '';
+  const { stationId, tankId, productId } = filters;
+  const from = filters.from ?? '';
+  const to = filters.to ?? '';
   return useQuery({
-    queryKey: queryKeys.tankVariationReport(stationId ?? '', fromStr, toStr, {
-      tankId,
-      productId,
-    }),
+    queryKey: queryKeys.tankVariationReport(stationId ?? '', from, to, { tankId, productId }),
     queryFn: () =>
       shiftService.getTankVariationReport({
         stationId: stationId!,
-        from: fromStr,
-        to: toStr,
+        from,
+        to,
         tankId,
         productId,
       }),
-    enabled: !!stationId && !!fromStr && !!toStr,
+    enabled: !!stationId && !!from && !!to,
     ...TIER.operational,
     ...options,
   });
@@ -1819,6 +1867,8 @@ export function useInvalidateOperational() {
       inv(['decantation-report']),
       // Product-wise Sales: closing shifts and product sales move it.
       inv(['product-sales-report']),
+      // Stock Statement: sales, purchases, decantations and stock counts move it.
+      inv(['stock-statement-report']),
       // Tank Variation: decantations, sales, and daily tank dips move it.
       inv(['tank-variation-report']),
       // Insights read sealed days; closing a Business Day adds one to the range.

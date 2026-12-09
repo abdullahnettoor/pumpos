@@ -1,4 +1,5 @@
 import { can, type Principal } from './catalogue.js';
+import type { StockStatementReport } from '../types/stock-statement-report.js';
 
 type Loose = Record<string, unknown>;
 
@@ -53,6 +54,29 @@ export function redactProductCosts<T extends object>(rows: T[], principal: Princ
 export function redactStockLoss<T extends object>(rows: T[], principal: Principal): T[] {
   if (can(principal, 'purchases.viewCosts')) return rows;
   return rows.map((r) => ({ ...r, valueAtCost: null }));
+}
+
+/** Null cost-derived Stock Statement figures without `purchases.viewCosts`. */
+export function redactStockStatementReport(
+  report: StockStatementReport,
+  principal: Principal,
+): StockStatementReport {
+  if (can(principal, 'purchases.viewCosts')) return report;
+  return {
+    ...report,
+    kpis: {
+      ...report.kpis,
+      totalStockValue: null,
+      fuelStockValue: null,
+      productStockValue: null,
+    },
+    lines: report.lines.map((line) => ({ ...line, rate: null, stockValue: null })),
+    categoryBreakdown: report.categoryBreakdown.map((category) => ({
+      ...category,
+      stockValue: null,
+      sharePct: null,
+    })),
+  };
 }
 
 /** Drop a supplier's `currentBalance` (purchases owed) without `purchases.viewCosts`. */
