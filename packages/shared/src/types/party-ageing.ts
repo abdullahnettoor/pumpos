@@ -68,11 +68,21 @@ export interface CreditorAgeingRow {
   bills: CreditorAgeingBill[];
 }
 
+export interface CreditorMovement {
+  supplier: string;
+  opening: number;
+  purchases: number;
+  payments: number;
+  closing: number;
+}
+
 export interface CreditorsAgeingReport {
   asOf: string;
   totals: PartyAgeingTotals;
   advanceTotal: number;
   supplierCount: number;
   overdueCount: number;
+  due: PartyAgeingDueWindow[];
+  movement: CreditorMovement[];
   rows: CreditorAgeingRow[];
 }
