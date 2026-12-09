@@ -3,6 +3,9 @@ export interface CreditorAgeingSourceRow {
   supplierName: string;
   creditDays: number | null;
   paidAhead: number;
+  opening: number;
+  purchases: number;
+  payments: number;
   bills: Array<{ billId: string; billDate: string; openAmount: number; reference: string | null }>;
 }
 export interface CreditorsAgeingSource {

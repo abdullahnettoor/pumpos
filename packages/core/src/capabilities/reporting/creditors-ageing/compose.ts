@@ -66,6 +66,31 @@ export function composeCreditorsAgeing(
       };
     })
     .filter((row) => row.balance > 0 || row.advance > 0);
+  const due = [
+    { label: 'Overdue', bills: 0, amount: 0 },
+    { label: 'Due 0–7 days', bills: 0, amount: 0 },
+    { label: 'Due 8–30 days', bills: 0, amount: 0 },
+    { label: 'Due 31+ days', bills: 0, amount: 0 },
+  ];
+  for (const row of reportRows) {
+    for (const bill of row.bills) {
+      if (!bill.dueDate) continue;
+      const daysToDue = Math.round((Date.parse(bill.dueDate) - Date.parse(asOf)) / 86400000);
+      const window =
+        bill.overdueDays > 0 ? due[0] : daysToDue <= 7 ? due[1] : daysToDue <= 30 ? due[2] : due[3];
+      window.bills += 1;
+      window.amount = round2(window.amount + bill.openAmount);
+    }
+  }
+  const movement = rows
+    .filter((row) => !filters.supplierId || row.supplierId === filters.supplierId)
+    .map((row) => ({
+      supplier: row.supplierName,
+      opening: round2(row.opening),
+      purchases: round2(row.purchases),
+      payments: round2(row.payments),
+      closing: round2(row.opening + row.purchases - row.payments),
+    }));
   const totals = { d0_30: 0, d31_60: 0, d61_90: 0, d90_plus: 0, total: 0 };
   for (const row of reportRows) {
     totals.d0_30 += row.ageing.d0_30;
@@ -86,6 +111,8 @@ export function composeCreditorsAgeing(
     advanceTotal: round2(reportRows.reduce((n, r) => n + r.advance, 0)),
     supplierCount: reportRows.length,
     overdueCount: reportRows.filter((r) => r.overdue).length,
+    due,
+    movement,
     rows: reportRows,
   };
 }

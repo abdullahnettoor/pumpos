@@ -37,7 +37,6 @@ export interface PartyAgeingDueWindow {
   amount: number;
 }
 
-
 export interface DebtorsAgeingReport {
   asOf: string;
   totals: PartyAgeingTotals;
