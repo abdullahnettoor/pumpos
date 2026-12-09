@@ -3,6 +3,9 @@ import {
   canonicalProductCategory,
   categoryKey,
   distinctCategories,
+  isReservedProductCategory,
+  PRODUCT_CATEGORY_SUGGESTIONS,
+  reportCategory,
   sameCategory,
 } from './category-spelling.js';
 
@@ -100,5 +103,31 @@ describe('distinctCategories', () => {
   it('dedupes Unicode composed and decomposed variants', () => {
     const products = [{ category: 'Caf\u00e9' }, { category: 'Cafe\u0301' }];
     expect(distinctCategories(products)).toEqual(['Caf\u00e9']);
+  });
+});
+
+describe('report categories (#727)', () => {
+  it('puts tank fuels under Fuel whatever was typed', () => {
+    expect(reportCategory({ productType: 'FUEL', category: null })).toBe('Fuel');
+    expect(reportCategory({ productType: 'FUEL', category: 'Petrol' })).toBe('Fuel');
+  });
+
+  it('keeps a non-fuel product in its own category, trimmed', () => {
+    expect(reportCategory({ productType: 'ADDITIVE', category: ' AdBlue ' })).toBe('AdBlue');
+  });
+
+  it('puts blank or reserved non-fuel categories under Uncategorised', () => {
+    expect(reportCategory({ productType: 'LUBRICANT', category: '  ' })).toBe('Uncategorised');
+    expect(reportCategory({ productType: 'ADDITIVE', category: 'fuel' })).toBe('Uncategorised');
+  });
+
+  it('reserves Fuel in any case or spacing', () => {
+    expect(['Fuel', ' FUEL ', 'fuel'].every(isReservedProductCategory)).toBe(true);
+    expect(isReservedProductCategory('Fuel additive')).toBe(false);
+  });
+
+  it('suggests AdBlue and never the reserved Fuel', () => {
+    expect(PRODUCT_CATEGORY_SUGGESTIONS).toContain('AdBlue');
+    expect(PRODUCT_CATEGORY_SUGGESTIONS.some(isReservedProductCategory)).toBe(false);
   });
 });

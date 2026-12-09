@@ -1,7 +1,12 @@
 import { z } from 'zod';
 import { err, ok, validationError } from '../../../kernel/index.js';
 import type { Result } from '../../../kernel/index.js';
+import { RESERVED_FUEL_CATEGORY_ERROR } from '@pump/shared';
 import type { CreateProductCommand, UpdateProductCommand } from './command.js';
+
+/** 'Fuel' belongs to tank fuels; another product may not take it (#727). */
+export const reservedFuelCategory = () =>
+  validationError(RESERVED_FUEL_CATEGORY_ERROR, { field: 'category' });
 
 const productTypeEnum = z.enum([
   'FUEL',
@@ -37,6 +42,7 @@ const createSchema = z.object({
   brand: z.string().trim().max(150).nullish(),
   category: z.string().trim().max(100).nullish(),
   sellingPrice: z.coerce.number().nonnegative().nullish(),
+  reorderLevel: z.coerce.number().nonnegative().nullish(),
   costBasis: z.coerce.number().nonnegative().nullish(),
   openingStock: z.coerce.number().nonnegative().nullish(),
   stationId: z.string().min(1).nullish(),
@@ -66,6 +72,7 @@ const updateSchema = z.object({
   brand: z.string().trim().max(150).nullish(),
   category: z.string().trim().max(100).nullish(),
   sellingPrice: z.coerce.number().nonnegative().nullish(),
+  reorderLevel: z.coerce.number().nonnegative().nullish(),
   taxConfig: taxConfigSchema,
   isActive: z.boolean().optional(),
 });

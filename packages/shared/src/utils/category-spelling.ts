@@ -68,3 +68,38 @@ export function distinctCategories(products: readonly { category?: string | null
   distinct.sort((a, b) => a.localeCompare(b));
   return distinct;
 }
+
+/**
+ * Tank fuels (MS, HSD, XP95…) report under this category, taken from
+ * `productType === 'FUEL'`, never typed. No other product may use it (#727).
+ */
+export const FUEL_CATEGORY = 'Fuel';
+
+/** Shown by both the server validator and the product form when Fuel is typed. */
+export const RESERVED_FUEL_CATEGORY_ERROR = `"${FUEL_CATEGORY}" is kept for tank fuels; pick another category.`;
+
+/** Report bucket for a non-fuel product without a category. */
+export const UNCATEGORISED = 'Uncategorised';
+
+/** Starting suggestions in the product form; an organization adds its own. */
+export const PRODUCT_CATEGORY_SUGGESTIONS = [
+  'Engine oil',
+  'Coolant',
+  'Grease',
+  'AdBlue',
+  'Accessories',
+] as const;
+
+/** True when a typed category would claim the reserved Fuel category. */
+export function isReservedProductCategory(raw: unknown): boolean {
+  return categoryKey(raw) === categoryKey(FUEL_CATEGORY);
+}
+
+/** The category a product reports under: Fuel for tank fuels, else its own. */
+export function reportCategory(product: { productType: string; category?: string | null }): string {
+  if (product.productType === 'FUEL') return FUEL_CATEGORY;
+  if (!categoryKey(product.category) || isReservedProductCategory(product.category)) {
+    return UNCATEGORISED;
+  }
+  return (product.category as string).trim();
+}

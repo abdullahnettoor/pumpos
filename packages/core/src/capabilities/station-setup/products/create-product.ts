@@ -6,9 +6,14 @@ import type {
   Result,
   UseCase,
 } from '../../../kernel/index.js';
-import { canonicalProductCategory, createFuelVatConfig, resolveBusinessDate } from '@pump/shared';
+import {
+  canonicalProductCategory,
+  createFuelVatConfig,
+  isReservedProductCategory,
+  resolveBusinessDate,
+} from '@pump/shared';
 import type { CreateProductCommand } from './command.js';
-import { validateCreateProduct } from './validator.js';
+import { reservedFuelCategory, validateCreateProduct } from './validator.js';
 import { defaultInventoryType, type Product, type ProductRepository } from './ports.js';
 import type { StockMovement, StockMovementRepository } from '../../inventory/index.js';
 import {
@@ -33,6 +38,10 @@ export class CreateProduct implements UseCase<CreateProductCommand, Product> {
     const validated = validateCreateProduct(input);
     if (!validated.success) return validated;
     const cmd = validated.data;
+
+    if (cmd.productType !== 'FUEL' && isReservedProductCategory(cmd.category)) {
+      return err(reservedFuelCategory());
+    }
 
     if (await this.deps.repository.existsByCode(ctx.organizationId, cmd.code)) {
       return err(
@@ -60,6 +69,7 @@ export class CreateProduct implements UseCase<CreateProductCommand, Product> {
       brand: cmd.brand ?? null,
       category,
       sellingPrice: cmd.sellingPrice != null ? String(cmd.sellingPrice) : null,
+      reorderLevel: cmd.reorderLevel != null ? String(cmd.reorderLevel) : null,
       costBasis: cmd.costBasis != null ? String(cmd.costBasis) : '0',
       taxConfig:
         cmd.taxConfig ??

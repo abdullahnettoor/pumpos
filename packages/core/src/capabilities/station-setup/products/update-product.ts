@@ -8,9 +8,9 @@ import {
   ok,
 } from '../../../kernel/index.js';
 import type { EventPublisher, ExecutionContext, Result, UseCase } from '../../../kernel/index.js';
-import { canonicalProductCategory } from '@pump/shared';
+import { canonicalProductCategory, isReservedProductCategory } from '@pump/shared';
 import type { UpdateProductCommand } from './command.js';
-import { validateUpdateProduct } from './validator.js';
+import { reservedFuelCategory, validateUpdateProduct } from './validator.js';
 import type { Product, ProductRepository } from './ports.js';
 
 export interface UpdateProductDeps {
@@ -41,6 +41,16 @@ export class UpdateProduct implements UseCase<UpdateProductCommand, Product> {
       return err(
         conflictError(`A product with code "${cmd.code}" already exists`, { code: cmd.code }),
       );
+    }
+
+    const productType = cmd.productType ?? existing.productType;
+    // Only a category being set is checked, so legacy rows stay editable.
+    if (
+      cmd.category !== undefined &&
+      productType !== 'FUEL' &&
+      isReservedProductCategory(cmd.category)
+    ) {
+      return err(reservedFuelCategory());
     }
 
     let command: UpdateProductCommand = cmd;
@@ -78,6 +88,10 @@ export class UpdateProduct implements UseCase<UpdateProductCommand, Product> {
     if (command.sellingPrice !== undefined) {
       updated.sellingPrice = command.sellingPrice === null ? null : String(command.sellingPrice);
       changes.sellingPrice = updated.sellingPrice;
+    }
+    if (command.reorderLevel !== undefined) {
+      updated.reorderLevel = command.reorderLevel === null ? null : String(command.reorderLevel);
+      changes.reorderLevel = updated.reorderLevel;
     }
     updated.updatedAt = ctx.clock.now().toISOString();
 

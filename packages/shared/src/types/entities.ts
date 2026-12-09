@@ -353,6 +353,8 @@ export interface Product {
   brand?: string | null;
   category?: string | null;
   sellingPrice?: string | number | null;
+  /** Stock level that flags the product Below reorder (#727). */
+  reorderLevel?: string | number | null;
   /** Rolling weighted-average landed cost per unit; drives COGS / margin. */
   costBasis?: string | number | null;
   taxConfig: ProductTaxConfig;
