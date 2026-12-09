@@ -23,6 +23,15 @@ function makeReport(overrides: Partial<TankVariationReport> = {}): TankVariation
     filters: { tankId: null, productId: null },
     previewDates: [],
     uniformTolerancePct: 0.5,
+    totals: {
+      opening: 10000,
+      receipts: 5000,
+      sales: 4000,
+      bookClosing: 11000,
+      dipClosing: 10960,
+      netVariancePct: -1,
+      abnormalNetL: -40,
+    },
     kpis: {
       totalExcessL: 0,
       totalLossL: -40,

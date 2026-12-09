@@ -67,6 +67,15 @@ const SAMPLE_REPORT: TankVariationReport = {
   filters: { tankId: null, productId: null },
   previewDates: ['2026-10-02'],
   uniformTolerancePct: 0.5,
+  totals: {
+    opening: 10000,
+    receipts: 5000,
+    sales: 4000,
+    bookClosing: 11000,
+    dipClosing: 10960,
+    netVariancePct: -1,
+    abnormalNetL: -40,
+  },
   kpis: {
     totalExcessL: 0,
     totalLossL: -40,
@@ -185,9 +194,12 @@ const SAMPLE_REPORT: TankVariationReport = {
 describe('TankVariationPanel', () => {
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
   });
 
   beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-02T12:00:00.000Z'));
     vi.clearAllMocks();
     mockUseTanks.mockReturnValue({ data: [] });
     mockUseTankVariationReport.mockReturnValue({
@@ -204,11 +216,12 @@ describe('TankVariationPanel', () => {
       </TooltipProvider>,
     );
     expect(screen.getByText('Per-tank summary')).toBeTruthy();
+    expect(screen.getByText('Net variance at cost')).toBeTruthy();
     expect(screen.getByText('Daily stock variation — T1 (MS)')).toBeTruthy();
     expect(screen.getByLabelText('Daily stock variation chart for T1')).toBeTruthy();
     expect(screen.getByText('Abnormal days over tolerance')).toBeTruthy();
     expect(screen.getByText('Daily register')).toBeTruthy();
-    expect(screen.getAllByText('Leakage').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Leakage')).toHaveLength(2);
     expect(screen.getByText(/Includes open Business Day/)).toBeTruthy();
   });
 

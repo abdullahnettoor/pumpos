@@ -41,6 +41,7 @@ import {
   formatNumber,
   formatPercent,
   formatQuantity,
+  formatMoney,
 } from '../../utils/format.js';
 import {
   parseTankVariationRoute,
@@ -588,10 +589,20 @@ export const TankVariationPanel: React.FC<TankVariationPanelProps> = ({
       >
         {report && (
           <div className="flex flex-col gap-4">
-            <KpiStrip columns={4}>
+            <KpiStrip columns={3}>
               <KpiTile label="Total excess" value={formatQuantity(report.kpis.totalExcessL, 'L')} />
               <KpiTile label="Total loss" value={formatQuantity(report.kpis.totalLossL, 'L')} />
               <KpiTile label="Net variance" value={formatQuantity(report.kpis.netVarianceL, 'L')} />
+            </KpiStrip>
+            <KpiStrip columns={2}>
+              <KpiTile
+                label="Net variance at cost"
+                value={
+                  report.kpis.netVarianceValue === null
+                    ? '—'
+                    : formatMoney(report.kpis.netVarianceValue, { decimals: 0 })
+                }
+              />
               <KpiTile
                 label="Abnormal days"
                 value={String(report.kpis.abnormalDays)}
@@ -684,7 +695,7 @@ export const TankVariationPanel: React.FC<TankVariationPanelProps> = ({
                 {report.days.length === 0 ? (
                   <EmptyState
                     compact
-                    title="No business days in range"
+                    title="No Business Days in range"
                     description="No business days were recorded in the selected date range."
                   />
                 ) : (

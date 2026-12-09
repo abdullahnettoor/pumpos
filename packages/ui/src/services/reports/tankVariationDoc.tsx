@@ -13,6 +13,7 @@ import {
 import {
   formatBusinessRangeLabel,
   formatCalendarDate,
+  round2,
   type StockRemark,
   type TankVariationDayRow,
   type TankVariationReport,
@@ -105,7 +106,7 @@ const StockVariationChart = ({
   const cumulative: number[] = [];
   for (const p of points) {
     const prev = cumulative.at(-1) ?? 0;
-    cumulative.push(Math.round((prev + p.varianceL) * 100) / 100);
+    cumulative.push(round2(prev + p.varianceL));
   }
 
   const maxDaily = Math.max(10, ...points.map((p) => Math.abs(p.varianceL)));
@@ -273,7 +274,6 @@ const StockVariationChart = ({
   );
 };
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 const tone = (n: number | null) =>
   n === null ? undefined : n < 0 ? C.danger : n > 0 ? C.success : undefined;
 
@@ -368,13 +368,8 @@ const summaryPeriodRow = (t: TankVariationTankSummary, label: string): PRow => (
 });
 
 function summaryRows(tanks: TankVariationTankSummary[], report: TankVariationReport): PRow[] {
-  const total = (f: (t: TankVariationTankSummary) => number) =>
-    r2(tanks.reduce((a, t) => a + f(t), 0));
-  const totalSales = total((t) => t.sales);
+  const { totals } = report;
   const net = report.kpis.netVarianceL;
-  const netPct = totalSales > 0 ? round2((net / totalSales) * 100) : net === 0 ? 0 : null;
-  const allHaveDip = tanks.length > 0 && tanks.every((t) => t.dipClosing !== null);
-  const totalDipClosing = allHaveDip ? total((t) => t.dipClosing ?? 0) : null;
 
   return [
     ...tanks.map((t) => ({
@@ -400,15 +395,15 @@ function summaryRows(tanks: TankVariationTankSummary[], report: TankVariationRep
       cells: [
         'All tanks',
         '',
-        num(total((t) => t.opening)),
-        num(total((t) => t.receipts)),
-        num(totalSales),
-        num(total((t) => t.bookClosing)),
-        totalDipClosing !== null ? num(totalDipClosing) : '—',
+        num(totals.opening),
+        num(totals.receipts),
+        num(totals.sales),
+        num(totals.bookClosing),
+        totals.dipClosing !== null ? num(totals.dipClosing) : '—',
         num(report.kpis.totalExcessL, 2, true),
         num(report.kpis.totalLossL),
         { text: num(net, 2, true), color: tone(net) },
-        fmtVarPct(netPct, net),
+        fmtVarPct(totals.netVariancePct, net),
         '',
         report.kpis.netVarianceValue !== null
           ? { text: amt(report.kpis.netVarianceValue), color: tone(report.kpis.netVarianceValue) }
@@ -417,10 +412,6 @@ function summaryRows(tanks: TankVariationTankSummary[], report: TankVariationRep
       ],
     },
   ];
-}
-
-function round2(n: number) {
-  return Math.round(n * 100) / 100;
 }
 
 function registerRows(report: TankVariationReport, detailTankId: string | null): PRow[] {
@@ -478,7 +469,7 @@ export const TankVariationDoc = ({
         }))
     : [];
 
-  const abnormalNetL = round2(report.abnormalRows.reduce((a, d) => a + (d.varianceL ?? 0), 0));
+  const abnormalNetL = report.totals.abnormalNetL;
 
   const notes = [
     {

@@ -154,6 +154,21 @@ export function composeTankVariationReport(
   const netVarianceValue = allHaveCost
     ? round2(tankSummaries.reduce((a, t) => a + (t.netValue ?? 0), 0))
     : null;
+  const totalSales = round2(tankSummaries.reduce((a, t) => a + t.sales, 0));
+  const allHaveDipClosing =
+    tankSummaries.length > 0 && tankSummaries.every((t) => t.dipClosing !== null);
+  const totals = {
+    opening: round2(tankSummaries.reduce((a, t) => a + t.opening, 0)),
+    receipts: round2(tankSummaries.reduce((a, t) => a + t.receipts, 0)),
+    sales: totalSales,
+    bookClosing: round2(tankSummaries.reduce((a, t) => a + t.bookClosing, 0)),
+    dipClosing: allHaveDipClosing
+      ? round2(tankSummaries.reduce((a, t) => a + (t.dipClosing ?? 0), 0))
+      : null,
+    netVariancePct:
+      totalSales > 0 ? round2((netVarianceL / totalSales) * 100) : netVarianceL === 0 ? 0 : null,
+    abnormalNetL: round2(abnormalRows.reduce((a, d) => a + (d.varianceL ?? 0), 0)),
+  };
 
   return {
     stationId: query.stationId,
@@ -166,6 +181,7 @@ export function composeTankVariationReport(
     },
     previewDates,
     uniformTolerancePct,
+    totals,
     kpis: {
       totalExcessL,
       totalLossL,

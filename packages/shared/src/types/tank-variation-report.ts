@@ -100,6 +100,15 @@ export interface TankVariationReport {
   previewDates: string[];
   /** Shared tolerance % when all tanks match, or `null` when per-product tolerances differ. */
   uniformTolerancePct: number | null;
+  totals: {
+    opening: number;
+    receipts: number;
+    sales: number;
+    bookClosing: number;
+    dipClosing: number | null;
+    netVariancePct: number | null;
+    abnormalNetL: number;
+  };
   kpis: {
     totalExcessL: number;
     totalLossL: number;

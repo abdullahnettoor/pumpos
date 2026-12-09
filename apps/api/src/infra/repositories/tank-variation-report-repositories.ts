@@ -54,9 +54,7 @@ export class DrizzleTankVariationReportReader implements TankVariationReportRead
           COALESCE(SUM(sm.quantity) FILTER (WHERE sm.movement_type NOT IN ('Purchase', 'Decantation', 'Sale', 'Variance')), 0) AS adjusted
         FROM stock_movements sm
         JOIN days bd ON bd.id = sm.business_day_id
-        WHERE sm.organization_id = ${org}
-          AND sm.station_id = ${stationId}
-          AND sm.tank_id IS NOT NULL
+        WHERE sm.tank_id IS NOT NULL
         GROUP BY bd.business_date, bd.status, sm.tank_id
       ),
       latest_dips AS (
@@ -72,6 +70,7 @@ export class DrizzleTankVariationReportReader implements TankVariationReportRead
         WHERE sv.organization_id = ${org}
           AND sv.station_id = ${stationId}
           AND sv.tank_id IS NOT NULL
+          AND sv.metadata->>'openShiftAtRecording' IS DISTINCT FROM 'true'
         ORDER BY bd.business_date, sv.tank_id, sv.created_at DESC
       ),
       opening_before AS (
@@ -80,9 +79,7 @@ export class DrizzleTankVariationReportReader implements TankVariationReportRead
           COALESCE(SUM(sm.quantity), 0) AS opening
         FROM stock_movements sm
         JOIN business_days bd ON bd.id = sm.business_day_id
-        WHERE sm.organization_id = ${org}
-          AND sm.station_id = ${stationId}
-          AND sm.tank_id IS NOT NULL
+        WHERE sm.tank_id IS NOT NULL
           AND bd.organization_id = ${org}
           AND bd.station_id = ${stationId}
           AND bd.business_date < ${from}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { GetTankVariationReport } from './get-tank-variation-report.js';
 import type { TankVariationReportReader, TankVariationReportSource } from './ports.js';
-import type { ExecutionContext } from '../../../kernel/index.js';
+import { FixedClock, SequentialIdGenerator, type ExecutionContext } from '../../../kernel/index.js';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const STATION = '22222222-2222-4222-8222-222222222222';
@@ -14,11 +14,11 @@ function makeCtx(): ExecutionContext {
   return {
     organizationId: ORG,
     stationId: STATION,
+    businessDayId: null,
     actorId: '55555555-5555-4555-8555-555555555501',
-    role: 'Owner',
-    clock: { now: () => new Date('2026-10-10T10:00:00.000Z') },
-    timeZone: 'Asia/Kolkata',
-    businessDayStartsAt: '06:00',
+    correlationId: null,
+    clock: new FixedClock(new Date('2026-10-10T10:00:00.000Z')),
+    ids: new SequentialIdGenerator('tank-variation-test'),
   };
 }
 
@@ -150,13 +150,13 @@ describe('GetTankVariationReport', () => {
       { stationId: 'not-a-uuid', from: '2026-10-01', to: '2026-10-03' },
       makeCtx(),
     );
-    expect(badStation.success).toBe(false);
+    expect(badStation).toMatchObject({ success: false, error: { code: 'VALIDATION_ERROR' } });
 
     const badRange = await uc.execute(
       { stationId: STATION, from: '2026-10-05', to: '2026-10-01' },
       makeCtx(),
     );
-    expect(badRange.success).toBe(false);
+    expect(badRange).toMatchObject({ success: false, error: { code: 'VALIDATION_ERROR' } });
   });
 
   it('computes per-day variance, carries forward physical dip, and summarizes per tank', async () => {
@@ -173,6 +173,15 @@ describe('GetTankVariationReport', () => {
     const r = res.data;
     expect(r.previewDates).toEqual(['2026-10-03']);
     expect(r.uniformTolerancePct).toBeNull(); // 0.75 vs 0.5
+    expect(r.totals).toEqual({
+      opening: 25000,
+      receipts: 5000,
+      sales: 11000,
+      bookClosing: 19000,
+      dipClosing: 19975,
+      netVariancePct: -0.23,
+      abnormalNetL: -15,
+    });
     expect(r.kpis).toEqual({
       totalExcessL: 25,
       totalLossL: -50,
