@@ -1,4 +1,5 @@
 import React from 'react';
+import { round2 } from '@pump/shared';
 
 /**
  * VarianceChart (#726) — daily variance bars with a cumulative line, for the
@@ -40,7 +41,7 @@ export function niceCeil(n: number): number {
 /** Running total of the values, to two decimals. */
 export function cumulative(values: number[]): number[] {
   const out: number[] = [];
-  for (const v of values) out.push(Math.round(((out.at(-1) ?? 0) + v) * 100) / 100);
+  for (const v of values) out.push(round2((out.at(-1) ?? 0) + v));
   return out;
 }
 
@@ -103,7 +104,13 @@ export const VarianceChart: React.FC<VarianceChartProps> = ({
             y2={yBar(t)}
             stroke={t === 0 ? 'var(--color-border-strong)' : 'var(--color-border-soft)'}
           />
-          <text x={PAD.l - 6} y={yBar(t) + 3} textAnchor="end" {...text}>
+          <text
+            x={PAD.l - 6}
+            y={yBar(t) + 3}
+            textAnchor="end"
+            className="font-mono tabular-nums"
+            {...text}
+          >
             {fmt(t)}
           </text>
         </g>
@@ -125,8 +132,14 @@ export const VarianceChart: React.FC<VarianceChartProps> = ({
         );
       })}
       <path d={line} fill="none" stroke="var(--color-ink-strong)" strokeWidth={1.5} />
-      {[cMax, cMin].map((t) => (
-        <text key={`c-${t}`} x={W - PAD.r + 6} y={yCum(t) + 3} {...text}>
+      {(cMax === cMin ? [cMax] : [cMax, cMin]).map((t) => (
+        <text
+          key={`c-${t}`}
+          x={W - PAD.r + 6}
+          y={yCum(t) + 3}
+          className="font-mono tabular-nums"
+          {...text}
+        >
           {`${fmt(t)} ${unit}`.trim()}
         </text>
       ))}

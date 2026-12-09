@@ -41,7 +41,7 @@ describe('toCsv', () => {
 });
 
 describe('exportCsv', () => {
-  afterEach(() => setFileSaver(async () => {}));
+  afterEach(() => setFileSaver(null));
 
   it('saves BOM-prefixed UTF-8 bytes under a .csv name', async () => {
     const saver = vi.fn(async () => {});

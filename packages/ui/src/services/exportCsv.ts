@@ -44,9 +44,9 @@ const webFileSaver: FileSaver = async (bytes, filename, mimeType) => {
 
 let fileSaver: FileSaver = webFileSaver;
 
-/** Desktop (Tauri) registers a native save-dialog + fs writer here at startup. */
-export function setFileSaver(fn: FileSaver) {
-  fileSaver = fn;
+/** Desktop (Tauri) registers a native save-dialog + fs writer here at startup. `null` restores the browser download. */
+export function setFileSaver(fn: FileSaver | null) {
+  fileSaver = fn ?? webFileSaver;
 }
 
 /** Save rows as `<filename>.csv` through the platform file saver. */

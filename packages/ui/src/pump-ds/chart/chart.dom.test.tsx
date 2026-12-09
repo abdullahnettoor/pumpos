@@ -39,6 +39,21 @@ describe('VarianceChart', () => {
     expect(bars[2].textContent).toBe('03 Oct: -37.9 L · cumulative -42.5 L');
   });
 
+  it('shows a single zero cumulative tick when every value is zero', () => {
+    const { container } = render(
+      <VarianceChart
+        points={[
+          { label: '01 Oct', value: 0 },
+          { label: '02 Oct', value: 0 },
+        ]}
+      />,
+    );
+    const cumTicks = [...container.querySelectorAll('text')].filter((t) =>
+      (t.textContent ?? '').endsWith('0'),
+    );
+    expect(cumTicks.filter((t) => t.getAttribute('x') === String(720 - 56 + 6))).toHaveLength(1);
+  });
+
   it('renders nothing without points', () => {
     expect(render(<VarianceChart points={[]} />).container.innerHTML).toBe('');
   });
@@ -58,7 +73,8 @@ describe('TrendChart', () => {
       />,
     );
     expect(container.querySelectorAll('path')).toHaveLength(2);
-    expect(getByText('Debtors')).toBeTruthy();
-    expect(getByText('Payables')).toBeTruthy();
+    expect(getByText('Debtors').tagName).toBe('LI');
+    expect(getByText('Payables').tagName).toBe('LI');
+    expect(getByText('Debtors').textContent).toBe('Debtors');
   });
 });

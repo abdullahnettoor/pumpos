@@ -76,7 +76,13 @@ export const TrendChart: React.FC<TrendChartProps> = ({
               y2={y(top * f)}
               stroke={f === 0 ? 'var(--color-border-strong)' : 'var(--color-border-soft)'}
             />
-            <text x={PAD.l - 6} y={y(top * f) + 3} textAnchor="end" {...text}>
+            <text
+              x={PAD.l - 6}
+              y={y(top * f) + 3}
+              textAnchor="end"
+              className="font-mono tabular-nums"
+              {...text}
+            >
               {format(top * f)}
             </text>
           </g>

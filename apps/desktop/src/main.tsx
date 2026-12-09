@@ -47,7 +47,8 @@ if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
       import('@tauri-apps/plugin-dialog'),
       import('@tauri-apps/plugin-fs'),
     ]);
-    const ext = filename.split('.').pop() ?? '';
+    const dot = filename.lastIndexOf('.');
+    const ext = dot > 0 ? filename.slice(dot + 1) : '';
     const path = await save({
       defaultPath: filename,
       filters: ext ? [{ name: ext.toUpperCase(), extensions: [ext] }] : [],
