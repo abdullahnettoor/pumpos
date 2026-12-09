@@ -1381,7 +1381,12 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
                     min="0"
                     placeholder="0"
                     className="flex-1 text-right font-mono"
-                    {...register('cashHandedOver')}
+                    {...register('cashHandedOver', {
+                      onChange: (event) => {
+                        setCashBreakdown({});
+                        return event;
+                      },
+                    })}
                   />
                   <CashCountPopover
                     breakdown={cashBreakdown}

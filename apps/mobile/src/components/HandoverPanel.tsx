@@ -352,7 +352,15 @@ export const HandoverPanel: React.FC<{
   };
   const setTesting = (duId: string, nozzleId: string, v: string) =>
     editForm(duId, (f) => ({ ...f, testing: { ...f.testing, [nozzleId]: v } }));
-  const setCash = (duId: string, v: string) => editForm(duId, (f) => ({ ...f, cash: v }));
+  const setCash = (duId: string, v: string) => {
+    setCashBreakdownByDu((prev) => {
+      if (!prev[duId]) return prev;
+      const next = { ...prev };
+      delete next[duId];
+      return next;
+    });
+    editForm(duId, (f) => ({ ...f, cash: v }));
+  };
   const setDrops = (duId: string, v: string) => editForm(duId, (f) => ({ ...f, drops: v }));
   const setAggregate = (duId: string, field: 'aggregateCard' | 'aggregateUpi', v: string) => {
     clearZeroTerminalsConfirmation();

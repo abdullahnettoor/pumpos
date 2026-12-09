@@ -22,7 +22,6 @@ import type {
 } from './ports.js';
 import {
   CASH_VARIANCE_MODEL_TWO_LEVEL,
-  cashDenominationTotal,
   denominationCountSchema,
   computeShiftCloseCash,
   drawerKey,
@@ -84,18 +83,6 @@ const schema = z
       .max(50)
       .optional(),
     notes: z.string().max(500).optional(),
-  })
-  .superRefine((value, ctx) => {
-    if (
-      value.denominationCount &&
-      cashDenominationTotal(value.denominationCount) !== value.closingCash
-    ) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['denominationCount'],
-        message: 'Denomination count must equal closing cash',
-      });
-    }
   })
   .strict();
 

@@ -1,8 +1,9 @@
 import React from 'react';
 import { type CashBreakdown, inr } from '@pump/ui';
 import { BottomSheet } from '../ui/BottomSheet.js';
+import { INDIAN_CASH_DENOMINATIONS } from '@pump/shared';
 
-const DENOMS = [500, 200, 100, 50, 20, 10, 5, 2, 1];
+const DENOMS = INDIAN_CASH_DENOMINATIONS;
 
 export interface CashCountSheetProps {
   open: boolean;

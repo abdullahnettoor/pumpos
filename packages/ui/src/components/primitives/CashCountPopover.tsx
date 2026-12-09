@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { Calculator } from 'lucide-react';
 import { Button } from '../../pump-ds/button/index.js';
 import { inr } from '../../utils/format.js';
+import { INDIAN_CASH_DENOMINATIONS } from '@pump/shared';
 
 /** Counts keyed by denomination value as a string, e.g. `{ "500": 12, "100": 8 }`. */
 export type CashBreakdown = Record<string, number>;
@@ -22,7 +23,7 @@ export interface CashCountPopoverProps {
   /** Current value in the linked field, used only to flag a manual mismatch. */
   currentValue?: number;
   /** Denominations (₹), high → low. Defaults to the standard Indian set. */
-  denominations?: number[];
+  denominations?: readonly number[];
   disabled?: boolean;
   /** Accessible label + tooltip for the trigger. */
   title?: string;
@@ -35,10 +36,10 @@ export interface CashCountPopoverProps {
   validateCount?: (raw: string) => string | null;
 }
 
-const DEFAULT_DENOMS = [500, 200, 100, 50, 20, 10, 5, 2, 1];
+const DEFAULT_DENOMS: readonly number[] = INDIAN_CASH_DENOMINATIONS;
 const PANEL_W = 272;
 
-const sumBreakdown = (denoms: number[], b: CashBreakdown) =>
+const sumBreakdown = (denoms: readonly number[], b: CashBreakdown) =>
   denoms.reduce((s, d) => s + d * (Number(b[String(d)]) || 0), 0);
 
 /**

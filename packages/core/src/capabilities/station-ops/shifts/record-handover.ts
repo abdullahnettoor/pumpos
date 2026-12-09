@@ -1,10 +1,5 @@
 import { z } from 'zod';
-import {
-  cashDenominationTotal,
-  denominationCountSchema,
-  drawerProductCash,
-  reconcileDrawer,
-} from '@pump/shared';
+import { denominationCountSchema, drawerProductCash, reconcileDrawer } from '@pump/shared';
 import {
   BusinessEvents,
   err,
@@ -110,18 +105,6 @@ const commandSchema = z
         }),
       )
       .optional(),
-  })
-  .superRefine((value, ctx) => {
-    if (
-      value.denominationCount &&
-      cashDenominationTotal(value.denominationCount) !== value.cashHandedOver
-    ) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['denominationCount'],
-        message: 'Denomination count must equal cash handed over',
-      });
-    }
   })
   .strict();
 
