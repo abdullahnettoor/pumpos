@@ -21,6 +21,7 @@ describe('GetDailyTankDips', () => {
   it('computes expectedQuantity and resolves per-product tolerance and isToday', async () => {
     const reader: DailyTankDipsReader = {
       read: async () => ({
+        businessDayStatus: 'OPEN',
         openShiftAtStation: true,
         tanks: [
           {
@@ -30,7 +31,7 @@ describe('GetDailyTankDips', () => {
             productName: 'MS Petrol',
             productCode: 'MS',
             productUnit: 'L',
-            varianceTolerancePct: '0.75',
+            varianceTolerancePct: 0.75,
             openingQuantity: 10000,
             receivedQuantity: 5000,
             soldQuantity: 3200,
@@ -86,7 +87,11 @@ describe('GetDailyTankDips', () => {
 
   it('marks isToday false for a past businessDate and rejects invalid dates', async () => {
     const reader: DailyTankDipsReader = {
-      read: async () => ({ openShiftAtStation: false, tanks: [] }),
+      read: async () => ({
+        businessDayStatus: 'CLOSED',
+        openShiftAtStation: false,
+        tanks: [],
+      }),
     };
     const uc = new GetDailyTankDips({ reader });
 
@@ -95,20 +100,31 @@ describe('GetDailyTankDips', () => {
     if (past.success) {
       expect(past.data.businessDate).toBe('2026-12-08');
       expect(past.data.isToday).toBe(false);
+      expect(past.data.businessDayStatus).toBe('CLOSED');
     }
 
     const bad = await uc.execute({ stationId: 'st-1', businessDate: '12-08-2026' }, makeCtx());
     expect(bad.success).toBe(false);
+    if (!bad.success) {
+      expect(bad.error.code).toBe('VALIDATION_ERROR');
+    }
   });
 
   it('rejects a mismatched stationId in ExecutionContext', async () => {
     const reader: DailyTankDipsReader = {
-      read: async () => ({ openShiftAtStation: false, tanks: [] }),
+      read: async () => ({
+        businessDayStatus: 'NOT_OPENED',
+        openShiftAtStation: false,
+        tanks: [],
+      }),
     };
     const res = await new GetDailyTankDips({ reader }).execute(
       { stationId: 'st-2' },
       makeCtx({ stationId: 'st-1' }),
     );
     expect(res.success).toBe(false);
+    if (!res.success) {
+      expect(res.error.code).toBe('NOT_FOUND');
+    }
   });
 });

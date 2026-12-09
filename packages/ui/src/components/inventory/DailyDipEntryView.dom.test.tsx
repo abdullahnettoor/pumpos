@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '../../test/renderWithProviders.js';
 import type { DailyTankDipsResponse } from '../../services/cloud.js';
@@ -14,6 +14,7 @@ const DIPS_RESPONSE: DailyTankDipsResponse = {
   businessDate: '2026-12-09',
   currentBusinessDate: '2026-12-09',
   isToday: true,
+  businessDayStatus: 'OPEN',
   openShiftAtStation: false,
   tanks: [
     {
@@ -49,7 +50,10 @@ const DIPS_RESPONSE: DailyTankDipsResponse = {
   ],
 };
 
-function mockFetch(dipsData = DIPS_RESPONSE, onPostCount?: (body: any) => void) {
+function mockFetch(
+  dipsData = DIPS_RESPONSE,
+  onPostCount?: (body: any, headers: Headers) => Response | void,
+) {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url =
       typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
@@ -61,7 +65,9 @@ function mockFetch(dipsData = DIPS_RESPONSE, onPostCount?: (body: any) => void) 
     }
     if (init?.method === 'POST' && url.includes('/transactions/inventory/count')) {
       const body = init.body ? JSON.parse(String(init.body)) : {};
-      onPostCount?.(body);
+      const headers = new Headers(init.headers);
+      const custom = onPostCount?.(body, headers);
+      if (custom) return custom;
       return new Response(
         JSON.stringify({
           success: true,
@@ -84,14 +90,22 @@ function mockFetch(dipsData = DIPS_RESPONSE, onPostCount?: (body: any) => void) 
 }
 
 describe('DailyDipEntryView (B3, #729)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-09T10:00:00.000Z'));
+  });
+
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it('computes live variance and auto-remark, highlights loss over tolerance in red, and posts counts', async () => {
     const posted: any[] = [];
-    mockFetch(DIPS_RESPONSE, (body) => posted.push(body));
+    mockFetch(DIPS_RESPONSE, (body) => {
+      posted.push(body);
+    });
 
     renderWithProviders(<DailyDipEntryView stationId="st-1" clock={clock} canRecord={true} />);
 
@@ -102,7 +116,7 @@ describe('DailyDipEntryView (B3, #729)', () => {
     fireEvent.change(within(row1).getByLabelText('Dip reading for Tank 1'), {
       target: { value: '12950' },
     });
-    expect(within(row1).getByText('Loss').className).toContain('text-danger-fg');
+    expect(within(row1).getByText('Loss').parentElement?.className).toContain('text-danger-fg');
     expect(within(row1).getByText(/[−-]50\.00\s*L/).className).toContain('text-danger-fg');
 
     fireEvent.change(within(row1).getByLabelText('Variance reason for Tank 1'), {
@@ -119,17 +133,94 @@ describe('DailyDipEntryView (B3, #729)', () => {
 
     await waitFor(() => expect(posted).toHaveLength(2));
     expect(posted).toEqual([
-      { stationId: 'st-1', tankId: 't-1', actualQuantity: 12950, reason: 'Leakage' },
-      { stationId: 'st-1', tankId: 't-2', actualQuantity: 10990 },
+      {
+        stationId: 'st-1',
+        tankId: 't-1',
+        actualQuantity: 12950,
+        businessDate: '2026-12-09',
+        reason: 'Leakage',
+      },
+      {
+        stationId: 'st-1',
+        tankId: 't-2',
+        actualQuantity: 10990,
+        businessDate: '2026-12-09',
+      },
     ]);
     expect(await screen.findByText(/Saved dip readings for 2 tanks/i)).toBeTruthy();
   });
 
-  it('shows read-only view with info banner for a past business day', async () => {
+  it('does not re-post already-saved tanks when a later tank fails', async () => {
+    const posted: Array<{ tankId: string; key: string | null }> = [];
+    let failSecondTank = true;
+
+    mockFetch(DIPS_RESPONSE, (body, headers) => {
+      posted.push({ tankId: body.tankId, key: headers.get('Idempotency-Key') });
+      if (body.tankId === 't-2' && failSecondTank) {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            error: { code: 'INTERNAL_ERROR', message: 'Temporary failure' },
+          }),
+          { status: 500, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+    });
+
+    renderWithProviders(<DailyDipEntryView stationId="st-1" clock={clock} canRecord={true} />);
+
+    const row1 = (await screen.findByText('Tank 1')).closest('tr')!;
+    const row2 = screen.getByText('Tank 2').closest('tr')!;
+
+    fireEvent.change(within(row1).getByLabelText('Dip reading for Tank 1'), {
+      target: { value: '13000' },
+    });
+    fireEvent.change(within(row2).getByLabelText('Dip reading for Tank 2'), {
+      target: { value: '10990' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Save dips/i }));
+
+    expect(await screen.findByText(/Temporary failure/i)).toBeTruthy();
+    expect(posted.map((p) => p.tankId)).toEqual(['t-1', 't-2']);
+
+    // Retry: Tank 1 was already saved and cleared, so only Tank 2 is posted!
+    failSecondTank = false;
+    fireEvent.click(screen.getByRole('button', { name: /Save dips/i }));
+
+    await waitFor(() => expect(posted).toHaveLength(3));
+    expect(posted[2].tankId).toBe('t-2');
+    expect(await screen.findByText(/Saved dip reading for 1 tank/i)).toBeTruthy();
+  });
+
+  it('allows recording dips on a past still-open Business Day and locks closed Business Days', async () => {
+    const openPast: DailyTankDipsResponse = {
+      ...DIPS_RESPONSE,
+      businessDate: '2026-12-08',
+      isToday: false,
+      businessDayStatus: 'OPEN',
+    };
+    const posted: any[] = [];
+    mockFetch(openPast, (body) => {
+      posted.push(body);
+    });
+
+    const { unmount } = renderWithProviders(
+      <DailyDipEntryView stationId="st-1" clock={clock} canRecord={true} />,
+    );
+
+    const row1 = (await screen.findByText('Tank 1')).closest('tr')!;
+    fireEvent.change(within(row1).getByLabelText('Dip reading for Tank 1'), {
+      target: { value: '12990' },
+    });
+    expect(screen.getByRole('button', { name: /Save dips/i })).toBeTruthy();
+    unmount();
+
     mockFetch({
       ...DIPS_RESPONSE,
       businessDate: '2026-12-08',
       isToday: false,
+      businessDayStatus: 'CLOSED',
       tanks: [
         {
           ...DIPS_RESPONSE.tanks[0],
@@ -148,7 +239,9 @@ describe('DailyDipEntryView (B3, #729)', () => {
 
     renderWithProviders(<DailyDipEntryView stationId="st-1" clock={clock} canRecord={true} />);
 
-    expect(await screen.findByText(/Showing recorded dips for 2026-12-08/i)).toBeTruthy();
+    expect(
+      await screen.findByText(/Showing recorded dips for closed Business Day 2026-12-08/i),
+    ).toBeTruthy();
     expect(screen.queryByLabelText('Dip reading for Tank 1')).toBeNull();
     expect(screen.queryByRole('button', { name: /Save dips/i })).toBeNull();
     expect(screen.getByText('Evaporation Loss')).toBeTruthy();

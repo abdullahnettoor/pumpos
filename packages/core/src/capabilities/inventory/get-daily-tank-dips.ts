@@ -7,24 +7,25 @@ import {
 import { err, notFoundError, ok, validationError } from '../../kernel/index.js';
 import type { ExecutionContext, Result, UseCase } from '../../kernel/index.js';
 
+export type DailyDipBusinessDayStatus = 'OPEN' | 'CLOSED' | 'NOT_OPENED';
+
 export interface DailyTankDipLatest {
   id: string;
   actualQuantity: number;
   expectedQuantity: number;
   varianceQuantity: number;
-  reason: VarianceReason | string | null;
+  reason: VarianceReason | null;
   note: string | null;
   createdAt: string;
 }
 
-export interface DailyTankDipSourceRow {
+export interface DailyTankDipBase {
   tankId: string;
   tankName: string;
   productId: string;
   productName: string;
   productCode: string | null;
   productUnit: string;
-  varianceTolerancePct: string | number | null;
   openingQuantity: number;
   receivedQuantity: number;
   soldQuantity: number;
@@ -32,7 +33,12 @@ export interface DailyTankDipSourceRow {
   latestDip: DailyTankDipLatest | null;
 }
 
+export interface DailyTankDipSourceRow extends DailyTankDipBase {
+  varianceTolerancePct: number | null;
+}
+
 export interface DailyTankDipsSnapshot {
+  businessDayStatus: DailyDipBusinessDayStatus;
   openShiftAtStation: boolean;
   tanks: DailyTankDipSourceRow[];
 }
@@ -47,26 +53,16 @@ export interface DailyTankDipsReader {
   read(query: DailyTankDipsQuery): Promise<DailyTankDipsSnapshot>;
 }
 
-export interface DailyTankDipRow {
-  tankId: string;
-  tankName: string;
-  productId: string;
-  productName: string;
-  productCode: string | null;
-  productUnit: string;
+export interface DailyTankDipRow extends DailyTankDipBase {
   varianceTolerancePct: number;
-  openingQuantity: number;
-  receivedQuantity: number;
-  soldQuantity: number;
-  adjustedQuantity: number;
   expectedQuantity: number;
-  latestDip: DailyTankDipLatest | null;
 }
 
 export interface DailyTankDipsResult {
   businessDate: string;
   currentBusinessDate: string;
   isToday: boolean;
+  businessDayStatus: DailyDipBusinessDayStatus;
   openShiftAtStation: boolean;
   tanks: DailyTankDipRow[];
 }
@@ -86,7 +82,7 @@ const schema = z.object({
 
 /**
  * Daily dip entry grid read model (#729): every active tank at a station for
- * one business day with its opening stock, receipts, metered sales, adjustments,
+ * one Business Day with its opening stock, receipts, metered sales, adjustments,
  * expected closing book stock, per-product tolerance, and latest recorded dip.
  */
 export class GetDailyTankDips implements UseCase<GetDailyTankDipsCommand, DailyTankDipsResult> {
@@ -124,6 +120,7 @@ export class GetDailyTankDips implements UseCase<GetDailyTankDipsCommand, DailyT
       businessDate,
       currentBusinessDate,
       isToday: businessDate === currentBusinessDate,
+      businessDayStatus: snapshot.businessDayStatus,
       openShiftAtStation: snapshot.openShiftAtStation,
       tanks: snapshot.tanks.map((t) => ({
         tankId: t.tankId,
@@ -132,14 +129,14 @@ export class GetDailyTankDips implements UseCase<GetDailyTankDipsCommand, DailyT
         productName: t.productName,
         productCode: t.productCode,
         productUnit: t.productUnit,
-        varianceTolerancePct: resolveProductVarianceTolerance(t.varianceTolerancePct),
         openingQuantity: t.openingQuantity,
         receivedQuantity: t.receivedQuantity,
         soldQuantity: t.soldQuantity,
         adjustedQuantity: t.adjustedQuantity,
+        latestDip: t.latestDip,
+        varianceTolerancePct: resolveProductVarianceTolerance(t.varianceTolerancePct),
         expectedQuantity:
           t.openingQuantity + t.receivedQuantity - t.soldQuantity + t.adjustedQuantity,
-        latestDip: t.latestDip,
       })),
     });
   }

@@ -1,6 +1,8 @@
 import { and, desc, eq, isNotNull, sql } from 'drizzle-orm';
+import { varianceReasonSchema } from '@pump/shared';
 import { schema, type DbClient, type DbExecutor } from '@pump/db';
 import type {
+  DailyDipBusinessDayStatus,
   DailyTankDipLatest,
   DailyTankDipsQuery,
   DailyTankDipsReader,
@@ -256,6 +258,21 @@ export class DrizzleDailyTankDipsReader implements DailyTankDipsReader {
       )
       .orderBy(schema.tanks.name);
 
+    const [dayRow] = await this.db
+      .select({ status: schema.businessDays.status })
+      .from(schema.businessDays)
+      .where(
+        and(
+          eq(schema.businessDays.organizationId, q.organizationId),
+          eq(schema.businessDays.stationId, q.stationId),
+          eq(schema.businessDays.businessDate, q.businessDate),
+        ),
+      )
+      .limit(1);
+
+    const businessDayStatus: DailyDipBusinessDayStatus =
+      dayRow?.status === 'CLOSED' ? 'CLOSED' : dayRow?.status === 'OPEN' ? 'OPEN' : 'NOT_OPENED';
+
     const [openShift] = await this.db
       .select({ id: schema.shifts.id })
       .from(schema.shifts)
@@ -269,7 +286,7 @@ export class DrizzleDailyTankDipsReader implements DailyTankDipsReader {
       .limit(1);
 
     if (tankRows.length === 0) {
-      return { openShiftAtStation: Boolean(openShift), tanks: [] };
+      return { businessDayStatus, openShiftAtStation: Boolean(openShift), tanks: [] };
     }
 
     const movementRows = (await this.db.execute(sql`
@@ -329,6 +346,8 @@ export class DrizzleDailyTankDipsReader implements DailyTankDipsReader {
       )
       .where(
         and(
+          eq(schema.stockVariances.organizationId, q.organizationId),
+          eq(schema.stockVariances.stationId, q.stationId),
           eq(schema.businessDays.organizationId, q.organizationId),
           eq(schema.businessDays.stationId, q.stationId),
           eq(schema.businessDays.businessDate, q.businessDate),
@@ -340,18 +359,20 @@ export class DrizzleDailyTankDipsReader implements DailyTankDipsReader {
     const latestByTank = new Map<string, DailyTankDipLatest>();
     for (const v of varianceRows) {
       if (!v.tankId || latestByTank.has(v.tankId)) continue;
+      const parsedReason = v.reason ? varianceReasonSchema.safeParse(v.reason) : null;
       latestByTank.set(v.tankId, {
         id: v.id,
         expectedQuantity: Number(v.expectedQuantity),
         actualQuantity: Number(v.actualQuantity),
         varianceQuantity: Number(v.varianceQuantity),
-        reason: v.reason ?? null,
+        reason: parsedReason?.success ? parsedReason.data : null,
         note: v.note ?? null,
         createdAt: v.createdAt instanceof Date ? v.createdAt.toISOString() : String(v.createdAt),
       });
     }
 
     return {
+      businessDayStatus,
       openShiftAtStation: Boolean(openShift),
       tanks: tankRows.map((t) => {
         const m = movementsByTank.get(t.tankId);
@@ -362,7 +383,8 @@ export class DrizzleDailyTankDipsReader implements DailyTankDipsReader {
           productName: t.productName ?? 'Unknown',
           productCode: t.productCode ?? null,
           productUnit: t.productUnit ?? 'L',
-          varianceTolerancePct: t.varianceTolerancePct ?? null,
+          varianceTolerancePct:
+            t.varianceTolerancePct != null ? Number(t.varianceTolerancePct) : null,
           openingQuantity: m?.opening ?? 0,
           receivedQuantity: m?.received ?? 0,
           soldQuantity: m?.sold ?? 0,

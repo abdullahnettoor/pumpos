@@ -51,6 +51,7 @@ import {
   OrganizationPayload,
   type RoleChangePreview,
   type UserPermissionsView,
+  VarianceReason,
   type HeadNature,
   type TankRulesSettings,
 } from '@pump/shared';
@@ -178,7 +179,8 @@ export interface RecordStockCountPayload {
   productId?: string;
   tankId?: string | null;
   shiftId?: string | null;
-  reason?: string;
+  businessDate?: string | null;
+  reason?: VarianceReason | null;
   note?: string;
 }
 
@@ -231,6 +233,7 @@ export interface DailyTankDipsResponse {
   businessDate: string;
   currentBusinessDate: string;
   isToday: boolean;
+  businessDayStatus: 'OPEN' | 'CLOSED' | 'NOT_OPENED';
   openShiftAtStation: boolean;
   tanks: DailyTankDipRow[];
 }

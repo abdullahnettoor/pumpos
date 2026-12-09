@@ -7,12 +7,14 @@ import {
 } from '@pump/shared';
 import {
   Button,
+  Chip,
   DataSection,
   DatePickerButton,
   EmptyState,
   Icon,
   InteractiveTable,
   SectionHeader,
+  type ChipTone,
   type TableColumn,
 } from '../../pump-ds/index.js';
 import { CloudTransactionService, type DailyTankDipRow } from '../../services/cloud.js';
@@ -42,11 +44,11 @@ interface TankDraft {
   dirty: boolean;
 }
 
-const REMARK_TONE: Record<StockRemark, string> = {
-  Loss: 'bg-danger-bg text-danger-fg',
-  'Evaporation Loss': 'bg-warning-bg text-warning-fg',
-  Excess: 'bg-warning-bg text-warning-fg',
-  OK: 'bg-success-bg text-success-fg',
+const REMARK_TONE: Record<StockRemark, ChipTone> = {
+  Loss: 'danger',
+  'Evaporation Loss': 'warning',
+  Excess: 'warning',
+  OK: 'success',
 };
 
 function parseNonNegative(raw: string): number | null {
@@ -56,7 +58,7 @@ function parseNonNegative(raw: string): number | null {
 }
 
 /**
- * Daily dip entry grid (B3, #729): every active tank for one business day with
+ * Daily dip entry grid (B3, #729): every active tank for one Business Day with
  * opening, receipts, sales, expected, inline dip entry, live variance,
  * auto-remark, and fixed variance reason. Writes `POST /transactions/inventory/count`.
  */
@@ -68,7 +70,7 @@ export const DailyDipEntryView: React.FC<DailyDipEntryViewProps> = ({
   const invalidateOperational = useInvalidateOperational();
   const runTask = useRunTask();
 
-  const [todayBusinessDate] = useState(() =>
+  const [currentBusinessDate] = useState(() =>
     resolveBusinessDate({
       now: new Date(),
       timeZone: clock.timeZone,
@@ -76,12 +78,12 @@ export const DailyDipEntryView: React.FC<DailyDipEntryViewProps> = ({
     }),
   );
 
-  const [selectedDate, setSelectedDate] = useState(todayBusinessDate);
+  const [selectedDate, setSelectedDate] = useState(currentBusinessDate);
   const dipsQ = useDailyTankDips(stationId, selectedDate);
   const data = dipsQ.data;
   const tanks = useMemo(() => data?.tanks ?? [], [data?.tanks]);
-  const isToday = data?.isToday ?? selectedDate === todayBusinessDate;
-  const editable = isToday && canRecord;
+  const isClosedDay = data?.businessDayStatus === 'CLOSED';
+  const editable = canRecord && !isClosedDay;
 
   const [drafts, setDrafts] = useState<Record<string, TankDraft>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -93,23 +95,18 @@ export const DailyDipEntryView: React.FC<DailyDipEntryViewProps> = ({
   const handleDateChange = (nextDate: string) => {
     setSelectedDate(nextDate);
     setDrafts({});
+    pendingKeysRef.current = {};
     setSaveError(null);
     setSaveSuccess(null);
     setSaveWarnings([]);
   };
 
-  const getActualText = (row: DailyTankDipRow): string => {
-    const draft = drafts[row.tankId];
-    if (draft) return draft.actual;
-    if (row.latestDip) return String(row.latestDip.actualQuantity);
-    return '';
-  };
-
-  const getReasonText = (row: DailyTankDipRow): string => {
-    const draft = drafts[row.tankId];
-    if (draft) return draft.reason;
-    return row.latestDip?.reason ?? '';
-  };
+  const draftValuesFor = (row: DailyTankDipRow): TankDraft =>
+    drafts[row.tankId] ?? {
+      actual: row.latestDip ? String(row.latestDip.actualQuantity) : '',
+      reason: row.latestDip?.reason ?? '',
+      dirty: false,
+    };
 
   const updateDraft = (
     row: DailyTankDipRow,
@@ -167,6 +164,7 @@ export const DailyDipEntryView: React.FC<DailyDipEntryViewProps> = ({
           stationId,
           tankId: row.tankId,
           actualQuantity: actual,
+          businessDate: selectedDate,
           reason: reason || undefined,
         };
         const identity = resolveStockCountRequestIdentity(
@@ -175,44 +173,48 @@ export const DailyDipEntryView: React.FC<DailyDipEntryViewProps> = ({
         );
         pendingKeysRef.current[row.tankId] = identity;
 
-        const res = await txService.recordStockCount(payload, {
-          idempotencyKey: identity.idempotencyKey,
-        });
-        delete pendingKeysRef.current[row.tankId];
-        savedCount += 1;
-        for (const w of res.warnings ?? []) {
-          if (!warnings.includes(w.message)) warnings.push(w.message);
+        try {
+          const res = await txService.recordStockCount(payload, {
+            idempotencyKey: identity.idempotencyKey,
+          });
+          delete pendingKeysRef.current[row.tankId];
+          setDrafts((prev) => {
+            if (!(row.tankId in prev)) return prev;
+            const next = { ...prev };
+            delete next[row.tankId];
+            return next;
+          });
+          savedCount += 1;
+          for (const w of res.warnings ?? []) {
+            if (!warnings.includes(w.message)) warnings.push(w.message);
+          }
+        } catch (err: any) {
+          if (!isAmbiguousMutationError(err)) {
+            delete pendingKeysRef.current[row.tankId];
+          }
+          setSaveWarnings(warnings);
+          setSaveError(err?.message || `Failed to save dip reading for ${row.tankName}`);
+          return;
         }
       }
 
-      setDrafts({});
       setSaveWarnings(warnings);
       setSaveSuccess(
         `Saved dip ${savedCount === 1 ? 'reading' : 'readings'} for ${savedCount} ${savedCount === 1 ? 'tank' : 'tanks'}.`,
       );
-      runTask(
-        invalidateOperational(stationId),
-        'Dips saved, but the stock views may be out of date.',
-      );
-    } catch (err: any) {
-      if (!isAmbiguousMutationError(err)) {
-        pendingKeysRef.current = {};
-      }
-      setSaveError(err?.message || 'Failed to save dip readings');
     } finally {
       setSubmitting(false);
+      if (savedCount > 0) {
+        runTask(
+          invalidateOperational(stationId),
+          'Dips saved, but the stock views may be out of date.',
+        );
+      }
     }
   };
 
   const varianceFor = (row: DailyTankDipRow): number | null => {
-    if (!isToday) {
-      return row.latestDip ? row.latestDip.varianceQuantity : null;
-    }
-    const draft = drafts[row.tankId];
-    if (!draft?.dirty && row.latestDip) {
-      return row.latestDip.varianceQuantity;
-    }
-    const actual = parseNonNegative(getActualText(row));
+    const actual = parseNonNegative(draftValuesFor(row).actual);
     if (actual === null) return null;
     return actual - row.expectedQuantity;
   };
@@ -222,6 +224,8 @@ export const DailyDipEntryView: React.FC<DailyDipEntryViewProps> = ({
     if (variance === null) return null;
     return autoStockRemark(variance, row.soldQuantity, row.varianceTolerancePct, true);
   };
+
+  const hasAdjustments = tanks.some((t) => t.adjustedQuantity !== 0);
 
   const columns: TableColumn<DailyTankDipRow>[] = [
     {
@@ -269,6 +273,19 @@ export const DailyDipEntryView: React.FC<DailyDipEntryViewProps> = ({
       unit: (r) => r.productUnit,
       width: '10%',
     },
+    ...(hasAdjustments
+      ? ([
+          {
+            id: 'adjusted',
+            header: 'Adj.',
+            kind: 'qty',
+            sortable: false,
+            value: (r) => r.adjustedQuantity,
+            unit: (r) => r.productUnit,
+            width: '9%',
+          },
+        ] satisfies TableColumn<DailyTankDipRow>[])
+      : []),
     {
       id: 'expected',
       header: 'Expected',
@@ -283,10 +300,7 @@ export const DailyDipEntryView: React.FC<DailyDipEntryViewProps> = ({
       header: 'Dip entry',
       kind: 'qty',
       sortable: false,
-      value: (r) => {
-        const n = parseNonNegative(getActualText(r));
-        return n ?? r.latestDip?.actualQuantity ?? null;
-      },
+      value: (r) => parseNonNegative(draftValuesFor(r).actual),
       unit: (r) => r.productUnit,
       cell: (r) => {
         if (!editable) {
@@ -297,7 +311,7 @@ export const DailyDipEntryView: React.FC<DailyDipEntryViewProps> = ({
             aria-label={`Dip reading for ${r.tankName}`}
             min="0"
             step="any"
-            value={getActualText(r)}
+            value={draftValuesFor(r).actual}
             onChange={(e) => updateDraft(r, { actual: e.target.value })}
             placeholder="0"
             className="h-8 w-28 text-right font-mono"
@@ -306,7 +320,7 @@ export const DailyDipEntryView: React.FC<DailyDipEntryViewProps> = ({
         );
       },
       text: (r) => {
-        const val = getActualText(r);
+        const val = draftValuesFor(r).actual;
         return val ? `${val} ${r.productUnit}` : '—';
       },
       width: '13%',
@@ -346,11 +360,9 @@ export const DailyDipEntryView: React.FC<DailyDipEntryViewProps> = ({
         const remark = remarkFor(r);
         if (!remark) return <span className="text-ink-faint">—</span>;
         return (
-          <span
-            className={`inline-flex items-center rounded-chip px-2 py-0.5 text-[12px] font-medium ${REMARK_TONE[remark]}`}
-          >
+          <Chip tone={REMARK_TONE[remark]} size="sm">
             {remark}
-          </span>
+          </Chip>
         );
       },
       text: (r) => remarkFor(r) ?? '—',
@@ -361,7 +373,7 @@ export const DailyDipEntryView: React.FC<DailyDipEntryViewProps> = ({
       header: 'Reason',
       kind: 'text',
       sortable: false,
-      value: (r) => getReasonText(r) || '—',
+      value: (r) => draftValuesFor(r).reason || '—',
       cell: (r) => {
         if (!editable) {
           return <span className="text-ink-muted">{r.latestDip?.reason ?? '—'}</span>;
@@ -369,7 +381,7 @@ export const DailyDipEntryView: React.FC<DailyDipEntryViewProps> = ({
         return (
           <Select
             aria-label={`Variance reason for ${r.tankName}`}
-            value={getReasonText(r)}
+            value={draftValuesFor(r).reason}
             onChange={(e) => updateDraft(r, { reason: e.target.value })}
             disabled={submitting}
             className="h-8 text-[12px]"
@@ -383,7 +395,7 @@ export const DailyDipEntryView: React.FC<DailyDipEntryViewProps> = ({
           </Select>
         );
       },
-      text: (r) => getReasonText(r) || '—',
+      text: (r) => draftValuesFor(r).reason || '—',
       width: '14%',
     },
   ];
@@ -401,9 +413,9 @@ export const DailyDipEntryView: React.FC<DailyDipEntryViewProps> = ({
         controls={{
           range: (
             <DatePickerButton
-              aria-label="Business day"
+              aria-label="Business Day"
               value={selectedDate}
-              max={data?.currentBusinessDate ?? todayBusinessDate}
+              max={data?.currentBusinessDate ?? currentBusinessDate}
               onChange={handleDateChange}
               align="end"
             />
@@ -411,14 +423,14 @@ export const DailyDipEntryView: React.FC<DailyDipEntryViewProps> = ({
         }}
       />
 
-      {data && !data.isToday && (
+      {data && isClosedDay && (
         <Banner severity="info" icon={null}>
-          Showing recorded dips for {data.businessDate}. Switch to today&apos;s business day (
-          {data.currentBusinessDate}) to record new dips.
+          Showing recorded dips for closed Business Day {data.businessDate}. Switch to an open
+          Business Day (such as Current Business Date {data.currentBusinessDate}) to record dips.
         </Banner>
       )}
 
-      {data && data.isToday && data.openShiftAtStation && (
+      {data && !isClosedDay && data.openShiftAtStation && (
         <Banner severity="warning" icon={null}>
           A Shift is currently open: dips record the measurement and variance, but book stock is not
           adjusted until the Shift closes.
