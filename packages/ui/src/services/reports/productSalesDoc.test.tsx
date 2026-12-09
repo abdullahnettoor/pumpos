@@ -231,4 +231,40 @@ describe('ProductSalesDoc', () => {
     expect(buf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
     expect(buf.length).toBeGreaterThan(2000);
   });
+
+  it('compiles a valid PDF when previous is null (shift filter) and fuel units are mixed', async () => {
+    const mixedReport: ProductSalesReport = {
+      ...SAMPLE_REPORT,
+      kpis: { ...SAMPLE_REPORT.kpis, fuelUnit: null },
+      previous: null,
+      fuelDetail: [
+        ...SAMPLE_REPORT.fuelDetail,
+        {
+          ...SAMPLE_REPORT.fuelDetail[0],
+          nozzleId: 'n-2',
+          nozzle: 'N2',
+          productId: 'p-cng',
+          product: 'CNG',
+          unit: 'kg',
+          netL: 50,
+          value: 4500,
+        },
+      ],
+      daily: SAMPLE_REPORT.daily.map((d) => ({ ...d, fuelL: null })),
+    };
+    const doc = (
+      <ProductSalesDoc
+        report={mixedReport}
+        filterLabels={{ shift: '20261001-1' }}
+        ctx={{
+          stationName: 'Sree Lakshmi Fuels',
+          generatedAt: mixedReport.generatedAt,
+          showLogo: false,
+        }}
+      />
+    );
+    const buf = await streamToBuffer(await pdf(doc).toBuffer());
+    expect(buf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+    expect(buf.length).toBeGreaterThan(2000);
+  });
 });

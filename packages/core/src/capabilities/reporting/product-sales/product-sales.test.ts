@@ -201,6 +201,13 @@ describe('GetProductSalesReport', () => {
     expect(inverted.success).toBe(false);
     if (!inverted.success) expect(inverted.error.code).toBe('VALIDATION_ERROR');
 
+    const badStation = await uc.execute(
+      { stationId: 'not-a-uuid', from: '2026-10-01', to: '2026-10-02' },
+      makeCtx(),
+    );
+    expect(badStation.success).toBe(false);
+    if (!badStation.success) expect(badStation.error.code).toBe('VALIDATION_ERROR');
+
     const badProduct = await uc.execute(
       { stationId: STATION, from: '2026-10-01', to: '2026-10-02', productId: 'not-a-uuid' },
       makeCtx(),
@@ -232,9 +239,14 @@ describe('GetProductSalesReport', () => {
     );
     expect(sepRes.success).toBe(true);
     if (sepRes.success) {
-      expect(sepRes.data.previous.from).toBe('2026-09-01');
-      expect(sepRes.data.previous.to).toBe('2026-09-30');
-      expect(sepRes.data.previous.label).toBe('Sep 2026');
+      expect(sepRes.data.previous).toEqual({
+        from: '2026-09-01',
+        to: '2026-09-30',
+        label: 'Sep 2026',
+        total: 20000,
+        fuelL: 200,
+        productValue: 1000,
+      });
     }
   });
 
@@ -390,5 +402,101 @@ describe('GetProductSalesReport', () => {
       expect(byAttendant.data.lines.map((l) => l.productId)).toEqual([P_MS, P_OIL]);
       expect(byAttendant.data.kpis.totalSales).toBe(11200);
     }
+
+    // Filtering by shiftId omits previous-period comparison instead of comparing to a zero span
+    const byShift = await uc.execute(
+      { stationId: STATION, from: '2026-10-01', to: '2026-10-02', shiftId: S1 },
+      makeCtx(),
+    );
+    expect(byShift.success).toBe(true);
+    if (byShift.success) {
+      expect(byShift.data.previous).toBeNull();
+    }
+  });
+
+  it('returns null fuelUnit and omits daily fuel totals when fuel units are mixed (L + kg)', async () => {
+    const src = makeSource();
+    src.fuelReadings[1] = {
+      ...src.fuelReadings[1],
+      productId: P_HSD,
+      productName: 'CNG',
+      productCode: 'CNG',
+      productUnit: 'kg',
+      netVolume: 80,
+      unitPrice: 90,
+      salesValue: 7200,
+    };
+    const uc = new GetProductSalesReport({ reader: { read: async () => src } });
+
+    const res = await uc.execute(
+      { stationId: STATION, from: '2026-10-01', to: '2026-10-02' },
+      makeCtx(),
+    );
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+
+    expect(res.data.kpis.fuelUnit).toBeNull();
+    expect(res.data.daily.every((d) => d.fuelL === null)).toBe(true);
+  });
+
+  it('computes product minRate and maxRate from effective selling rate (total / qty)', async () => {
+    const src = makeSource();
+    src.productSales = [
+      {
+        businessDate: '2026-10-01',
+        dayStatus: 'CLOSED',
+        shiftId: S1,
+        attendantId: A1,
+        productId: P_OIL,
+        productName: 'Servo 4T 1L',
+        productCode: 'OIL-4T',
+        productType: 'LUBRICANT',
+        productCategory: 'Engine oil',
+        unit: 'Nos',
+        unitPrice: 400, // list MRP before discount
+        qty: 3,
+        taxable: 915.25,
+        cgst: 82.37,
+        sgst: 82.38,
+        igst: 0,
+        cess: 0,
+        vat: 0,
+        total: 1080, // effective 360/unit
+      },
+      {
+        businessDate: '2026-10-02',
+        dayStatus: 'OPEN',
+        shiftId: S2,
+        attendantId: A2,
+        productId: P_OIL,
+        productName: 'Servo 4T 1L',
+        productCode: 'OIL-4T',
+        productType: 'LUBRICANT',
+        productCategory: 'Engine oil',
+        unit: 'Nos',
+        unitPrice: 400,
+        qty: 1,
+        taxable: 338.98,
+        cgst: 30.51,
+        sgst: 30.51,
+        igst: 0,
+        cess: 0,
+        vat: 0,
+        total: 400, // effective 400/unit
+      },
+    ];
+    const uc = new GetProductSalesReport({ reader: { read: async () => src } });
+
+    const res = await uc.execute(
+      { stationId: STATION, from: '2026-10-01', to: '2026-10-02' },
+      makeCtx(),
+    );
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+
+    const oil = res.data.lines.find((l) => l.productId === P_OIL);
+    expect(oil?.avgRate).toBe(370);
+    expect(oil?.minRate).toBe(360);
+    expect(oil?.maxRate).toBe(400);
   });
 });

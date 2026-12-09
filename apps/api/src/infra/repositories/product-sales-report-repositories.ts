@@ -149,7 +149,11 @@ export class DrizzleProductSalesReportReader implements ProductSalesReportReader
           COALESCE(p.code, '') AS product_code,
           COALESCE(p.unit, 'L') AS product_unit,
           COALESCE(p.tax_category, 'FUEL_VAT') AS tax_category,
-          (p.tax_config ->> 'vat_rate')::numeric AS vat_rate,
+          CASE
+            WHEN btrim(COALESCE(p.tax_config ->> 'vat_rate', '')) ~ '^-?[0-9]+([.][0-9]+)?$'
+              THEN (btrim(p.tax_config ->> 'vat_rate'))::numeric
+            ELSE NULL
+          END AS vat_rate,
           da.attendant_id,
           da.attendant_name,
           COALESCE(r."openingReading", 0) AS opening_reading,
@@ -240,6 +244,10 @@ export class DrizzleProductSalesReportReader implements ProductSalesReportReader
           SUM(si.line_total) AS total
         FROM days d
         JOIN sales sa ON sa.business_day_id = d.id AND sa.sale_type <> 'Fuel'
+        JOIN shifts s
+          ON s.id = sa.shift_id
+         AND s.organization_id = ${org}
+         AND s.station_id = ${stationId}
         JOIN sale_items si ON si.sale_id = sa.id
         JOIN products p
           ON p.id = si.product_id
@@ -257,18 +265,24 @@ export class DrizzleProductSalesReportReader implements ProductSalesReportReader
           COALESCE(SUM(sales_value), 0) AS fuel_value
         FROM raw_readings
         WHERE business_date BETWEEN ${previousFrom} AND ${previousTo}
+          AND ${shiftId ?? null}::uuid IS NULL
           AND ${fuelFilterSql}
       ),
       prev_items AS (
         SELECT COALESCE(SUM(si.line_total), 0) AS product_value
         FROM days d
         JOIN sales sa ON sa.business_day_id = d.id AND sa.sale_type <> 'Fuel'
+        JOIN shifts s
+          ON s.id = sa.shift_id
+         AND s.organization_id = ${org}
+         AND s.station_id = ${stationId}
         JOIN sale_items si ON si.sale_id = sa.id
         JOIN products p
           ON p.id = si.product_id
          AND p.organization_id = ${org}
          AND p.product_type <> 'FUEL'
         WHERE d.business_date BETWEEN ${previousFrom} AND ${previousTo}
+          AND ${shiftId ?? null}::uuid IS NULL
           AND ${itemFilterSql}
       ),
       opt_products AS (
@@ -304,6 +318,37 @@ export class DrizzleProductSalesReportReader implements ProductSalesReportReader
           LEFT JOIN users u ON u.id = sa.attendant_id AND u.organization_id = ${org}
           WHERE d.business_date >= ${from} AND sa.attendant_id IS NOT NULL
         ) att_u
+      ),
+      opt_shifts AS (
+        SELECT
+          cs.shift_id AS id,
+          cs.business_date,
+          cs.shift_sequence,
+          cs.template_name
+        FROM closed_shifts cs
+        WHERE cs.business_date >= ${from}
+        UNION
+        SELECT
+          s.id,
+          d.business_date,
+          ${shiftSequenceSql('s')} AS shift_sequence,
+          t.name AS template_name
+        FROM days d
+        JOIN shifts s
+          ON s.business_day_id = d.id
+         AND s.organization_id = ${org}
+         AND s.station_id = ${stationId}
+        LEFT JOIN shift_templates t
+          ON t.id = s.shift_template_id AND t.organization_id = ${org}
+        WHERE d.business_date >= ${from}
+          AND s.status = 'OPEN'
+          AND EXISTS (
+            SELECT 1
+            FROM sales sa
+            WHERE sa.business_day_id = d.id
+              AND sa.shift_id = s.id
+              AND sa.sale_type <> 'Fuel'
+          )
       )
       SELECT
         COALESCE((
@@ -362,11 +407,14 @@ export class DrizzleProductSalesReportReader implements ProductSalesReportReader
           ))
           FROM filtered_items fi
         ), '[]'::json) AS product_sales,
-        json_build_object(
-          'total', (SELECT fuel_value FROM prev_fuel) + (SELECT product_value FROM prev_items),
-          'fuelL', (SELECT fuel_l FROM prev_fuel),
-          'productValue', (SELECT product_value FROM prev_items)
-        ) AS previous,
+        CASE
+          WHEN ${shiftId ?? null}::uuid IS NOT NULL THEN NULL::json
+          ELSE json_build_object(
+            'total', (SELECT fuel_value FROM prev_fuel) + (SELECT product_value FROM prev_items),
+            'fuelL', (SELECT fuel_l FROM prev_fuel),
+            'productValue', (SELECT product_value FROM prev_items)
+          )
+        END AS previous,
         json_build_object(
           'products', COALESCE((
             SELECT json_agg(json_build_object(
@@ -375,11 +423,11 @@ export class DrizzleProductSalesReportReader implements ProductSalesReportReader
           ), '[]'::json),
           'shifts', COALESCE((
             SELECT json_agg(json_build_object(
-              'id', cs.shift_id,
-              'businessDate', cs.business_date,
-              'shiftSequence', cs.shift_sequence,
-              'templateName', cs.template_name
-            )) FROM closed_shifts cs WHERE cs.business_date >= ${from}
+              'id', os.id,
+              'businessDate', os.business_date,
+              'shiftSequence', os.shift_sequence,
+              'templateName', os.template_name
+            )) FROM opt_shifts os
           ), '[]'::json),
           'nozzles', COALESCE((
             SELECT json_agg(row_to_json(onoz)) FROM opt_nozzles onoz
@@ -453,11 +501,13 @@ export class DrizzleProductSalesReportReader implements ProductSalesReportReader
       days,
       fuelReadings,
       productSales,
-      previous: {
-        total: num(row.previous?.total),
-        fuelL: num(row.previous?.fuelL),
-        productValue: num(row.previous?.productValue),
-      },
+      previous: row.previous
+        ? {
+            total: num(row.previous.total),
+            fuelL: num(row.previous.fuelL),
+            productValue: num(row.previous.productValue),
+          }
+        : null,
       filterOptions: {
         products: ((opts.products ?? []) as any[]).map((p) => ({
           id: String(p.id),

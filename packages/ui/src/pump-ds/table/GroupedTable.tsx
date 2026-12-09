@@ -21,6 +21,10 @@ export interface TableGroup<T> {
   muted?: boolean;
   /** A save just updated this group: its header is tinted for a moment (#606). */
   flash?: boolean;
+  /** Optional closing subtotal row rendered at the bottom of this group's `<tbody>`. */
+  subtotal?: TotalRow;
+  /** Optional roll-up total rows rendered after this group inside its `<tbody>`. */
+  trailingTotals?: Array<{ rows: T[]; totalRow: TotalRow }>;
 }
 
 export interface GroupedTableProps<T> {
@@ -36,6 +40,38 @@ export interface GroupedTableProps<T> {
 }
 
 const CELL = 'px-3 py-[9px] align-middle';
+
+const spanFor = (cells: ReactNode[]) => {
+  const firstFigure = cells.findIndex((cell, i) => i > 0 && cell !== '');
+  return firstFigure > 0 ? firstFigure : 1;
+};
+
+function SummaryTr<T>({
+  columns,
+  cells,
+  className,
+}: {
+  columns: TableColumn<T>[];
+  cells: ReactNode[] | null;
+  className: string;
+}) {
+  if (!cells) return null;
+  const labelSpan = spanFor(cells);
+  return (
+    <tr className={className}>
+      {/* The label spans the leading columns that add nothing up, so a
+          label that names what it leaves out has room to read. */}
+      <th scope="row" colSpan={labelSpan} className={cn(CELL, 'whitespace-nowrap text-left')}>
+        {cells[0]}
+      </th>
+      {columns.slice(labelSpan).map((col, i) => (
+        <td key={col.id} className={cn(CELL, totalCellClass(kindClass(col)))}>
+          {cells[i + labelSpan]}
+        </td>
+      ))}
+    </tr>
+  );
+}
 
 /**
  * GroupedTable (#533) — a read-only working table whose rows fall into groups,
@@ -53,9 +89,8 @@ export function GroupedTable<T>({
   className,
 }: GroupedTableProps<T>) {
   const all = groups.flatMap((g) => g.rows);
-  const totals = all.length > 0 ? totalCells(columns, all, totalRow) : null;
-  const firstFigure = totals ? totals.findIndex((cell, i) => i > 0 && cell !== '') : -1;
-  const labelSpan = firstFigure > 0 ? firstFigure : 1;
+  const totals =
+    all.length > 0 && totalRow !== undefined ? totalCells(columns, all, totalRow) : null;
   return (
     <div className={cn('overflow-x-auto', className)}>
       <table aria-label={label} className="w-full border-collapse text-[13px] text-ink-default">
@@ -102,26 +137,32 @@ export function GroupedTable<T>({
                 ))}
               </tr>
             ))}
+            {group.subtotal && group.rows.length > 0 && (
+              <SummaryTr
+                columns={columns}
+                cells={totalCells(columns, group.rows, group.subtotal)}
+                className="border-b border-border-soft bg-surface-alt font-medium text-ink-strong"
+              />
+            )}
+            {group.trailingTotals?.map((extra, idx) =>
+              extra.rows.length > 0 ? (
+                <SummaryTr
+                  key={idx}
+                  columns={columns}
+                  cells={totalCells(columns, extra.rows, extra.totalRow)}
+                  className="border-t border-border-strong bg-surface-alt font-semibold text-ink-strong"
+                />
+              ) : null,
+            )}
           </tbody>
         ))}
         {totals && (
           <tfoot>
-            <tr className="border-t border-border-strong font-semibold text-ink-strong">
-              {/* The label spans the leading columns that add nothing up, so a
-                  label that names what it leaves out has room to read. */}
-              <th
-                scope="row"
-                colSpan={labelSpan}
-                className={cn(CELL, 'whitespace-nowrap text-left')}
-              >
-                {totals[0]}
-              </th>
-              {columns.slice(labelSpan).map((col, i) => (
-                <td key={col.id} className={cn(CELL, totalCellClass(kindClass(col)))}>
-                  {totals[i + labelSpan]}
-                </td>
-              ))}
-            </tr>
+            <SummaryTr
+              columns={columns}
+              cells={totals}
+              className="border-t border-border-strong font-semibold text-ink-strong"
+            />
           </tfoot>
         )}
       </table>

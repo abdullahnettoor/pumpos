@@ -26,7 +26,7 @@ const optionalText = z
   .or(z.literal('').transform(() => undefined));
 
 const schema = z.object({
-  stationId: z.string().min(1, 'stationId is required'),
+  stationId: z.string().uuid('stationId must be a valid UUID'),
   from: z.string().refine(isValidBusinessDate, 'from must be a valid YYYY-MM-DD date'),
   to: z.string().refine(isValidBusinessDate, 'to must be a valid YYYY-MM-DD date'),
   category: optionalText,

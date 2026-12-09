@@ -7,15 +7,18 @@
  * (never added to GST); products carry GST as frozen on the sale line.
  */
 
-export interface ProductSalesQuery {
-  stationId: string;
-  from: string;
-  to: string;
+export interface ProductSalesFilters {
   category?: string;
   productId?: string;
   shiftId?: string;
   nozzleId?: string;
   attendantId?: string;
+}
+
+export interface ProductSalesQuery extends ProductSalesFilters {
+  stationId: string;
+  from: string;
+  to: string;
 }
 
 export interface ProductSalesLine {
@@ -69,7 +72,8 @@ export interface ProductSalesFuelColumn {
 export interface ProductSalesDailyRow {
   date: string;
   isPreview: boolean;
-  fuelL: number;
+  /** Null when fuel lines mix incompatible units (e.g. `L` + `kg`). */
+  fuelL: number | null;
   ratesByProduct: Record<string, number | null>;
   fuelValue: number;
   productValue: number;
@@ -99,11 +103,7 @@ export interface ProductSalesReport {
   to: string;
   generatedAt: string;
   filters: {
-    category: string | null;
-    productId: string | null;
-    shiftId: string | null;
-    nozzleId: string | null;
-    attendantId: string | null;
+    [K in keyof ProductSalesFilters]-?: string | null;
   };
   previewDates: string[];
   kpis: {
@@ -118,6 +118,7 @@ export interface ProductSalesReport {
   fuelDetail: ProductSalesFuelDetailLine[];
   fuelColumns: ProductSalesFuelColumn[];
   daily: ProductSalesDailyRow[];
-  previous: ProductSalesPreviousPeriod;
+  /** Null when filtered to a single Shift (`shiftId`), which has no prior-period counterpart. */
+  previous: ProductSalesPreviousPeriod | null;
   availableFilters: ProductSalesFilterOptions;
 }

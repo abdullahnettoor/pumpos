@@ -23,7 +23,6 @@ import {
   SectionHeader,
   Select,
   StatusChip,
-  TrendChart,
   computeRange,
   type DateRange,
   type TableColumn,
@@ -41,9 +40,8 @@ import {
 import { formatRateRange } from '../../services/reports/reportDocKit.js';
 import {
   formatBusinessDate,
-  formatDayMonth,
   formatMoney,
-  formatPercent,
+  formatPeriodDelta,
   formatQuantity,
 } from '../../utils/format.js';
 import {
@@ -209,19 +207,17 @@ const CSV_COLUMNS: CsvColumn<ProductSalesLine>[] = [
 ];
 
 function kpiDelta(now: number, before: number, prevLabel: string) {
-  if (before <= 0) {
+  const delta = formatPeriodDelta(now, before);
+  if (!delta) {
     return {
       delta: undefined,
       hint: `No sales in ${prevLabel}`,
     };
   }
-  const pct = ((now - before) / before) * 100;
-  const direction =
-    Math.abs(pct) < 0.05 ? ('flat' as const) : pct > 0 ? ('up' as const) : ('down' as const);
   return {
     delta: {
-      value: formatPercent(pct, { decimals: 1, plus: true }),
-      direction,
+      value: delta.text,
+      direction: delta.direction,
     },
     hint: `vs ${prevLabel}`,
   };
@@ -240,11 +236,16 @@ function buildSummaryGroups(lines: ProductSalesLine[]): TableGroup<ProductSalesL
         </span>
       ),
       rows: fuel,
+      subtotal: {
+        label: 'Fuel total',
+        texts: { cgst: '', sgst: '', igst: '' },
+      },
     });
   }
   const products = lines.filter((l) => l.type === 'Product');
   const categories = [...new Set(products.map((l) => l.category))];
-  for (const cat of categories) {
+  categories.forEach((cat, idx) => {
+    const isLast = idx === categories.length - 1;
     groups.push({
       key: `cat:${cat}`,
       header: (
@@ -254,8 +255,15 @@ function buildSummaryGroups(lines: ProductSalesLine[]): TableGroup<ProductSalesL
         </span>
       ),
       rows: products.filter((l) => l.category === cat),
+      subtotal: {
+        label: `${cat} subtotal`,
+        texts: { vat: '' },
+      },
+      trailingTotals: isLast
+        ? [{ rows: products, totalRow: { label: 'Product total', texts: { vat: '' } } }]
+        : undefined,
     });
-  }
+  });
   return groups;
 }
 
@@ -447,6 +455,22 @@ export const ProductSalesPanel: React.FC<ProductSalesPanelProps> = ({
       total: false,
       value: (d) => d.ratesByProduct[fc.productId] ?? null,
     }));
+    const fuelUnit = report?.kpis.fuelUnit;
+    const fuelVolCol: TableColumn<ProductSalesDailyRow> = fuelUnit
+      ? {
+          id: 'fuelL',
+          header: 'Fuel vol',
+          kind: 'qty',
+          unit: fuelUnit,
+          value: (d) => d.fuelL,
+        }
+      : {
+          id: 'fuelL',
+          header: 'Fuel vol',
+          kind: 'text',
+          value: () => '—',
+          cell: () => <span className="block text-right font-mono tabular-nums">—</span>,
+        };
     return [
       {
         id: 'date',
@@ -461,13 +485,7 @@ export const ProductSalesPanel: React.FC<ProductSalesPanelProps> = ({
         ),
       },
       ...fuelCols,
-      {
-        id: 'fuelL',
-        header: 'Fuel vol',
-        kind: 'qty',
-        unit: report?.kpis.fuelUnit ?? 'L',
-        value: (d) => d.fuelL,
-      },
+      fuelVolCol,
       {
         id: 'productValue',
         header: 'Products',
@@ -483,13 +501,14 @@ export const ProductSalesPanel: React.FC<ProductSalesPanelProps> = ({
     ];
   }, [report?.fuelColumns, report?.kpis.fuelUnit]);
 
-  const totalMeta = report
+  const totalMeta = report?.previous
     ? kpiDelta(report.kpis.totalSales, report.previous.total, report.previous.label)
     : null;
-  const fuelMeta = report
-    ? kpiDelta(report.kpis.fuelVolume, report.previous.fuelL, report.previous.label)
-    : null;
-  const productMeta = report
+  const fuelMeta =
+    report?.previous && report.kpis.fuelUnit
+      ? kpiDelta(report.kpis.fuelVolume, report.previous.fuelL, report.previous.label)
+      : null;
+  const productMeta = report?.previous
     ? kpiDelta(report.kpis.productSales, report.previous.productValue, report.previous.label)
     : null;
 
@@ -600,135 +619,106 @@ export const ProductSalesPanel: React.FC<ProductSalesPanelProps> = ({
         }
       />
 
-      <DataSection title="Sales totals" query={reportQ} shape="cards" placeholderHeight={90}>
-        {report && (
-          <KpiStrip columns={3}>
-            <KpiTile
-              label="Total sales"
-              value={formatMoney(report.kpis.totalSales)}
-              delta={totalMeta?.delta}
-              hint={totalMeta?.hint}
-            />
-            <KpiTile
-              label="Fuel volume"
-              value={
-                report.kpis.fuelUnit
-                  ? formatQuantity(report.kpis.fuelVolume, report.kpis.fuelUnit)
-                  : '—'
-              }
-              delta={fuelMeta?.delta}
-              hint={fuelMeta?.hint}
-            />
-            <KpiTile
-              label="Product sales"
-              value={formatMoney(report.kpis.productSales)}
-              delta={productMeta?.delta}
-              hint={productMeta?.hint}
-            />
-          </KpiStrip>
-        )}
-      </DataSection>
-
-      {report && report.daily.length > 1 && (
-        <section className="flex flex-col gap-2">
-          <SectionHeader title="Daily sales trend" />
-          <Panel className="p-4">
-            <TrendChart
-              labels={report.daily.map((d) => formatDayMonth(d.date))}
-              series={[
-                {
-                  name: 'Fuel',
-                  values: report.daily.map((d) => d.fuelValue),
-                  tone: 'brand',
-                },
-                {
-                  name: 'Products',
-                  values: report.daily.map((d) => d.productValue),
-                  tone: 'info',
-                },
-              ]}
-              format={(n) => formatMoney(n, { decimals: 0 })}
-              aria-label="Daily fuel and product sales trend"
+      <DataSection
+        title="Product-wise sales"
+        query={reportQ}
+        shape="cards"
+        placeholderHeight={320}
+        isEmpty={!!report && report.lines.length === 0 && report.fuelDetail.length === 0}
+        empty={
+          <Panel>
+            <EmptyState
+              compact
+              icon={<Icon name="shopping-bag" size="md" />}
+              title="No sales found"
+              description="No fuel or product sales matched the selected period and filters."
             />
           </Panel>
-        </section>
-      )}
-
-      <section className="flex flex-col gap-2">
-        <SectionHeader title="Product-wise summary" />
-        <DataSection
-          title="Product-wise summary"
-          query={reportQ}
-          placeholderHeight={200}
-          flush
-          isEmpty={!!report && report.lines.length === 0}
-          empty={
-            <div className="p-3">
-              <EmptyState
-                compact
-                icon={<Icon name="shopping-bag" size="md" />}
-                title="No sales found"
-                description="No fuel or product sales matched the selected period and filters."
+        }
+      >
+        {report && (
+          <div className="flex flex-col gap-4">
+            <KpiStrip columns={3}>
+              <KpiTile
+                label="Total sales"
+                value={formatMoney(report.kpis.totalSales)}
+                delta={totalMeta?.delta}
+                hint={totalMeta?.hint}
               />
-            </div>
-          }
-        >
-          {report && (
-            <GroupedTable
-              label="Product-wise summary"
-              columns={SUMMARY_COLUMNS}
-              groups={summaryGroups}
-              rowKey={(l) => l.productId}
-              totalRow={{ label: 'Grand total' }}
-            />
-          )}
-        </DataSection>
-      </section>
-
-      {(!report || report.fuelDetail.length > 0) && (
-        <section className="flex flex-col gap-2">
-          <SectionHeader
-            title="Fuel detail — nozzle › shift › attendant"
-            subtitle={
-              report
-                ? `${report.fuelDetail.length} ${report.fuelDetail.length === 1 ? 'reading' : 'readings'}`
-                : undefined
-            }
-          />
-          <DataSection title="Fuel detail" query={reportQ} placeholderHeight={180} flush>
-            {report && (
-              <InteractiveTable
-                bare
-                dense
-                columns={DETAIL_COLUMNS}
-                rows={report.fuelDetail}
-                rowKey={(d) => `${d.shiftId}:${d.nozzleId}`}
-                totalRow={{ label: 'Total' }}
-                title="Fuel detail"
+              <KpiTile
+                label="Fuel volume"
+                value={
+                  report.kpis.fuelUnit
+                    ? formatQuantity(report.kpis.fuelVolume, report.kpis.fuelUnit)
+                    : 'Mixed units'
+                }
+                delta={fuelMeta?.delta}
+                hint={fuelMeta?.hint}
               />
+              <KpiTile
+                label="Product sales"
+                value={formatMoney(report.kpis.productSales)}
+                delta={productMeta?.delta}
+                hint={productMeta?.hint}
+              />
+            </KpiStrip>
+
+            <section className="flex flex-col gap-2">
+              <SectionHeader title="Product-wise summary" />
+              <Panel flush>
+                <GroupedTable
+                  label="Product-wise summary"
+                  columns={SUMMARY_COLUMNS}
+                  groups={summaryGroups}
+                  rowKey={(l) => l.productId}
+                  totalRow={{ label: 'Grand total' }}
+                />
+              </Panel>
+            </section>
+
+            {report.fuelDetail.length > 0 && (
+              <section className="flex flex-col gap-2">
+                <SectionHeader
+                  title="Fuel detail — nozzle › shift › attendant"
+                  subtitle={`${report.fuelDetail.length} ${report.fuelDetail.length === 1 ? 'reading' : 'readings'}`}
+                />
+                <Panel flush>
+                  <InteractiveTable
+                    bare
+                    dense
+                    columns={DETAIL_COLUMNS}
+                    rows={report.fuelDetail}
+                    rowKey={(d) => `${d.shiftId}:${d.nozzleId}`}
+                    totalRow={
+                      report.kpis.fuelUnit
+                        ? { label: 'Total' }
+                        : { label: 'Total', texts: { testing: '—', netL: '—' } }
+                    }
+                    title="Fuel detail"
+                  />
+                </Panel>
+              </section>
             )}
-          </DataSection>
-        </section>
-      )}
 
-      {(!report || report.daily.length > 0) && (
-        <section className="flex flex-col gap-2">
-          <SectionHeader title="Daily sales & rate" />
-          <DataSection title="Daily sales & rate" query={reportQ} placeholderHeight={180} flush>
-            {report && (
-              <InteractiveTable
-                bare
-                dense
-                columns={dailyColumns}
-                rows={report.daily}
-                rowKey={(d) => d.date}
-                totalRow={{ label: 'Period total' }}
-                title="Daily sales and rate"
-              />
+            {report.daily.length > 0 && (
+              <section className="flex flex-col gap-2">
+                <SectionHeader title="Daily sales & rate" />
+                <Panel flush>
+                  <InteractiveTable
+                    bare
+                    dense
+                    columns={dailyColumns}
+                    rows={report.daily}
+                    rowKey={(d) => d.date}
+                    totalRow={{ label: 'Period total' }}
+                    title="Daily sales and rate"
+                  />
+                </Panel>
+              </section>
             )}
-          </DataSection>
-        </section>
-      )}
+          </div>
+        )}
+      </DataSection>
     </div>
   );
 };

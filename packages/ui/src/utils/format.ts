@@ -208,6 +208,28 @@ export function formatPercent(
   return formatted === fallback ? fallback : `${formatted}%`;
 }
 
+export interface PeriodDelta {
+  text: string;
+  direction: 'up' | 'down' | 'flat';
+  isNegative: boolean;
+}
+
+/**
+ * Period-over-period percentage change between `now` and `before`.
+ * Returns `null` when `before <= 0` so callers can hide or dash missing baselines.
+ */
+export function formatPeriodDelta(now: number, before: number): PeriodDelta | null {
+  if (before <= 0) return null;
+  const pct = ((now - before) / before) * 100;
+  const direction: PeriodDelta['direction'] =
+    Math.abs(pct) < 0.05 ? 'flat' : pct > 0 ? 'up' : 'down';
+  return {
+    text: formatPercent(pct, { decimals: 1, plus: true }),
+    direction,
+    isNegative: now < before,
+  };
+}
+
 /**
  * A density figure in kg/m³ without its unit, where the label or column names
  * it: 1 decimal like `formatQuantity` (`741.2`). `plus` signs a change (`+0.6`,

@@ -208,6 +208,7 @@ export {
   signedMoneyParts,
   formatNumber,
   formatPercent,
+  formatPeriodDelta,
   formatQuantity,
   formatDensity,
   formatTemperature,

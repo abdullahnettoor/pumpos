@@ -132,10 +132,10 @@ const ps = StyleSheet.create({
     letterSpacing: 0.4,
   },
   groupDetail: { color: C.muted, fontWeight: 400 },
-  subtotal: { backgroundColor: '#F6F7F4', borderTopWidth: 0.5, borderTopColor: C.line },
+  subtotal: { backgroundColor: C.canvas, borderTopWidth: 0.5, borderTopColor: C.line },
   total: { backgroundColor: C.surfaceAlt, borderTopWidth: 1, borderTopColor: C.green },
   warn: { backgroundColor: C.warnBg },
-  danger: { backgroundColor: '#F6E3E0' },
+  danger: { backgroundColor: C.dangerBg },
   filterBox: {
     flexDirection: 'row',
     flexWrap: 'wrap',

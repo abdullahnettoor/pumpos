@@ -221,6 +221,8 @@ const STATION = { id: 'st-1', name: 'Apex Fuel', settings: { timezone: 'Asia/Kol
 
 describe('ProductSalesPanel', () => {
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-15T10:00:00Z'));
     apiState.calls = [];
     apiState.report = REPORT;
     apiState.error = null;
@@ -229,13 +231,18 @@ describe('ProductSalesPanel', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     cleanup();
   });
 
-  it('renders KPIs, trend chart, summary table, fuel detail, daily rates, and preview note', async () => {
+  it('renders KPIs, summary subtotals, fuel detail, daily rates, and preview note', async () => {
     renderWithProviders(<ProductSalesPanel selectedStation={STATION} />);
 
     const summaryTable = await screen.findByRole('table', { name: 'Product-wise summary' });
+    expect(summaryTable.textContent).toContain('Fuel total');
+    expect(summaryTable.textContent).toContain('Engine oil subtotal');
+    expect(summaryTable.textContent).toContain('Product total');
+    expect(summaryTable.textContent).toContain('Grand total');
     expect(summaryTable.textContent).toContain('₹26,600.00');
     expect(summaryTable.textContent).toContain('100.00–105.00');
     const kpiTile = (label: string) =>
@@ -246,7 +253,7 @@ describe('ProductSalesPanel', () => {
     expect(
       screen.getByText(/Includes open Business Day\(s\) as a preview: 31 Oct 2026/),
     ).toBeTruthy();
-    expect(screen.getByRole('img', { name: 'Daily fuel and product sales trend' })).toBeTruthy();
+    expect(screen.queryByRole('img', { name: 'Daily fuel and product sales trend' })).toBeNull();
 
     expect(screen.getByText('20261001-1')).toBeTruthy();
     expect(screen.getByText('Preview')).toBeTruthy();
@@ -300,12 +307,27 @@ describe('ProductSalesPanel', () => {
     expect(pdfMock.calls[1][3]).toBe('print');
   });
 
-  it('renders an error with Retry instead of empty state when the query fails', async () => {
+  it('renders a single error block with Retry instead of stacked errors when the query fails', async () => {
     apiState.error = new Error('network down');
     renderWithProviders(<ProductSalesPanel selectedStation={STATION} />);
 
-    expect(await screen.findByText(/Couldn't load sales totals/)).toBeTruthy();
+    expect(await screen.findByText(/Couldn't load product-wise sales/)).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
     expect(screen.queryByText('No sales found')).toBeNull();
+  });
+
+  it('hides comparison deltas when previous is null (shift filter) and avoids L fallback for mixed units', async () => {
+    apiState.report = {
+      ...REPORT,
+      previous: null,
+      kpis: { ...REPORT.kpis, fuelUnit: null },
+      daily: REPORT.daily.map((d) => ({ ...d, fuelL: null })),
+    };
+    renderWithProviders(<ProductSalesPanel selectedStation={STATION} />);
+
+    await screen.findByRole('table', { name: 'Product-wise summary' });
+    expect(screen.getByText('Mixed units')).toBeTruthy();
+    expect(screen.queryByText(/vs 31 Aug/)).toBeNull();
   });
 
   it('renders empty state when the period has no sales', async () => {

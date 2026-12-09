@@ -1,17 +1,12 @@
-import type { ProductSalesReport, TaxCategory } from '@pump/shared';
+import type { ProductSalesFilters, ProductSalesReport, TaxCategory } from '@pump/shared';
 
-export interface ProductSalesReportQuery {
+export interface ProductSalesReportQuery extends ProductSalesFilters {
   organizationId: string;
   stationId: string;
   from: string;
   to: string;
   previousFrom: string;
   previousTo: string;
-  category?: string;
-  productId?: string;
-  shiftId?: string;
-  nozzleId?: string;
-  attendantId?: string;
 }
 
 export interface ProductSalesFuelReadingSourceRow {
@@ -70,7 +65,7 @@ export interface ProductSalesReportSource {
     total: number;
     fuelL: number;
     productValue: number;
-  };
+  } | null;
   filterOptions: {
     products: Array<{
       id: string;

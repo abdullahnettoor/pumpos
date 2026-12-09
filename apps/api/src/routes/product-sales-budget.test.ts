@@ -181,6 +181,15 @@ describe('GET /reports/product-sales', () => {
     ).toBe(400);
     expect(
       (
+        await makeApp(db, 'Owner', [STATION]).request(
+          '/reports/product-sales?stationId=not-a-uuid&from=2026-10-01&to=2026-10-31',
+          undefined,
+          ENV_ENABLED,
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
         await makeApp(db, 'Manager', [STATION]).request(
           '/reports/product-sales?stationId=st-foreign&from=2026-10-01&to=2026-10-31',
           undefined,
@@ -197,5 +206,20 @@ describe('GET /reports/product-sales', () => {
       expect(res.status).toBe(403);
     }
     expect(counter.executes).toBe(0);
+  });
+
+  it('omits previous comparison on wire when filtered by shiftId', async () => {
+    const row = makeRow(1);
+    row.previous = null;
+    const { db } = makeFakeDb(row);
+    const res = await makeApp(db).request(
+      `/reports/product-sales?stationId=${STATION}&from=2026-10-01&to=2026-10-31&shiftId=${S1}`,
+      undefined,
+      ENV_ENABLED,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { success: boolean; data: { previous: unknown } };
+    expect(body.success).toBe(true);
+    expect(body.data.previous).toBeNull();
   });
 });

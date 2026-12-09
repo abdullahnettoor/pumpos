@@ -157,7 +157,7 @@ export function composeProductSalesReport(
     b.qty += r.netVolume;
     b.total += r.salesValue;
     const rate =
-      r.unitPrice > 0 ? r.unitPrice : r.netVolume > 0 ? r.salesValue / r.netVolume : null;
+      r.netVolume > 0 ? r.salesValue / r.netVolume : r.unitPrice > 0 ? r.unitPrice : null;
     pushRate(b, rate);
   }
 
@@ -246,7 +246,7 @@ export function composeProductSalesReport(
     b.cess += r.cess;
     b.vat += r.vat;
     b.total += r.total;
-    const rate = r.unitPrice > 0 ? r.unitPrice : r.qty > 0 ? r.total / r.qty : null;
+    const rate = r.qty > 0 ? r.total / r.qty : null;
     pushRate(b, rate);
   }
 
@@ -360,6 +360,9 @@ export function composeProductSalesReport(
     d.productValue += r.total;
   }
 
+  const fuelUnits = [...new Set(fuelLines.map((l) => l.unit))];
+  const fuelUnit = fuelLines.length === 0 ? 'L' : fuelUnits.length === 1 ? fuelUnits[0] : null;
+
   const daily: ProductSalesDailyRow[] = [...byDay.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([date, d]) => {
@@ -379,7 +382,7 @@ export function composeProductSalesReport(
       return {
         date,
         isPreview: dayStatusMap.get(date) !== 'CLOSED',
-        fuelL: roundQty(d.fuelL),
+        fuelL: fuelUnit === null ? null : roundQty(d.fuelL),
         ratesByProduct,
         fuelValue,
         productValue,
@@ -396,8 +399,6 @@ export function composeProductSalesReport(
     .sort();
 
   const fuelVolume = roundQty(fuelLines.reduce((acc, l) => acc + l.qty, 0));
-  const fuelUnits = [...new Set(fuelLines.map((l) => l.unit))];
-  const fuelUnit = fuelLines.length === 0 ? 'L' : fuelUnits.length === 1 ? fuelUnits[0] : null;
   const productSales = round2(productLines.reduce((acc, l) => acc + l.total, 0));
   const fuelSales = round2(fuelLines.reduce((acc, l) => acc + l.total, 0));
   const gstTotal = round2(
@@ -430,14 +431,17 @@ export function composeProductSalesReport(
     fuelDetail,
     fuelColumns,
     daily,
-    previous: {
-      from: query.previousFrom,
-      to: query.previousTo,
-      label: formatBusinessRangeLabel(query.previousFrom, query.previousTo),
-      total: round2(source.previous.total),
-      fuelL: roundQty(source.previous.fuelL),
-      productValue: round2(source.previous.productValue),
-    },
+    previous:
+      query.shiftId || !source.previous
+        ? null
+        : {
+            from: query.previousFrom,
+            to: query.previousTo,
+            label: formatBusinessRangeLabel(query.previousFrom, query.previousTo),
+            total: round2(source.previous.total),
+            fuelL: roundQty(source.previous.fuelL),
+            productValue: round2(source.previous.productValue),
+          },
     availableFilters: buildFilterOptions(source),
   };
 }

@@ -20,13 +20,13 @@ import {
   dShort,
   formatRateRange,
   num,
-  pct,
   qty,
   rs0,
   type PCol,
   type PRow,
   type ReportDocContext,
 } from './reportDocKit.js';
+import { formatPeriodDelta } from '../../utils/format.js';
 
 export interface ProductSalesFilterLabels {
   category?: string;
@@ -161,20 +161,22 @@ export function productSalesRows(lines: ProductSalesLine[]): PRow[] {
   return rows;
 }
 
-const DETAIL_COLS: PCol[] = [
-  { header: 'Date', flex: 0.8 },
-  { header: 'Nozzle', flex: 0.65, strong: true },
-  { header: 'DU', flex: 0.65 },
-  { header: 'Product', flex: 1.1 },
-  { header: 'Shift', flex: 1.05, mono: true },
-  { header: 'Attendant', flex: 1.15 },
-  { header: 'Opening', flex: 1.25, align: 'right', mono: true },
-  { header: 'Closing', flex: 1.25, align: 'right', mono: true },
-  { header: 'Testing L', flex: 0.8, align: 'right', mono: true },
-  { header: 'Net L', flex: 1, align: 'right', mono: true },
-  { header: 'Rate (₹)', flex: 0.85, align: 'right', mono: true },
-  { header: 'Value (₹)', flex: 1.25, align: 'right', mono: true, strong: true },
-];
+function detailCols(fuelUnit: string | null): PCol[] {
+  return [
+    { header: 'Date', flex: 0.8 },
+    { header: 'Nozzle', flex: 0.65, strong: true },
+    { header: 'DU', flex: 0.65 },
+    { header: 'Product', flex: 1.1 },
+    { header: 'Shift', flex: 1.05, mono: true },
+    { header: 'Attendant', flex: 1.15 },
+    { header: 'Opening', flex: 1.25, align: 'right', mono: true },
+    { header: 'Closing', flex: 1.25, align: 'right', mono: true },
+    { header: fuelUnit ? `Testing ${fuelUnit}` : 'Testing', flex: 0.8, align: 'right', mono: true },
+    { header: fuelUnit ? `Net ${fuelUnit}` : 'Net qty', flex: 1, align: 'right', mono: true },
+    { header: 'Rate (₹)', flex: 0.85, align: 'right', mono: true },
+    { header: 'Value (₹)', flex: 1.25, align: 'right', mono: true, strong: true },
+  ];
+}
 
 function dailyCols(report: ProductSalesReport): PCol[] {
   return [
@@ -185,13 +187,19 @@ function dailyCols(report: ProductSalesReport): PCol[] {
       align: 'right',
       mono: true,
     })),
-    { header: 'Fuel L', flex: 1.05, align: 'right', mono: true },
+    {
+      header: report.kpis.fuelUnit ? `Fuel ${report.kpis.fuelUnit}` : 'Fuel qty',
+      flex: 1.05,
+      align: 'right',
+      mono: true,
+    },
     { header: 'Products (₹)', flex: 1.05, align: 'right', mono: true },
     { header: 'Total (₹)', flex: 1.25, align: 'right', mono: true, strong: true },
   ];
 }
 
 function dailyRows(report: ProductSalesReport, days: ProductSalesDailyRow[]): PRow[] {
+  const unit = report.kpis.fuelUnit;
   return days.map((d) => ({
     cells: [
       d.isPreview ? `${dShort(d.date)} (preview)` : dShort(d.date),
@@ -199,21 +207,20 @@ function dailyRows(report: ProductSalesReport, days: ProductSalesDailyRow[]): PR
         const rate = d.ratesByProduct[fc.productId];
         return rate != null ? num(rate) : '—';
       }),
-      num(d.fuelL),
+      unit && d.fuelL != null ? num(d.fuelL) : '—',
       amt(d.productValue),
       amt(d.total),
     ],
   }));
 }
 
-function changePct(now: number, before: number): string {
-  if (before <= 0) return '—';
-  return pct(((now - before) / before) * 100, 1, true);
-}
-
-function deltaTone(now: number, before: number): string | undefined {
-  if (before <= 0) return undefined;
-  return now < before ? C.danger : C.success;
+function deltaItem(label: string, now: number, before: number) {
+  const delta = formatPeriodDelta(now, before);
+  return {
+    l: label,
+    v: delta?.text ?? '—',
+    c: delta ? (delta.isNegative ? C.danger : C.success) : undefined,
+  };
 }
 
 export interface ProductSalesDocProps {
@@ -228,6 +235,9 @@ export const ProductSalesDoc: React.FC<ProductSalesDocProps> = ({ report, filter
   const detailL = report.fuelDetail.reduce((a, d) => a + d.netL, 0);
   const detailTesting = report.fuelDetail.reduce((a, d) => a + d.testing, 0);
   const dCols = dailyCols(report);
+  const detCols = detailCols(kpis.fuelUnit);
+  const dailyFuelTotal =
+    kpis.fuelUnit != null ? num(report.daily.reduce((a, d) => a + (d.fuelL ?? 0), 0)) : '—';
   const half = Math.ceil(report.daily.length / 2);
   const useSplitDaily = report.daily.length >= 12 && report.fuelColumns.length <= 4;
 
@@ -237,20 +247,48 @@ export const ProductSalesDoc: React.FC<ProductSalesDocProps> = ({ report, filter
       text: 'Fuel quantity and value come from Nozzle Readings (closing \u2212 opening \u2212 testing) in closed Shift Summaries; open Business Days are marked as a preview.',
     },
     {
-      text: 'Product lines come from sale_items of Billed and Handover Product Sales. GST is split as frozen on the sale; fuel VAT is shown in its own column and never added to GST.',
+      text: 'Product lines come from sale items of Billed and Handover Product Sales. GST is split as frozen on the sale; fuel VAT is shown in its own column and never added to GST.',
     },
     {
       text: 'Avg rate (₹) is the weighted average selling rate (Total \u00f7 Qty) across the period; Rate / day (₹) shows the daily selling rate (or min\u2013max range when prices revise).',
     },
-    {
-      text: `\u201cvs ${previous.label}\u201d compares with the equal span immediately before (${formatBusinessRangeLabel(previous.from, previous.to)}).`,
-    },
+    ...(previous
+      ? [
+          {
+            text: `\u201cvs ${previous.label}\u201d compares with the equal span immediately before (${formatBusinessRangeLabel(previous.from, previous.to)}).`,
+          },
+        ]
+      : []),
     ...(report.previewDates.length > 0
       ? [
           {
             text: `Preview: includes open Business Day(s) ${report.previewDates.map((d) => formatCalendarDate(d)).join(', ')}.`,
           },
         ]
+      : []),
+  ];
+
+  const kpiItems = [
+    { l: 'Total sales', v: rs0(kpis.totalSales) },
+    ...(previous ? [deltaItem(`vs ${previous.label}`, kpis.totalSales, previous.total)] : []),
+    {
+      l: 'Fuel volume',
+      v: kpis.fuelUnit ? qty(kpis.fuelVolume, kpis.fuelUnit, 0) : 'Mixed units',
+    },
+    ...(previous
+      ? [
+          kpis.fuelUnit
+            ? deltaItem(
+                `Fuel ${kpis.fuelUnit} vs ${previous.label}`,
+                kpis.fuelVolume,
+                previous.fuelL,
+              )
+            : { l: `Fuel vs ${previous.label}`, v: '—' },
+        ]
+      : []),
+    { l: 'Product sales', v: rs0(kpis.productSales) },
+    ...(previous
+      ? [deltaItem(`Products vs ${previous.label}`, kpis.productSales, previous.productValue)]
       : []),
   ];
 
@@ -274,31 +312,7 @@ export const ProductSalesDoc: React.FC<ProductSalesDocProps> = ({ report, filter
       }}
       pages={[
         <React.Fragment key="p1">
-          <KpiStrip
-            items={[
-              { l: 'Total sales', v: rs0(kpis.totalSales) },
-              {
-                l: `vs ${previous.label}`,
-                v: changePct(kpis.totalSales, previous.total),
-                c: deltaTone(kpis.totalSales, previous.total),
-              },
-              {
-                l: 'Fuel volume',
-                v: kpis.fuelUnit ? qty(kpis.fuelVolume, kpis.fuelUnit, 0) : '—',
-              },
-              {
-                l: `Fuel L vs ${previous.label}`,
-                v: changePct(kpis.fuelVolume, previous.fuelL),
-                c: deltaTone(kpis.fuelVolume, previous.fuelL),
-              },
-              { l: 'Product sales', v: rs0(kpis.productSales) },
-              {
-                l: `Products vs ${previous.label}`,
-                v: changePct(kpis.productSales, previous.productValue),
-                c: deltaTone(kpis.productSales, previous.productValue),
-              },
-            ]}
-          />
+          <KpiStrip items={kpiItems} />
           <SectionTitle>Product-wise summary</SectionTitle>
           {summaryRows.length === 0 ? (
             <Text style={emptyStyles.msg}>No sales recorded for the selected filters.</Text>
@@ -310,7 +324,7 @@ export const ProductSalesDoc: React.FC<ProductSalesDocProps> = ({ report, filter
             <>
               <SectionTitle>Fuel detail — nozzle › shift › attendant</SectionTitle>
               <PTable
-                cols={DETAIL_COLS}
+                cols={detCols}
                 rows={[
                   ...report.fuelDetail.map((d) => ({
                     cells: [
@@ -322,8 +336,8 @@ export const ProductSalesDoc: React.FC<ProductSalesDocProps> = ({ report, filter
                       d.attendant,
                       num(d.opening, 3),
                       num(d.closing, 3),
-                      d.testing ? num(d.testing) : '',
-                      num(d.netL),
+                      d.testing ? (kpis.fuelUnit ? num(d.testing) : qty(d.testing, d.unit)) : '',
+                      kpis.fuelUnit ? num(d.netL) : qty(d.netL, d.unit),
                       num(d.rate),
                       amt(d.value),
                     ],
@@ -333,8 +347,8 @@ export const ProductSalesDoc: React.FC<ProductSalesDocProps> = ({ report, filter
                     cells: [
                       `Total (${report.fuelDetail.length} readings)`,
                       ...blank(7),
-                      detailTesting > 0 ? num(detailTesting) : '',
-                      num(detailL),
+                      kpis.fuelUnit ? (detailTesting > 0 ? num(detailTesting) : '') : '—',
+                      kpis.fuelUnit ? num(detailL) : '—',
                       '',
                       amt(detailTotal),
                     ],
@@ -363,7 +377,7 @@ export const ProductSalesDoc: React.FC<ProductSalesDocProps> = ({ report, filter
                       cells: [
                         'Period',
                         ...report.fuelColumns.map(() => ''),
-                        num(report.daily.reduce((a, d) => a + d.fuelL, 0)),
+                        dailyFuelTotal,
                         amt(report.daily.reduce((a, d) => a + d.productValue, 0)),
                         amt(report.daily.reduce((a, d) => a + d.total, 0)),
                       ],
@@ -382,7 +396,7 @@ export const ProductSalesDoc: React.FC<ProductSalesDocProps> = ({ report, filter
                   cells: [
                     'Period',
                     ...report.fuelColumns.map(() => ''),
-                    num(report.daily.reduce((a, d) => a + d.fuelL, 0)),
+                    dailyFuelTotal,
                     amt(report.daily.reduce((a, d) => a + d.productValue, 0)),
                     amt(report.daily.reduce((a, d) => a + d.total, 0)),
                   ],
