@@ -51,7 +51,6 @@ import {
   OrganizationPayload,
   type RoleChangePreview,
   type UserPermissionsView,
-  VarianceReason,
   type HeadNature,
   type TankRulesSettings,
 } from '@pump/shared';
@@ -180,7 +179,7 @@ export interface RecordStockCountPayload {
   tankId?: string | null;
   shiftId?: string | null;
   businessDate?: string | null;
-  reason?: VarianceReason | null;
+  reason?: string;
   note?: string;
 }
 
