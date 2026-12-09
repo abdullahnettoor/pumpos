@@ -128,6 +128,51 @@ export function parseProductSalesRoute(path: string): ProductSalesRouteFilters |
   };
 }
 
+export interface TankVariationRouteFilters {
+  from?: string;
+  to?: string;
+  tankId?: string;
+  productId?: string;
+}
+
+export const TANK_VARIATION_ROUTE = `${ROUTES.reports}/tank-variation`;
+
+/** Tank Stock & Variation sub-route with optional filter query parameters (#736). */
+export function tankVariationRoute(filters?: TankVariationRouteFilters): string {
+  if (!filters) return TANK_VARIATION_ROUTE;
+  const params = new URLSearchParams();
+  if (
+    filters.from &&
+    filters.to &&
+    isCalendarDate(filters.from) &&
+    isCalendarDate(filters.to) &&
+    filters.from <= filters.to
+  ) {
+    params.set('from', filters.from);
+    params.set('to', filters.to);
+  }
+  if (filters.tankId) params.set('tankId', filters.tankId);
+  if (filters.productId) params.set('productId', filters.productId);
+  const qs = params.toString();
+  return qs ? `${TANK_VARIATION_ROUTE}?${qs}` : TANK_VARIATION_ROUTE;
+}
+
+/** Parse `/reports/tank-variation?...` into its validated filters, or null for any other path. */
+export function parseTankVariationRoute(path: string): TankVariationRouteFilters | null {
+  const [bare, query = ''] = path.split('?');
+  if (bare !== TANK_VARIATION_ROUTE) return null;
+  const params = new URLSearchParams(query);
+  const from = params.get('from') ?? '';
+  const to = params.get('to') ?? '';
+  const hasRange = isCalendarDate(from) && isCalendarDate(to) && from <= to;
+  return {
+    from: hasRange ? from : undefined,
+    to: hasRange ? to : undefined,
+    tankId: params.get('tankId') || undefined,
+    productId: params.get('productId') || undefined,
+  };
+}
+
 /** True for any `/reports/<subpath>` address below the Reports overview. */
 export function isReportsSubRoute(path: string): boolean {
   const [bare] = path.split('?');

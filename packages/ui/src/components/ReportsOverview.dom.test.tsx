@@ -447,3 +447,48 @@ describe('Reports → Product-wise sales & feature flag (R01, #735)', () => {
     expect(screen.getByLabelText('Filter by category')).toBeTruthy();
   });
 });
+
+describe('Reports → Tank variation & feature flag (R04, #736)', () => {
+  it('hides Tank variation from nav and redirects bookmarked routes when reports.wave2 is off', () => {
+    const onRouteChange = vi.fn();
+    renderWithProviders(
+      <ReportsOverview
+        selectedStation={station}
+        userRole="Owner"
+        route="/reports/tank-variation"
+        onRouteChange={onRouteChange}
+      />,
+    );
+    expect(item(/Tank variation/)).toBeNull();
+    expect(item('DSR')!.getAttribute('aria-current')).toBe('page');
+    expect(onRouteChange).toHaveBeenCalledWith('/reports', { replace: true });
+  });
+
+  it.each(['Owner', 'Manager', 'Accountant'] as const)(
+    'shows Tank variation to %s when reports.wave2 is enabled',
+    (role) => {
+      __setFeatureFlagOverridesForTests('reports.wave2');
+      renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
+      expect(item(/Tank variation/)).toBeTruthy();
+    },
+  );
+
+  it('keeps Tank variation hidden from Staff even when reports.wave2 is enabled', () => {
+    __setFeatureFlagOverridesForTests('reports.wave2');
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Staff" />);
+    expect(item(/Tank variation/)).toBeNull();
+  });
+
+  it('opens Tank variation directly from a bookmarked route when reports.wave2 is enabled', () => {
+    __setFeatureFlagOverridesForTests('reports.wave2');
+    renderWithProviders(
+      <ReportsOverview
+        selectedStation={station}
+        userRole="Owner"
+        route="/reports/tank-variation"
+      />,
+    );
+    expect(item(/Tank variation/)!.getAttribute('aria-current')).toBe('page');
+    expect(screen.getByLabelText('Filter by tank')).toBeTruthy();
+  });
+});
