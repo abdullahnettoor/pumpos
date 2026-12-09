@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { FixedClock, SequentialIdGenerator } from '../../../kernel/index.js';
+import {
+  FixedClock,
+  InMemoryEventStore,
+  InProcessEventDispatcher,
+  SequentialIdGenerator,
+} from '../../../kernel/index.js';
 import type { ExecutionContext } from '../../../kernel/index.js';
 import type {
   PartyBalanceSnapshot,
@@ -8,6 +13,8 @@ import type {
 } from './ports.js';
 import { WritePartyBalanceSnapshot } from './write-party-balance-snapshot.js';
 import { BackfillPartyBalanceSnapshots } from './backfill-party-balance-snapshots.js';
+
+const events = () => new InProcessEventDispatcher({ store: new InMemoryEventStore() });
 
 const ctx = (): ExecutionContext => ({
   organizationId: 'org-1',
@@ -47,10 +54,11 @@ const reader: PartyBalanceSnapshotReader = {
 describe('Party balance snapshots', () => {
   it('writes debtors and payables with their per-party balances', async () => {
     const snapshots = new SnapshotRepo();
-    const result = await new WritePartyBalanceSnapshot({ snapshots, reader }).execute(
-      { stationId: 'st-1', businessDate: '2026-03-15' },
-      ctx(),
-    );
+    const result = await new WritePartyBalanceSnapshot({
+      snapshots,
+      reader,
+      events: events(),
+    }).execute({ stationId: 'st-1', businessDate: '2026-03-15' }, ctx());
 
     expect(result.success).toBe(true);
     if (!result.success) return;
@@ -80,7 +88,7 @@ describe('Party balance snapshots', () => {
         };
       },
     };
-    const deps = { snapshots, reader: countingReader };
+    const deps = { snapshots, reader: countingReader, events: events() };
     await new WritePartyBalanceSnapshot(deps).execute(
       { stationId: 'st-1', businessDate: '2026-03-15' },
       ctx(),
@@ -99,13 +107,18 @@ describe('Party balance snapshots', () => {
     const result = await new BackfillPartyBalanceSnapshots({
       snapshots: new SnapshotRepo(),
       reader,
+      events: events(),
     }).execute({ stationId: 'st-1', businessDates: ['2026-03-16'] }, ctx());
     expect(result.success).toBe(false);
   });
 
   it('backfills only missing past dates and de-duplicates dates', async () => {
     const snapshots = new SnapshotRepo();
-    const result = await new BackfillPartyBalanceSnapshots({ snapshots, reader }).execute(
+    const result = await new BackfillPartyBalanceSnapshots({
+      snapshots,
+      reader,
+      events: events(),
+    }).execute(
       {
         stationId: 'st-1',
         businessDates: ['2026-03-14', '2026-03-12', '2026-03-14'],

@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { z } from 'zod';
 import type { DbClient } from '@pump/db';
 import {
   ATTENDANT_REPORT_CAPABILITY,
@@ -24,8 +25,11 @@ import {
   redactStockLoss,
   redactStockStatementReport,
   redactTankVariationReport,
+  isValidBusinessDate,
+  resolveBusinessDate,
 } from '@pump/shared';
 import { buildContext } from '../infra/context.js';
+import { validateParams } from '../utils/validator.js';
 import type { AuthenticatedPrincipal } from '../infra/authenticated-principal.js';
 import { requireCapabilityGuard } from '../infra/capability-guard.js';
 import { featureFlagGuard } from '../infra/feature-flag-guard.js';
@@ -473,24 +477,40 @@ reportsRouter.get('/payables/:supplierId', async (c) => {
   return sendResult(c, result);
 });
 
+const partyBalanceSnapshotParams = z.object({
+  businessDate: z.string().refine(isValidBusinessDate, 'Invalid Business Date'),
+});
+
 /** Lazily creates and returns the station party balance snapshot for a past Business Date. */
 reportsRouter.post(
   '/party-balance-snapshot/:businessDate',
   writePolicyGuard('POST /reports/party-balance-snapshot/:businessDate'),
+  validateParams(partyBalanceSnapshotParams),
   async (c) => {
     const user = c.var.user;
     const scope = requireStationRead(c, 'reports.view', 'Insufficient permissions to view reports');
     if (scope instanceof Response) return scope;
     const { stationId } = scope;
-    const businessDate = c.req.param('businessDate');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) {
+    const businessDate = c.req.valid('param').businessDate;
+    const clock = await loadStationClock(c.var.db, user.organizationId, stationId);
+    if (!clock) return stationNotFound(c);
+    const currentBusinessDate = resolveBusinessDate({
+      now: new Date(),
+      timeZone: clock.timeZone,
+      dayStartsAt: clock.businessDayStartsAt,
+    });
+    if (businessDate >= currentBusinessDate) {
       return c.json(
-        { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid Business Date' } },
+        {
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Party balance snapshots may be created only for past dates',
+          },
+        },
         400,
       );
     }
-    const clock = await loadStationClock(c.var.db, user.organizationId, stationId);
-    if (!clock) return stationNotFound(c);
     const result = await runInTransaction(c.var.db, (tx, events) => {
       const snapshots = new DrizzlePartyBalanceSnapshotRepository(tx);
       return new WritePartyBalanceSnapshot({ snapshots, reader: snapshots, events }).execute(
