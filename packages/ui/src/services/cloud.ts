@@ -28,6 +28,8 @@ import {
   DecantationReportFilters,
   ProductSalesQuery,
   ProductSalesReport,
+  TankVariationQuery,
+  TankVariationReport,
   BusinessDayList,
   InsightsAttendantVariance,
   InsightsCreditHealth,
@@ -1132,6 +1134,18 @@ export class CloudShiftService {
     if (filters.nozzleId) query.set('nozzleId', filters.nozzleId);
     if (filters.attendantId) query.set('attendantId', filters.attendantId);
     return request<ProductSalesReport>(`/reports/product-sales?${query.toString()}`);
+  }
+
+  /** Fuel Tank Stock & Variation Register (R04, behind `reports.wave2`). */
+  async getTankVariationReport(filters: TankVariationQuery): Promise<TankVariationReport> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    if (filters.tankId) query.set('tankId', filters.tankId);
+    if (filters.productId) query.set('productId', filters.productId);
+    return request<TankVariationReport>(`/reports/tank-variation?${query.toString()}`);
   }
 
   /**

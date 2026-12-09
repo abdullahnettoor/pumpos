@@ -13,8 +13,9 @@ import {
   GetProductSalesReport,
   GetReceivables,
   GetSupplierPayable,
+  GetTankVariationReport,
 } from '@pump/core';
-import { can, redactStockLoss } from '@pump/shared';
+import { can, redactStockLoss, redactTankVariationReport } from '@pump/shared';
 import { buildContext } from '../infra/context.js';
 import type { AuthenticatedPrincipal } from '../infra/authenticated-principal.js';
 import { requireCapabilityGuard } from '../infra/capability-guard.js';
@@ -29,6 +30,7 @@ import {
 import { DrizzleInsightsSalesReader } from '../infra/repositories/insights-repositories.js';
 import { DrizzlePayablesReader } from '../infra/repositories/payables-repositories.js';
 import { DrizzleProductSalesReportReader } from '../infra/repositories/product-sales-report-repositories.js';
+import { DrizzleTankVariationReportReader } from '../infra/repositories/tank-variation-report-repositories.js';
 import { DrizzleReceivablesReader } from '../infra/repositories/receivables-repositories.js';
 import { isUuid } from '../infra/is-uuid.js';
 import { requireStationRead } from '../infra/station-read-guard.js';
@@ -392,4 +394,37 @@ reportsRouter.get('/product-sales', featureFlagGuard('reports.wave1'), async (c)
   );
 
   return sendResult(c, result);
+});
+
+/**
+ * GET /api/reports/tank-variation?stationId=&from=&to=&tankId=&productId=
+ *
+ * Fuel Tank Stock & Variation Register (R04, #736). Behind the `reports.wave2`
+ * Feature Flag (404 when off). Read-only; roles: Owner, Manager, Accountant
+ * (`reports.view`). Cost-price and rupee-at-cost variance figures are redacted
+ * when the principal lacks `purchases.viewCosts`.
+ */
+reportsRouter.get('/tank-variation', featureFlagGuard('reports.wave2'), async (c) => {
+  const user = c.var.user;
+  const scope = requireStationRead(
+    c,
+    'reports.view',
+    'Insufficient permissions to view Tank Variation Report',
+  );
+  if (scope instanceof Response) return scope;
+  const { stationId } = scope;
+
+  const from = c.req.query('from') ?? '';
+  const to = c.req.query('to') ?? '';
+  const tankId = c.req.query('tankId') || undefined;
+  const productId = c.req.query('productId') || undefined;
+
+  const result = await new GetTankVariationReport({
+    reader: new DrizzleTankVariationReportReader(c.var.db),
+  }).execute({ stationId, from, to, tankId, productId }, buildContext(user, { stationId }));
+
+  return sendResult(
+    c,
+    result.success ? { ...result, data: redactTankVariationReport(result.data, user) } : result,
+  );
 });

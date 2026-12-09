@@ -239,6 +239,23 @@ export const queryKeys = {
       filters?.nozzleId ?? '',
       filters?.attendantId ?? '',
     ] as const,
+  tankVariationReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: {
+      tankId?: string;
+      productId?: string;
+    },
+  ) =>
+    [
+      'tank-variation-report',
+      stationId,
+      from,
+      to,
+      filters?.tankId ?? '',
+      filters?.productId ?? '',
+    ] as const,
   insightsSales: (stationId: string, days: number) => ['insights-sales', stationId, days] as const,
   insightsAttendantVariance: (stationId: string, days: number) =>
     ['insights-attendant-variance', stationId, days] as const,
@@ -1581,6 +1598,38 @@ export function useProductSalesReport(
   });
 }
 
+export function useTankVariationReport(
+  filters: {
+    stationId: string | null | undefined;
+    from: string | null | undefined;
+    to: string | null | undefined;
+    tankId?: string;
+    productId?: string;
+  },
+  options?: { enabled?: boolean },
+) {
+  const { stationId, from, to, tankId, productId } = filters;
+  const fromStr = from ?? '';
+  const toStr = to ?? '';
+  return useQuery({
+    queryKey: queryKeys.tankVariationReport(stationId ?? '', fromStr, toStr, {
+      tankId,
+      productId,
+    }),
+    queryFn: () =>
+      shiftService.getTankVariationReport({
+        stationId: stationId!,
+        from: fromStr,
+        to: toStr,
+        tankId,
+        productId,
+      }),
+    enabled: !!stationId && !!fromStr && !!toStr,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
 /**
  * Insights sales block over the last `days` closed Business Days. Everything in
  * it is sealed (closed-day snapshots), but the range END is the newest closed
@@ -1770,6 +1819,8 @@ export function useInvalidateOperational() {
       inv(['decantation-report']),
       // Product-wise Sales: closing shifts and product sales move it.
       inv(['product-sales-report']),
+      // Tank Variation: decantations, sales, and daily tank dips move it.
+      inv(['tank-variation-report']),
       // Insights read sealed days; closing a Business Day adds one to the range.
       inv(['insights-sales']),
       // ...and so do the part 2 blocks: closed-day Shift Summaries, Tank Dips and
