@@ -12,8 +12,8 @@ export interface CashCountPopoverProps {
   /**
    * Controlled denomination counts. Held by the PARENT (not this component) so
    * re-opening the popover — or navigating away and back within the same
-   * session — preserves the counts. Phase-1 is UI-only; when a backend store is
-   * added later this same object is what gets persisted (no rewrite).
+   * session — preserves the counts. Handover and shift-close writes persist this
+   * object through the API and repository adapters.
    */
   breakdown: CashBreakdown;
   onBreakdownChange: (next: CashBreakdown) => void;

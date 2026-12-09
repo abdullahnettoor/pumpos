@@ -257,9 +257,37 @@ export const shiftOpenSchema = z.object({
     .optional(),
 });
 
+export const INDIAN_CASH_DENOMINATIONS = [500, 200, 100, 50, 20, 10, 5, 2, 1] as const;
+
+export function cashDenominationTotal(count: Record<string, number>): number {
+  return Object.entries(count).reduce(
+    (total, [denomination, quantity]) =>
+      total +
+      (INDIAN_CASH_DENOMINATIONS.includes(
+        Number(denomination) as (typeof INDIAN_CASH_DENOMINATIONS)[number],
+      )
+        ? Number(denomination) * quantity
+        : 0),
+    0,
+  );
+}
+
+export const denominationCountSchema = z
+  .record(z.string(), z.number().int().nonnegative())
+  .refine(
+    (count) =>
+      Object.keys(count).every((key) =>
+        INDIAN_CASH_DENOMINATIONS.includes(
+          Number(key) as (typeof INDIAN_CASH_DENOMINATIONS)[number],
+        ),
+      ),
+    'Denomination count contains an unsupported Indian cash denomination',
+  );
+
 export const shiftCloseSchema = z
   .object({
     closingCash: z.number().nonnegative('Closing cash must be non-negative'),
+    denominationCount: denominationCountSchema.nullable().optional(),
     nozzleReadings: z.array(
       z.object({
         nozzleId: z.string().guid('Invalid nozzle ID'),
@@ -536,6 +564,8 @@ export const attendantHandoverSchema = z
     userId: z.string().guid('Invalid user ID').optional(),
     duId: z.string().guid('Invalid DU ID'),
     cashHandedOver: handoverAmountSchema,
+    /** Note and coin counts behind the handed-over cash. */
+    denominationCount: denominationCountSchema.nullable().optional(),
     /** Cash taken from this Drawer mid-shift (ADR 0005). */
     cashDrops: handoverAmountSchema.optional(),
     cardHandedOver: handoverAmountSchema.optional(),

@@ -310,6 +310,7 @@ function toGatedShift(r: GatedShiftRow): GatedShift {
     closedAt: isoOrNull(r.closedAt),
     lockedAt: isoOrNull(r.lockedAt),
     closingCash: r.closingCash,
+    denominationCount: r.denominationCount,
     createdAt: isoOf(r.createdAt),
     updatedAt: isoOf(r.updatedAt),
   };
@@ -449,6 +450,7 @@ export class DrizzleShiftRepository implements ShiftRepository {
         closedAt: s.closedAt ? new Date(s.closedAt) : null,
         lockedAt: s.lockedAt ? new Date(s.lockedAt) : null,
         closingCash: s.closingCash,
+        denominationCount: s.denominationCount,
         createdAt: new Date(s.createdAt),
         updatedAt: new Date(s.updatedAt),
       })
@@ -460,6 +462,7 @@ export class DrizzleShiftRepository implements ShiftRepository {
           closedAt: s.closedAt ? new Date(s.closedAt) : null,
           lockedAt: s.lockedAt ? new Date(s.lockedAt) : null,
           closingCash: s.closingCash,
+          denominationCount: s.denominationCount,
           updatedAt: new Date(s.updatedAt),
         },
       });
@@ -725,7 +728,7 @@ export class DrizzleHandoverRepository implements HandoverRepository {
         id, organization_id, station_id, shift_id, user_id, du_id,
         cash_handed_over, card_handed_over, upi_handed_over, credit_handed_over,
         testing_volume, expected_sales, opening_float, cash_drops, expected_cash,
-        variance_amount, created_at
+        variance_amount, denomination_count, created_at
       ) VALUES (
         ${handover.id}, ${handover.organizationId}, ${handover.stationId},
         ${handover.shiftId}, ${handover.attendantId}, ${handover.duId},
@@ -733,7 +736,9 @@ export class DrizzleHandoverRepository implements HandoverRepository {
         ${handover.upiHandedOver}::numeric, ${handover.creditHandedOver}::numeric,
         ${handover.testingVolume}::numeric, ${handover.expectedSales}::numeric,
         ${handover.openingFloat}::numeric, ${handover.cashDrops}::numeric,
-        ${handover.expectedCash}::numeric, ${handover.varianceAmount}::numeric, ${handover.createdAt}::timestamp
+        ${handover.expectedCash}::numeric, ${handover.varianceAmount}::numeric,
+        ${handover.denominationCount ? JSON.stringify(handover.denominationCount) : null}::jsonb,
+        ${handover.createdAt}::timestamp
       )
       ON CONFLICT (organization_id, station_id, shift_id, user_id, du_id)
       DO UPDATE SET
@@ -747,6 +752,7 @@ export class DrizzleHandoverRepository implements HandoverRepository {
         cash_drops = EXCLUDED.cash_drops,
         expected_cash = EXCLUDED.expected_cash,
         variance_amount = EXCLUDED.variance_amount,
+        denomination_count = EXCLUDED.denomination_count,
         created_at = EXCLUDED.created_at
       RETURNING
         id,
@@ -765,6 +771,7 @@ export class DrizzleHandoverRepository implements HandoverRepository {
         cash_drops::text AS "cashDrops",
         expected_cash::text AS "expectedCash",
         variance_amount::text AS "varianceAmount",
+        denomination_count AS "denominationCount",
         to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt",
         (xmax <> 0) AS replaced
     `)) as unknown as [Record<string, any>];
@@ -825,6 +832,7 @@ export class DrizzleHandoverRepository implements HandoverRepository {
       cashDrops: row.cashDrops,
       expectedCash: row.expectedCash,
       varianceAmount: row.varianceAmount,
+      denominationCount: (row.denominationCount as Record<string, number> | null) ?? null,
       createdAt: row.createdAt,
     };
     return {

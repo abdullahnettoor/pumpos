@@ -53,6 +53,7 @@ function buildHandoverPayload(input: {
   attendantId: string;
   du: AssignedDu;
   form: DuFormState;
+  denominationCount?: Record<string, number>;
   aggregateNonCashAllowed: boolean;
 }): RecordHandoverPayload {
   const { du, form } = input;
@@ -74,6 +75,10 @@ function buildHandoverPayload(input: {
     userId: input.attendantId,
     duId: du.duId,
     cashHandedOver: num(form.cash),
+    denominationCount:
+      input.denominationCount && Object.keys(input.denominationCount).length > 0
+        ? input.denominationCount
+        : undefined,
     cashDrops: num(form.drops),
     ...(du.terminals.length === 0 && input.aggregateNonCashAllowed
       ? { cardHandedOver: num(form.aggregateCard), upiHandedOver: num(form.aggregateUpi) }
@@ -97,6 +102,7 @@ export function useHandoverSubmission(input: {
   attendantId: string | undefined;
   stationId: string | undefined;
   aggregateNonCashAllowed: boolean;
+  cashBreakdownByDu: Record<string, Record<string, number>>;
   merchRows: MerchRow[];
   merchNonCash: string;
   /** Validation errors block the save (see steps.ts). */
@@ -290,6 +296,7 @@ export function useHandoverSubmission(input: {
           attendantId: attendantId!,
           du,
           form,
+          denominationCount: input.cashBreakdownByDu[du.duId],
           aggregateNonCashAllowed: input.aggregateNonCashAllowed,
         });
         const fingerprint = handoverPayloadFingerprint(payload);

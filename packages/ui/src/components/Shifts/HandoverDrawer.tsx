@@ -243,7 +243,9 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
   const queryClient = useQueryClient();
   // Denomination counts for the handover cash (held here so re-opening the
   // popover preserves them). Reset when the drawer opens.
-  const [cashBreakdown, setCashBreakdown] = useState<CashBreakdown>({});
+  const [cashBreakdown, setCashBreakdown] = useState<CashBreakdown>(
+    () => (existingHandover?.denominationCount as CashBreakdown | null) ?? {},
+  );
   // Starts open only when editing a handover that already has drops (#304).
   const [hasDrops, setHasDrops] = useState(() => Number(existingHandover?.cashDrops) > 0);
   const {
@@ -777,6 +779,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
         userId,
         duId,
         cashHandedOver: Number(values.cashHandedOver),
+        denominationCount: Object.keys(cashBreakdown).length > 0 ? cashBreakdown : undefined,
         cashDrops: Number(values.cashDrops || 0),
         ...(aggregateAllowed
           ? {

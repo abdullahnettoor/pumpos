@@ -20,7 +20,7 @@ export interface CashCountSheetProps {
 /**
  * Mobile bottom-sheet cash counter (on `ui/BottomSheet`: focus trap, inert page, back gesture) — the phone-friendly sibling of the desktop
  * `CashCountPopover`. Same breakdown-aware contract (parent holds the counts;
- * Apply writes the summed total), so a future backend store is a drop-in.
+ * Apply writes the summed total), and Handover submissions persist the counts.
  */
 export const CashCountSheet: React.FC<CashCountSheetProps> = ({
   open,
@@ -38,7 +38,8 @@ export const CashCountSheet: React.FC<CashCountSheetProps> = ({
     (currentValue > 0 || total > 0);
 
   const setCount = (d: number, raw: string) => {
-    const n = Math.max(0, Math.floor(Number(raw) || 0));
+    if (!/^\d+$/.test(raw.trim()) && raw.trim() !== '') return;
+    const n = raw.trim() === '' ? 0 : Number(raw);
     const next = { ...breakdown };
     if (n > 0) next[String(d)] = n;
     else delete next[String(d)];

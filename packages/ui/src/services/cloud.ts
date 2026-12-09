@@ -97,6 +97,7 @@ export interface RecordHandoverResult {
     cashDrops: string;
     expectedCash: string;
     varianceAmount: string;
+    denominationCount?: Record<string, number> | null;
     createdAt: string;
   };
   terminalEntries: Array<{

@@ -120,7 +120,13 @@ export const HandoverPanel: React.FC<{
   // Cash denomination counter (bottom sheet): which DU's sheet is open + per-DU
   // counts (parent-held so re-opening preserves them; future backend = drop-in).
   const [sheetDuId, setSheetDuId] = useState<string | null>(null);
-  const [cashBreakdownByDu, setCashBreakdownByDu] = useState<Record<string, CashBreakdown>>({});
+  const [cashBreakdownByDu, setCashBreakdownByDu] = useState<Record<string, CashBreakdown>>(() =>
+    Object.fromEntries(
+      dus
+        .filter((du) => du.handover?.denominationCount)
+        .map((du) => [du.duId, du.handover!.denominationCount!]),
+    ),
+  );
 
   /**
    * The attendant's entry for each DU: what they have typed, falling back to
@@ -298,6 +304,7 @@ export const HandoverPanel: React.FC<{
     attendantId,
     stationId,
     aggregateNonCashAllowed,
+    cashBreakdownByDu,
     merchRows,
     merchNonCash,
     hasErrors: formInvalid,

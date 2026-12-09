@@ -338,6 +338,7 @@ export const shifts = pgTable(
     // ADR 0005: drawer accountability moved to per-attendant opening floats
     // (shift_staff_assignments.opening_float); the shift-level opening cash is gone.
     closingCash: numeric('closing_cash', { precision: 12, scale: 2 }),
+    denominationCount: jsonb('denomination_count').$type<Record<string, number>>(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
@@ -1508,6 +1509,7 @@ export const attendantHandovers = pgTable(
     cashDrops: numeric('cash_drops', { precision: 12, scale: 2 }).default('0').notNull(),
     expectedCash: numeric('expected_cash', { precision: 12, scale: 2 }).default('0').notNull(),
     varianceAmount: numeric('variance_amount', { precision: 12, scale: 2 }).default('0').notNull(),
+    denominationCount: jsonb('denomination_count').$type<Record<string, number>>(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => ({

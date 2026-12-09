@@ -403,6 +403,8 @@ export interface ShiftOpenPayload {
 
 export interface ShiftClosePayload {
   closingCash: number;
+  /** Note and coin counts behind the office safe count. */
+  denominationCount?: Record<string, number>;
   nozzleReadings: { nozzleId: string; closingReading: number }[];
   /** Cash Drops recorded at close (#287). Name a Drawer (attendantId + duId)
    *  to reduce that Drawer's expected cash; omit both to reduce office cash. */

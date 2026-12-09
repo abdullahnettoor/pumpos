@@ -289,6 +289,17 @@ describe('RecordHandover', () => {
     expect(result.data.expectedTotal).toBeCloseTo(1700.045);
   });
 
+  it('persists the denomination count on the Handover', async () => {
+    const { useCase } = setup(handoverContext());
+    const result = await useCase.execute(
+      { ...command(), cashHandedOver: 800, denominationCount: { '500': 1, '200': 1, '100': 1 } },
+      context(),
+    );
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data.handover.denominationCount).toEqual({ '500': 1, '200': 1, '100': 1 });
+  });
+
   it('reconciles the Drawer: float + DU cash sales − drops, against cash handed over (#278)', async () => {
     // Metered ₹950.045 (900.045 fuel + 50 merch); ₹650 settled non-cash
     // (card 250 + UPI 100 + credit 200 + OMC 100) → DU cash sales ₹300.045.

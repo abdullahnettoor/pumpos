@@ -20,7 +20,13 @@ import type {
   StockMovementInput,
   StockMovementWriter,
 } from './ports.js';
-import { CASH_VARIANCE_MODEL_TWO_LEVEL, computeShiftCloseCash, drawerKey } from '@pump/shared';
+import {
+  CASH_VARIANCE_MODEL_TWO_LEVEL,
+  cashDenominationTotal,
+  denominationCountSchema,
+  computeShiftCloseCash,
+  drawerKey,
+} from '@pump/shared';
 import type { CloseCashDrop } from '@pump/shared';
 
 /**
@@ -45,6 +51,8 @@ export type { CloseCashDrop, ShiftCloseCash } from '@pump/shared';
 export interface CloseShiftCommand {
   shiftId: string;
   closingCash: number | string;
+  /** Note and coin counts behind the office safe count. */
+  denominationCount?: Record<string, number> | null;
   nozzleReadings?: { nozzleId: string; closingReading: number }[];
   /** @deprecated drop at close naming no Drawer; use closeCashDrops. */
   cashDrops?: number | string;
@@ -56,6 +64,7 @@ const schema = z
   .object({
     shiftId: z.string().min(1, 'shiftId is required'),
     closingCash: z.coerce.number().min(0, 'closingCash must be >= 0'),
+    denominationCount: denominationCountSchema.nullable().optional(),
     nozzleReadings: z
       .array(z.object({ nozzleId: z.string().min(1), closingReading: z.coerce.number().min(0) }))
       .optional(),
@@ -75,6 +84,18 @@ const schema = z
       .max(50)
       .optional(),
     notes: z.string().max(500).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (
+      value.denominationCount &&
+      cashDenominationTotal(value.denominationCount) !== value.closingCash
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['denominationCount'],
+        message: 'Denomination count must equal closing cash',
+      });
+    }
   })
   .strict();
 
@@ -302,6 +323,7 @@ export class CloseShift implements UseCase<CloseShiftCommand, CloseShiftResult> 
       closedBy: ctx.actorId ?? 'system',
       closedAt: nowIso,
       closingCash: String(closingCash),
+      denominationCount: cmd.denominationCount ?? null,
       updatedAt: nowIso,
     };
 
