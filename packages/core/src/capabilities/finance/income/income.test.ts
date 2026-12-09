@@ -53,6 +53,7 @@ describe('RecordIncome (Office Record, ADR 0005)', () => {
       entryDate: '2026-03-15',
       fundingAccountId: 'hdfc',
       terminalId: null,
+      documentNumber: 'INCOME-000001',
     });
     const [event] = store.events;
     expect(event.eventType).toBe(BusinessEvents.INCOME_RECORDED);

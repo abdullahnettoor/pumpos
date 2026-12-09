@@ -700,6 +700,7 @@ describe('RecordSupplierPayment (Office Record, ADR 0005)', () => {
       stationId: 'st-1',
       entryDate: '2026-03-15',
       fundingAccountId: 'hdfc',
+      documentNumber: 'SUPPLIER_PAYMENT-000001',
     });
     expect(store.events.map((e) => e.eventType)).toEqual([
       BusinessEvents.SUPPLIER_PAID,

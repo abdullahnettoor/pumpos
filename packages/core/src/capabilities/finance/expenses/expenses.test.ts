@@ -46,6 +46,7 @@ describe('RecordExpense (Office Record, ADR 0005)', () => {
       entryDate: '2026-03-15',
       fundingAccountId: 'petty',
       amount: '250',
+      documentNumber: 'EXPENSE-000001',
     });
     expect(r.data).not.toHaveProperty('shiftId');
     expect(r.data).not.toHaveProperty('businessDayId');

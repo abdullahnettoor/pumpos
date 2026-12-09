@@ -198,6 +198,7 @@ export class DrizzleSupplierLedgerReader {
           st.transaction_type AS "transactionType",
           st.amount::text AS amount,
           st.entry_date AS "businessDate",
+          st.document_number AS "documentNumber",
           st.notes,
           st.created_at AS "createdAt",
           fa.name AS "fundingAccountName",
@@ -253,7 +254,7 @@ export class DrizzleSupplierLedgerReader {
         COALESCE((SELECT json_agg(json_build_object(
           'id', ranged.id, 'transactionType', ranged."transactionType", 'amount', ranged.amount,
           'businessDate', ranged."businessDate", 'runningBalance', (opening.balance + ranged.range_balance)::text,
-          'notes', ranged.notes, 'createdAt', ranged."createdAt", 'invoiceNumber', ranged."invoiceNumber",
+          'notes', ranged.notes, 'createdAt', ranged."createdAt", 'documentNumber', ranged."documentNumber", 'invoiceNumber', ranged."invoiceNumber",
           'productName', ranged."productName", 'quantity', ranged.quantity, 'unit', ranged.unit,
           'tankerNumber', ranged."tankerNumber", 'method', ranged.method, 'reference', ranged.reference,
           'fundingAccountName', ranged."fundingAccountName"
