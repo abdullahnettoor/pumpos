@@ -30,3 +30,6 @@ export * from './product-sales/get-product-sales-report.js';
 export * from './stock-statement/ports.js';
 export * from './stock-statement/compose.js';
 export * from './stock-statement/get-stock-statement-report.js';
+export * from './tank-variation/ports.js';
+export * from './tank-variation/compose.js';
+export * from './tank-variation/get-tank-variation-report.js';

@@ -30,6 +30,8 @@ import {
   ProductSalesReport,
   StockStatementQuery,
   StockStatementReport,
+  TankVariationQuery,
+  TankVariationReport,
   BusinessDayList,
   InsightsAttendantVariance,
   InsightsCreditHealth,
@@ -1147,6 +1149,18 @@ export class CloudShiftService {
     if (filters.productId) query.set('productId', filters.productId);
     if (filters.lowStockOnly) query.set('lowStockOnly', 'true');
     return request<StockStatementReport>(`/reports/stock-statement?${query.toString()}`);
+  }
+
+  /** Fuel Tank Stock & Variation Register (R04, behind `reports.wave2`). */
+  async getTankVariationReport(filters: TankVariationQuery): Promise<TankVariationReport> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    if (filters.tankId) query.set('tankId', filters.tankId);
+    if (filters.productId) query.set('productId', filters.productId);
+    return request<TankVariationReport>(`/reports/tank-variation?${query.toString()}`);
   }
 
   /**

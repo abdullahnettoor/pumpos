@@ -19,6 +19,9 @@ export {
   STOCK_STATEMENT_ROUTE,
   stockStatementRoute,
   parseStockStatementRoute,
+  TANK_VARIATION_ROUTE,
+  tankVariationRoute,
+  parseTankVariationRoute,
   navTarget,
   NAV_PAGES,
   NAV_GROUPS,
@@ -300,6 +303,7 @@ export { keyForBody, newSaveKey, resetSaveKey, type SaveKey } from './utils/save
 export { DecantationReportPanel } from './components/reports/DecantationReportPanel.js';
 export { ProductSalesPanel } from './components/reports/ProductSalesPanel.js';
 export { StockStatementPanel } from './components/reports/StockStatementPanel.js';
+export { TankVariationPanel } from './components/reports/TankVariationPanel.js';
 export * from './components/inventory/density/index.js';
 
 export * from './theme/index.js';

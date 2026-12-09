@@ -117,3 +117,21 @@ export function redactPurchaseCosts<T extends object>(row: T, principal: Princip
   for (const field of PURCHASE_COST_FIELDS) if (field in next) next[field] = null;
   return next as T;
 }
+
+/**
+ * Null cost-price and rupee-at-cost variance figures on a Tank Variation
+ * report when the principal lacks `purchases.viewCosts`.
+ */
+export function redactTankVariationReport<
+  T extends {
+    kpis: { netVarianceValue: number | null };
+    tanks: Array<{ costPrice: number | null; netValue: number | null }>;
+  },
+>(report: T, principal: Principal): T {
+  if (can(principal, 'purchases.viewCosts')) return report;
+  return {
+    ...report,
+    kpis: { ...report.kpis, netVarianceValue: null },
+    tanks: report.tanks.map((t) => ({ ...t, costPrice: null, netValue: null })),
+  };
+}
