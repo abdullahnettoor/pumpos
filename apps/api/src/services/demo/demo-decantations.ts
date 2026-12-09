@@ -1,5 +1,6 @@
 import { DrizzleTenantReferenceReader } from '../../infra/repositories/tenant-reference-reader.js';
 import { DrizzlePurchaseStationLegalReader } from '../../infra/transaction-reference-sql.js';
+import { type VarianceReason } from '@pump/shared';
 import {
   RecordDecantation,
   RecordPurchase,
@@ -214,7 +215,13 @@ export function createDecantationHelpers(ctx: DemoContext, density: DensityHelpe
   };
 
   /** A routine Tank Dip between shifts (resolves pending Decantation lines). */
-  const routineDip = async (tankId: string, actualQuantity: number, at: Date, reason: string) =>
+  const routineDip = async (
+    tankId: string,
+    actualQuantity: number,
+    at: Date,
+    reason: VarianceReason | null,
+    note?: string,
+  ) =>
     must(
       await new RecordStockCount({
         references: new DrizzleTenantReferenceReader(tx),
@@ -226,7 +233,7 @@ export function createDecantationHelpers(ctx: DemoContext, density: DensityHelpe
         shiftWriteGate,
         events,
         decantationMeasurement: createDecantationMeasurement(tx, events),
-      }).execute({ stationId, tankId, actualQuantity, reason }, context(at, managerId)),
+      }).execute({ stationId, tankId, actualQuantity, reason, note }, context(at, managerId)),
       'routine tank dip',
     );
 

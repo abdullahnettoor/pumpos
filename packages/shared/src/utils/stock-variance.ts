@@ -85,3 +85,49 @@ export function frozenStockTolerancePct(snap: unknown): number | null {
 export function snapshotStockTolerancePct(snap: unknown): number {
   return frozenStockTolerancePct(snap) ?? STOCK_VARIANCE_TOLERANCE_PCT;
 }
+
+/** Resolve a Product's per-product variance tolerance (%), defaulting to 0.5%. */
+export function resolveProductVarianceTolerance(value: string | number | null | undefined): number {
+  if (value === null || value === undefined || value === '') return STOCK_VARIANCE_TOLERANCE_PCT;
+  const num = typeof value === 'number' ? value : Number(value);
+  const parsed = stockVarianceTolerancePctSchema.safeParse(num);
+  return parsed.success ? parsed.data : STOCK_VARIANCE_TOLERANCE_PCT;
+}
+
+/** Fixed list of stock variance reasons (#728). */
+export const VARIANCE_REASONS = [
+  'Evaporation',
+  'Leakage',
+  'Meter Error',
+  'Spillage',
+  'Entry Mistake',
+] as const;
+
+export type VarianceReason = (typeof VARIANCE_REASONS)[number];
+
+export const varianceReasonSchema = z.enum(VARIANCE_REASONS);
+
+/** Derived stock remark for R03 / R04; never stored (#728). */
+export type StockRemark = 'Loss' | 'Evaporation Loss' | 'Excess' | 'OK';
+
+/**
+ * Derive a stock remark from variance, period sales, per-product tolerance (%),
+ * and whether the product is fuel.
+ *
+ * Uses a 0.005 rounding threshold (distinct from `QUANTITY_EPSILON = 0.0005`
+ * used for 3-decimal ledger equality) and a `1e-9` float guard on `limit`
+ * matching `isStockVarianceWithinTolerance`.
+ */
+export function autoStockRemark(
+  variance: number,
+  sales: number,
+  tolerancePct: number,
+  isFuel: boolean,
+): StockRemark {
+  if (Math.abs(variance) < 0.005) return 'OK';
+  const limit = sales > 0 ? (sales * tolerancePct) / 100 : 0;
+  if (variance < -limit - 1e-9) return 'Loss';
+  if (variance > limit + 1e-9) return 'Excess';
+  if (variance < 0 && isFuel) return 'Evaporation Loss';
+  return 'OK';
+}

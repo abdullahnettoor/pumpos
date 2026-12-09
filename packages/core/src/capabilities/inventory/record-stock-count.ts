@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { isBalancedQuantity, resolveBusinessDate } from '@pump/shared';
+import {
+  isBalancedQuantity,
+  resolveBusinessDate,
+  varianceReasonSchema,
+  type VarianceReason,
+} from '@pump/shared';
 import {
   BusinessEvents,
   err,
@@ -36,7 +41,8 @@ export interface RecordStockCountCommand {
   actualQuantity: number | string;
   tankId?: string | null;
   shiftId?: string | null;
-  reason?: string;
+  reason?: VarianceReason | null;
+  note?: string | null;
 }
 
 const schema = z
@@ -46,7 +52,8 @@ const schema = z
     actualQuantity: z.coerce.number().min(0, 'actualQuantity must be >= 0'),
     tankId: z.string().nullish(),
     shiftId: z.string().nullish(),
-    reason: z.string().max(255).optional(),
+    reason: varianceReasonSchema.nullish(),
+    note: z.string().trim().max(500).nullish(),
   })
   .superRefine((value, refinement) => {
     if (!value.tankId && !value.productId) {
@@ -250,6 +257,7 @@ export class RecordStockCount implements UseCase<RecordStockCountCommand, Record
       actualQuantity: String(actual),
       varianceQuantity: String(varianceQuantity),
       reason: cmd.reason ?? null,
+      note: cmd.note || null,
       approvedBy: ctx.actorId ?? null,
       metadata: openShiftAtRecording ? { openShiftAtRecording: true } : {},
       createdAt: now,
@@ -257,6 +265,10 @@ export class RecordStockCount implements UseCase<RecordStockCountCommand, Record
     await this.deps.variances.save(variance);
 
     if (!balanced && !openShiftAtRecording) {
+      const movementNotes =
+        cmd.reason && cmd.note
+          ? `${cmd.reason}: ${cmd.note}`
+          : (cmd.reason ?? (cmd.note || 'Stock count reconciliation'));
       const movement: StockMovement = {
         id: ctx.ids.newId(),
         shiftId: cmd.shiftId ?? null,
@@ -267,7 +279,7 @@ export class RecordStockCount implements UseCase<RecordStockCountCommand, Record
         quantity: String(varianceQuantity),
         referenceType: 'VARIANCE',
         referenceId: variance.id,
-        notes: cmd.reason ?? 'Stock count reconciliation',
+        notes: movementNotes,
         createdAt: now,
       };
       await this.deps.movements.save(movement);

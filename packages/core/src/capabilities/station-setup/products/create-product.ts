@@ -7,6 +7,7 @@ import type {
   UseCase,
 } from '../../../kernel/index.js';
 import {
+  STOCK_VARIANCE_TOLERANCE_PCT,
   canonicalProductCategory,
   createFuelVatConfig,
   isReservedProductCategory,
@@ -70,6 +71,10 @@ export class CreateProduct implements UseCase<CreateProductCommand, Product> {
       category,
       sellingPrice: cmd.sellingPrice != null ? String(cmd.sellingPrice) : null,
       reorderLevel: cmd.reorderLevel != null ? String(cmd.reorderLevel) : null,
+      varianceTolerancePct:
+        cmd.varianceTolerancePct != null
+          ? String(cmd.varianceTolerancePct)
+          : String(STOCK_VARIANCE_TOLERANCE_PCT),
       costBasis: cmd.costBasis != null ? String(cmd.costBasis) : '0',
       taxConfig:
         cmd.taxConfig ??

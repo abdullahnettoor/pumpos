@@ -45,7 +45,8 @@ describe('the close draft (#534)', () => {
       closeDrops: [{ drawerKey: 'u1|du1', amount: 500 }],
       recordDip: true,
       dipReadings: { tk1: 12_400 },
-      dipReasons: { tk1: 'Morning dip' },
+      dipReasons: { tk1: 'Evaporation' },
+      dipNotes: { tk1: 'Morning dip' },
       cashBreakdown: { '500': 3 },
     };
     saveCloseDraft('st-1', 'sh-1', draft, store);
@@ -78,6 +79,15 @@ describe('the close draft (#534)', () => {
     expect(parseCloseDraft(JSON.stringify({ ...valid, cashBreakdown: { '500': 1.5 } }))).toEqual(
       EMPTY_CLOSE_DRAFT,
     );
+    // Legacy free-text dipReasons from pre-B2 drafts are sanitized out; valid ones stay.
+    expect(
+      parseCloseDraft(
+        JSON.stringify({
+          ...valid,
+          dipReasons: { tk1: 'Morning free text', tk2: 'Evaporation' },
+        }),
+      ).dipReasons,
+    ).toEqual({ tk2: 'Evaporation' });
   });
 
   it('counts typed figures as progress, not the step alone', () => {

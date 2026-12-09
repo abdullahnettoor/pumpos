@@ -3,6 +3,7 @@ import {
   isBalancedQuantity,
   isStockVarianceWithinTolerance,
   isTwoLevelVarianceSnapshot,
+  resolveProductVarianceTolerance,
   round2,
   STOCK_VARIANCE_TOLERANCE_PCT,
   type ProductType,
@@ -247,9 +248,14 @@ export function composeDssr(
       (v.productId && tanksByProduct.get(v.productId) === 1
         ? (productAgg[v.productId]?.netVolume ?? null)
         : null);
+    const productTolerance =
+      v.productId && source.products[v.productId]?.varianceTolerancePct != null
+        ? resolveProductVarianceTolerance(source.products[v.productId].varianceTolerancePct)
+        : tolerance;
     return {
       ...withStatus(v),
-      withinTolerance: isStockVarianceWithinTolerance(v.varianceQuantity, sold, tolerance),
+      tolerancePct: productTolerance,
+      withinTolerance: isStockVarianceWithinTolerance(v.varianceQuantity, sold, productTolerance),
     };
   });
   const merchandiseStockVariance = source.stockVariances

@@ -141,6 +141,7 @@ export interface DssrSourceData {
       unit: string;
       costBasis: number;
       productType?: ProductType | null;
+      varianceTolerancePct?: string | number | null;
     }
   >;
   /** nozzleId → nozzle name. */

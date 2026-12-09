@@ -355,6 +355,8 @@ export interface Product {
   sellingPrice?: string | number | null;
   /** Stock level that flags the product Below reorder (#727). */
   reorderLevel?: string | number | null;
+  /** Per-product stock variance tolerance as a % of sales (default 0.5, #728). */
+  varianceTolerancePct?: string | number;
   /** Rolling weighted-average landed cost per unit; drives COGS / margin. */
   costBasis?: string | number | null;
   taxConfig: ProductTaxConfig;
@@ -539,6 +541,7 @@ export interface StockVariance {
   actualQuantity: number;
   varianceQuantity: number;
   reason?: string | null;
+  note?: string | null;
   approvedBy?: string | null;
   createdAt: string;
 }

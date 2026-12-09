@@ -219,6 +219,7 @@ export class DrizzleDssrDataReader implements DssrDataReader {
             unit: schema.products.unit,
             costBasis: schema.products.costBasis,
             productType: schema.products.productType,
+            varianceTolerancePct: schema.products.varianceTolerancePct,
           })
           .from(schema.products)
           .where(eq(schema.products.organizationId, organizationId))
@@ -238,6 +239,7 @@ export class DrizzleDssrDataReader implements DssrDataReader {
         unit: string;
         costBasis: number;
         productType: ProductType | null;
+        varianceTolerancePct?: string | number | null;
       }
     > = {};
     for (const p of productRows)
@@ -247,6 +249,7 @@ export class DrizzleDssrDataReader implements DssrDataReader {
         unit: p.unit ?? 'L',
         costBasis: Number(p.costBasis ?? 0),
         productType: productCategoryOf(p.productType),
+        varianceTolerancePct: p.varianceTolerancePct,
       };
     const nozzles: Record<string, string> = {};
     for (const n of nozzleRows) nozzles[n.id] = n.name;

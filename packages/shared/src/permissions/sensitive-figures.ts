@@ -15,7 +15,7 @@ export function redactSensitiveDssr<T>(row: T, principal: Principal): T {
   const next: Loose = { ...(data as Loose) };
   if (!can(principal, 'finance.viewMargin') && next.pnl && typeof next.pnl === 'object') {
     const pnl = next.pnl as Loose;
-    next.pnl = { ...(pnl.revenue !== undefined ? { revenue: pnl.revenue } : {}) };
+    next.pnl = pnl.revenue !== undefined ? { revenue: pnl.revenue } : {};
   }
   if (
     !can(principal, 'purchases.viewCosts') &&

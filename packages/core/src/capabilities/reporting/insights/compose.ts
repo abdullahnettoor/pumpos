@@ -1,6 +1,7 @@
 import {
   INSIGHTS_MIN_COMPARABLE_DAYS,
   isStockVarianceWithinTolerance,
+  resolveProductVarianceTolerance,
   round2,
   shiftBusinessDate,
   STOCK_VARIANCE_TOLERANCE_PCT,
@@ -197,6 +198,10 @@ export function composeStockLoss(
     .map((r): InsightsStockLoss => {
       const varianceLitres = round3(r.varianceLitres);
       const soldLitres = round3(r.soldLitres);
+      const rowTolerance =
+        r.varianceTolerancePct != null
+          ? resolveProductVarianceTolerance(r.varianceTolerancePct)
+          : tolerancePct;
       return {
         tankId: r.tankId,
         tankName: r.tankName,
@@ -206,8 +211,8 @@ export function composeStockLoss(
         pctOfSold: soldLitres > 0 ? round2((varianceLitres / soldLitres) * 100) : null,
         dips: r.dips,
         valueAtCost: r.valueAtCost === null ? null : round2(r.valueAtCost),
-        tolerancePct,
-        withinTolerance: isStockVarianceWithinTolerance(varianceLitres, soldLitres, tolerancePct),
+        tolerancePct: rowTolerance,
+        withinTolerance: isStockVarianceWithinTolerance(varianceLitres, soldLitres, rowTolerance),
       };
     })
     .sort((a, b) => a.varianceLitres - b.varianceLitres || a.tankName.localeCompare(b.tankName));

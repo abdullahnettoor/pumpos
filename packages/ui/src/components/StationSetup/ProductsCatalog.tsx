@@ -11,6 +11,7 @@ import {
   Product,
   PRODUCT_UNITS,
   sameCategory,
+  STOCK_VARIANCE_TOLERANCE_PCT,
   type TaxCategory,
 } from '@pump/shared';
 import { currentPrincipal } from '../../access/effectivePrincipal.js';
@@ -200,6 +201,9 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
   const [category, setCategory] = useState('');
   const [sellingPrice, setSellingPrice] = useState('');
   const [reorderLevel, setReorderLevel] = useState('');
+  const [varianceTolerancePct, setVarianceTolerancePct] = useState(
+    String(STOCK_VARIANCE_TOLERANCE_PCT),
+  );
   const [costPrice, setCostPrice] = useState('');
   const [openingStock, setOpeningStock] = useState('');
   const [gstRate, setGstRate] = useState(18);
@@ -244,6 +248,10 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
           productType !== 'FUEL' && inventoryType === 'ITEM' && stockTracked && reorderLevel !== ''
             ? Number(reorderLevel)
             : null,
+        varianceTolerancePct:
+          stockTracked && varianceTolerancePct !== ''
+            ? Number(varianceTolerancePct)
+            : STOCK_VARIANCE_TOLERANCE_PCT,
         taxConfig: {
           gst_rate: gstRate,
           vat_rate: vatRate,
@@ -304,6 +312,11 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
     setCategory(p.category ?? '');
     setSellingPrice(p.sellingPrice != null ? String(p.sellingPrice) : '');
     setReorderLevel(p.reorderLevel != null ? String(Number(p.reorderLevel)) : '');
+    setVarianceTolerancePct(
+      p.varianceTolerancePct != null
+        ? String(Number(p.varianceTolerancePct))
+        : String(STOCK_VARIANCE_TOLERANCE_PCT),
+    );
     setCostPrice(p.costBasis != null && Number(p.costBasis) > 0 ? String(p.costBasis) : '');
     // taxConfig is a jsonb column; normalize in case it arrives as a JSON string
     // so the GST rate / HSN / inclusive flag reliably repopulate on edit.
@@ -365,6 +378,7 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
     setCategory('');
     setSellingPrice('');
     setReorderLevel('');
+    setVarianceTolerancePct(String(STOCK_VARIANCE_TOLERANCE_PCT));
     setCostPrice('');
     setOpeningStock('');
     setGstRate(18);
@@ -605,6 +619,22 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
                 />
               </Field>
             )}
+
+          {stockTracked && (
+            <Field
+              label="Variance tolerance (%)"
+              hint="Allowed stock variance as % of sales (0–5%, default 0.5%)."
+            >
+              <NumberInput
+                value={varianceTolerancePct}
+                onChange={(e) => setVarianceTolerancePct(e.target.value)}
+                min={0}
+                max={5}
+                step="0.01"
+                placeholder="0.5"
+              />
+            </Field>
+          )}
 
           {productType !== 'FUEL' && inventoryType === 'ITEM' && stockTracked && (
             <Field

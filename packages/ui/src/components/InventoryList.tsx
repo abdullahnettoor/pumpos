@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { can, type Role } from '@pump/shared';
+import { can, type Role, type VarianceReason } from '@pump/shared';
 import { principalFor } from '../access/effectivePrincipal.js';
 import { useNavIntent, clearNavIntent } from '../nav-intent/store.js';
 import { ROUTES } from '../nav-intent/routes.js';
@@ -107,7 +107,8 @@ export const InventoryList: React.FC<InventoryListProps> = ({ selectedStation, u
   const [countScope, setCountScope] = useState<CountScope>('item');
   const [countTargetId, setCountTargetId] = useState('');
   const [countActual, setCountActual] = useState('');
-  const [countReason, setCountReason] = useState('');
+  const [countReason, setCountReason] = useState<VarianceReason | ''>('');
+  const [countNote, setCountNote] = useState('');
   const [countSubmitting, setCountSubmitting] = useState(false);
   const [countError, setCountError] = useState<string | null>(null);
   const [countNotice, setCountNotice] = useState<string[]>([]);
@@ -124,6 +125,7 @@ export const InventoryList: React.FC<InventoryListProps> = ({ selectedStation, u
     setCountTargetId(firstTarget(scope));
     setCountActual('');
     setCountReason('');
+    setCountNote('');
     setCountError(null);
     setCountNotice([]);
     setCountOpen(true);
@@ -153,6 +155,7 @@ export const InventoryList: React.FC<InventoryListProps> = ({ selectedStation, u
         actualQuantity: Number(countActual),
         tankId,
         reason: countReason || undefined,
+        note: countNote.trim() || undefined,
       };
       countRequestRef.current = resolveStockCountRequestIdentity(countRequestRef.current, payload);
       savePendingStockCountRequest({ ...countRequestRef.current, payload });
@@ -257,6 +260,8 @@ export const InventoryList: React.FC<InventoryListProps> = ({ selectedStation, u
         onActualChange={setCountActual}
         reason={countReason}
         onReasonChange={setCountReason}
+        note={countNote}
+        onNoteChange={setCountNote}
         items={items}
         tanks={tanks}
         submitting={countSubmitting}

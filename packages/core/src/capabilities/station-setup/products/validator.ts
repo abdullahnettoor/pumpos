@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { err, ok, validationError } from '../../../kernel/index.js';
 import type { Result } from '../../../kernel/index.js';
-import { RESERVED_FUEL_CATEGORY_ERROR } from '@pump/shared';
+import { RESERVED_FUEL_CATEGORY_ERROR, stockVarianceTolerancePctSchema } from '@pump/shared';
 import type { CreateProductCommand, UpdateProductCommand } from './command.js';
 
 /** 'Fuel' belongs to tank fuels; another product may not take it (#727). */
@@ -30,6 +30,13 @@ const taxConfigSchema = z
   })
   .optional();
 
+const varianceTolerancePctField = z
+  .preprocess(
+    (v) => (typeof v === 'string' && v.trim() !== '' ? Number(v) : v),
+    stockVarianceTolerancePctSchema,
+  )
+  .nullish();
+
 const createSchema = z.object({
   name: z.string().trim().min(1, 'name is required').max(255),
   code: z.string().trim().min(1, 'code is required').max(100),
@@ -43,6 +50,7 @@ const createSchema = z.object({
   category: z.string().trim().max(100).nullish(),
   sellingPrice: z.coerce.number().nonnegative().nullish(),
   reorderLevel: z.coerce.number().nonnegative().nullish(),
+  varianceTolerancePct: varianceTolerancePctField,
   costBasis: z.coerce.number().nonnegative().nullish(),
   openingStock: z.coerce.number().nonnegative().nullish(),
   stationId: z.string().min(1).nullish(),
@@ -73,6 +81,7 @@ const updateSchema = z.object({
   category: z.string().trim().max(100).nullish(),
   sellingPrice: z.coerce.number().nonnegative().nullish(),
   reorderLevel: z.coerce.number().nonnegative().nullish(),
+  varianceTolerancePct: varianceTolerancePctField,
   taxConfig: taxConfigSchema,
   isActive: z.boolean().optional(),
 });

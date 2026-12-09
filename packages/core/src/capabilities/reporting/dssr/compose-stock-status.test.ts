@@ -106,5 +106,14 @@ describe('composeDssr frozen tank variance limit', () => {
       { withinTolerance: false },
       { withinTolerance: false },
     ]);
+
+    // Per-product tolerance overrides station/default tolerance.
+    source.products = {
+      p1: { name: 'Petrol', code: 'MS', unit: 'L', costBasis: 90, varianceTolerancePct: '1.25' },
+    };
+    source.stockVariances = [{ ...row(-10), productId: 'p1' }];
+    expect(composeDssr(source, { stockVarianceTolerancePct: 0.1 }).fuelStockVariance).toMatchObject(
+      [{ tolerancePct: 1.25, withinTolerance: true }],
+    );
   });
 });

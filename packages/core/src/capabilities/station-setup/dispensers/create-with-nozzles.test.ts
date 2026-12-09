@@ -103,6 +103,7 @@ function fuel(id: string, organizationId = 'org-1'): Product {
     category: null,
     sellingPrice: null,
     reorderLevel: null,
+    varianceTolerancePct: '0.5',
     costBasis: null,
     taxConfig: {},
     isActive: true,
