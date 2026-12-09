@@ -177,25 +177,41 @@ reportsRouter.get('/receivables', async (c) => {
 /** Sundry Debtors with Ageing (R09). */
 reportsRouter.get('/debtors-ageing', featureFlagGuard('reports.wave3'), async (c) => {
   const user = c.var.user;
-  const scope = requireStationRead(c, 'accounts.manage', 'Insufficient permissions to view debtors ageing');
+  const scope = requireStationRead(
+    c,
+    'accounts.manage',
+    'Insufficient permissions to view debtors ageing',
+  );
   if (scope instanceof Response) return scope;
   const { stationId } = scope;
 
   const customerId = c.req.query('customerId') || undefined;
   if (customerId && !isUuid(customerId)) {
-    return c.json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid customer ID' } }, 400);
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid customer ID' } },
+      400,
+    );
   }
   const customerType = c.req.query('customerType') || undefined;
   if (customerType && !['Regular', 'Credit', 'Fleet'].includes(customerType)) {
-    return c.json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid customer type' } }, 400);
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid customer type' } },
+      400,
+    );
   }
   const bucket = c.req.query('bucket') || undefined;
   if (bucket && !['0-30', '31-60', '61-90', '90+'].includes(bucket)) {
-    return c.json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid ageing bucket' } }, 400);
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid ageing bucket' } },
+      400,
+    );
   }
   const overLimitRaw = c.req.query('overLimit');
   if (overLimitRaw && overLimitRaw !== 'true' && overLimitRaw !== 'false') {
-    return c.json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid overLimit filter' } }, 400);
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid overLimit filter' } },
+      400,
+    );
   }
 
   const clock = await loadStationClock(c.var.db, user.organizationId, stationId);
@@ -217,23 +233,38 @@ reportsRouter.get('/debtors-ageing', featureFlagGuard('reports.wave3'), async (c
 /** Sundry Creditors with Ageing (R10). */
 reportsRouter.get('/creditors-ageing', featureFlagGuard('reports.wave3'), async (c) => {
   const user = c.var.user;
-  const scope = requireStationRead(c, 'accounts.manage', 'Insufficient permissions to view creditors ageing');
+  const scope = requireStationRead(
+    c,
+    'accounts.manage',
+    'Insufficient permissions to view creditors ageing',
+  );
   if (scope instanceof Response) return scope;
   const { stationId } = scope;
 
   const supplierId = c.req.query('supplierId') || undefined;
   if (supplierId && !isUuid(supplierId)) {
-    return c.json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid supplier ID' } }, 400);
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid supplier ID' } },
+      400,
+    );
   }
   const bucket = c.req.query('bucket') || undefined;
   if (bucket && !['0-30', '31-60', '61-90', '90+'].includes(bucket)) {
-    return c.json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid ageing bucket' } }, 400);
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid ageing bucket' } },
+      400,
+    );
   }
 
   const clock = await loadStationClock(c.var.db, user.organizationId, stationId);
   if (!clock) return stationNotFound(c);
   const result = await new GetCreditorsAgeing(new DrizzleCreditorsAgeingReader(c.var.db)).execute(
-    { stationId, asOf: c.req.query('asOf') || undefined, supplierId, bucket: bucket as '0-30' | '31-60' | '61-90' | '90+' | undefined },
+    {
+      stationId,
+      asOf: c.req.query('asOf') || undefined,
+      supplierId,
+      bucket: bucket as '0-30' | '31-60' | '61-90' | '90+' | undefined,
+    },
     buildContext(user, { stationId, ...clock }),
   );
   return sendResult(c, result);
