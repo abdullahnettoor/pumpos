@@ -31,6 +31,7 @@ import { ProductSalesPanel } from './reports/ProductSalesPanel.js';
 import { StockStatementPanel } from './reports/StockStatementPanel.js';
 import { TankVariationPanel } from './reports/TankVariationPanel.js';
 import { DebtorsAgeingPanel } from './reports/DebtorsAgeingPanel.js';
+import { CreditorsAgeingPanel } from './reports/CreditorsAgeingPanel.js';
 import { useAccess } from '../query/hooks.js';
 import {
   lockedFeatureLocked,
@@ -70,6 +71,7 @@ type ReportsTab =
   | 'pnl'
   | 'ledger'
   | 'debtors-ageing'
+  | 'creditors-ageing'
   | 'invoices'
   | 'gst'
   | 'expense-register';
@@ -317,6 +319,11 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
                 label: 'Sundry debtors',
                 concept: 'ledgers',
               } satisfies ReportsNavItem<ReportsTab>,
+              {
+                id: 'creditors-ageing',
+                label: 'Sundry creditors',
+                concept: 'ledgers',
+              } satisfies ReportsNavItem<ReportsTab>,
             ]
           : []),
         { id: 'invoices', label: 'Invoices', concept: 'invoices' },
@@ -382,6 +389,10 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
 
           {activeTab === 'debtors-ageing' && isFeatureEnabled('reports.wave3') && (
             <DebtorsAgeingPanel station={selectedStation} />
+          )}
+
+          {activeTab === 'creditors-ageing' && isFeatureEnabled('reports.wave3') && (
+            <CreditorsAgeingPanel station={selectedStation} />
           )}
 
           {activeTab === 'pnl' && can(principalFor(userRole), 'finance.viewProfitLoss') && (

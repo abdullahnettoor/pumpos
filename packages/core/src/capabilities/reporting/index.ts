@@ -36,3 +36,6 @@ export * from './tank-variation/get-tank-variation-report.js';
 export * from './debtors-ageing/ports.js';
 export * from './debtors-ageing/compose.js';
 export * from './debtors-ageing/get-debtors-ageing.js';
+export * from './creditors-ageing/ports.js';
+export * from './creditors-ageing/compose.js';
+export * from './creditors-ageing/get-creditors-ageing.js';
