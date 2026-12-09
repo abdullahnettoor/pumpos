@@ -32,6 +32,7 @@ import { StockStatementPanel } from './reports/StockStatementPanel.js';
 import { TankVariationPanel } from './reports/TankVariationPanel.js';
 import { DebtorsAgeingPanel } from './reports/DebtorsAgeingPanel.js';
 import { CreditorsAgeingPanel } from './reports/CreditorsAgeingPanel.js';
+import { DailyDebtorsPayablesPanel } from './reports/DailyDebtorsPayablesPanel.js';
 import { useAccess } from '../query/hooks.js';
 import {
   lockedFeatureLocked,
@@ -72,6 +73,7 @@ type ReportsTab =
   | 'ledger'
   | 'debtors-ageing'
   | 'creditors-ageing'
+  | 'daily-debtors-payables'
   | 'invoices'
   | 'gst'
   | 'expense-register';
@@ -324,6 +326,11 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
                 label: 'Sundry creditors',
                 concept: 'ledgers',
               } satisfies ReportsNavItem<ReportsTab>,
+              {
+                id: 'daily-debtors-payables',
+                label: 'Debtors & payables',
+                concept: 'ledgers',
+              } satisfies ReportsNavItem<ReportsTab>,
             ]
           : []),
         { id: 'invoices', label: 'Invoices', concept: 'invoices' },
@@ -393,6 +400,10 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
 
           {activeTab === 'creditors-ageing' && isFeatureEnabled('reports.wave3') && (
             <CreditorsAgeingPanel station={selectedStation} />
+          )}
+
+          {activeTab === 'daily-debtors-payables' && isFeatureEnabled('reports.wave3') && (
+            <DailyDebtorsPayablesPanel station={selectedStation} clock={clock} />
           )}
 
           {activeTab === 'pnl' && can(principalFor(userRole), 'finance.viewProfitLoss') && (

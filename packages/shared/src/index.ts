@@ -19,6 +19,7 @@ export * from './types/insights.js';
 export * from './types/receivables.js';
 export * from './types/payables.js';
 export * from './types/party-ageing.js';
+export * from './types/daily-debtors-payables.js';
 export * from './types/party-ledger.js';
 export * from './types/decantation.js';
 export * from './schemas/validation.js';

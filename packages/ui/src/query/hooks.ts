@@ -91,6 +91,7 @@ import type {
   OrganizationPayload,
   DebtorsAgeingReport,
   CreditorsAgeingReport,
+  DailyDebtorsPayablesReport,
 } from '@pump/shared';
 
 /**
@@ -285,6 +286,20 @@ export const queryKeys = {
       asOf,
       filters?.supplierId ?? '',
       filters?.bucket ?? '',
+    ] as const,
+  dailyDebtorsPayablesReport: (
+    stationId: string,
+    from = '',
+    to = '',
+    filters?: { customerId?: string; supplierId?: string },
+  ) =>
+    [
+      'daily-debtors-payables-report',
+      stationId,
+      from,
+      to,
+      filters?.customerId ?? '',
+      filters?.supplierId ?? '',
     ] as const,
   tankVariationReport: (
     stationId: string,
@@ -1760,6 +1775,36 @@ export function useCreditorsAgeingReport(
   });
 }
 
+export function useDailyDebtorsPayablesReport(
+  filters: {
+    stationId: string | null | undefined;
+    from?: string;
+    to?: string;
+    customerId?: string;
+    supplierId?: string;
+  },
+  options?: Options<DailyDebtorsPayablesReport>,
+) {
+  const { stationId, from = '', to = '', customerId, supplierId } = filters;
+  return useQuery({
+    queryKey: queryKeys.dailyDebtorsPayablesReport(stationId ?? '', from, to, {
+      customerId,
+      supplierId,
+    }),
+    queryFn: () =>
+      shiftService.getDailyDebtorsPayables({
+        stationId: stationId!,
+        from: from || undefined,
+        to: to || undefined,
+        customerId,
+        supplierId,
+      }),
+    enabled: !!stationId,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
 /**
  * Insights sales block over the last `days` closed Business Days. Everything in
  * it is sealed (closed-day snapshots), but the range END is the newest closed
@@ -1953,6 +1998,8 @@ export function useInvalidateOperational() {
       inv(['stock-statement-report']),
       // Tank Variation: decantations, sales, and daily tank dips move it.
       inv(['tank-variation-report']),
+      // Daily Debtors & Payables: credit sales, collections, purchases and supplier payments move it.
+      inv(['daily-debtors-payables-report']),
       // Insights read sealed days; closing a Business Day adds one to the range.
       inv(['insights-sales']),
       // ...and so do the part 2 blocks: closed-day Shift Summaries, Tank Dips and

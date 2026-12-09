@@ -7,6 +7,7 @@ import {
   GetDecantationReport,
   GetDebtorsAgeing,
   GetCreditorsAgeing,
+  GetDailyDebtorsPayables,
   GetCustomerReceivable,
   GetInsightsAttendantVariance,
   GetInsightsCreditHealth,
@@ -37,6 +38,7 @@ import { DrizzleAttendantHandoverReportReader } from '../infra/repositories/atte
 import { DrizzleDecantationReportReader } from '../infra/repositories/decantation-report-repositories.js';
 import { DrizzleDebtorsAgeingReader } from '../infra/repositories/debtors-ageing-repositories.js';
 import { DrizzleCreditorsAgeingReader } from '../infra/repositories/creditors-ageing-repositories.js';
+import { DrizzleDailyDebtorsPayablesReader } from '../infra/repositories/daily-debtors-payables-repositories.js';
 import {
   DrizzleInsightsAttendantVarianceReader,
   DrizzleInsightsCreditHealthReader,
@@ -275,6 +277,56 @@ reportsRouter.get('/creditors-ageing', featureFlagGuard('reports.wave3'), async 
     },
     buildContext(user, { stationId, ...clock }),
   );
+  return sendResult(c, result);
+});
+
+/** Daily Debtors & Payables Statement (R18). */
+reportsRouter.get('/daily-debtors-payables', featureFlagGuard('reports.wave3'), async (c) => {
+  const user = c.var.user;
+  const scope = requireStationRead(
+    c,
+    'accounts.manage',
+    'Insufficient permissions to view daily debtors and payables',
+  );
+  if (scope instanceof Response) return scope;
+  const { stationId } = scope;
+
+  const customerId = c.req.query('customerId') || undefined;
+  if (customerId && !isUuid(customerId)) {
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid customer ID' } },
+      400,
+    );
+  }
+  const supplierId = c.req.query('supplierId') || undefined;
+  if (supplierId && !isUuid(supplierId)) {
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid supplier ID' } },
+      400,
+    );
+  }
+
+  const clock = await loadStationClock(c.var.db, user.organizationId, stationId);
+  if (!clock) return stationNotFound(c);
+
+  const result = await runInTransaction(c.var.db, (tx, events) => {
+    const snapshots = new DrizzlePartyBalanceSnapshotRepository(tx);
+    return new GetDailyDebtorsPayables({
+      reader: new DrizzleDailyDebtorsPayablesReader(tx),
+      snapshots,
+      snapshotReader: snapshots,
+      events,
+    }).execute(
+      {
+        stationId,
+        from: c.req.query('from') || undefined,
+        to: c.req.query('to') || undefined,
+        customerId,
+        supplierId,
+      },
+      buildContext(user, { stationId, ...clock }),
+    );
+  });
   return sendResult(c, result);
 });
 

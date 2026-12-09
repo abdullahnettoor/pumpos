@@ -42,3 +42,6 @@ export * from './creditors-ageing/get-creditors-ageing.js';
 export * from './party-balances/ports.js';
 export * from './party-balances/write-party-balance-snapshot.js';
 export * from './party-balances/backfill-party-balance-snapshots.js';
+export * from './daily-debtors-payables/ports.js';
+export * from './daily-debtors-payables/compose.js';
+export * from './daily-debtors-payables/get-daily-debtors-payables.js';
