@@ -15,7 +15,7 @@ import {
   GetStockStatementReport,
   GetSupplierPayable,
 } from '@pump/core';
-import { can, redactStockLoss } from '@pump/shared';
+import { can, redactStockLoss, redactStockStatementReport } from '@pump/shared';
 import { buildContext } from '../infra/context.js';
 import type { AuthenticatedPrincipal } from '../infra/authenticated-principal.js';
 import { requireCapabilityGuard } from '../infra/capability-guard.js';
@@ -426,5 +426,8 @@ reportsRouter.get('/stock-statement', featureFlagGuard('reports.wave2'), async (
     buildContext(user, { stationId }),
   );
 
-  return sendResult(c, result);
+  return sendResult(
+    c,
+    result.success ? { ...result, data: redactStockStatementReport(result.data, user) } : result,
+  );
 });

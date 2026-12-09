@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { Hono } from 'hono';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { defaultPermissionsFor } from '@pump/shared';
 import { reportsRouter } from './reports.js';
 
 /**
@@ -47,7 +48,12 @@ function makeFakeDb(row: Record<string, unknown>) {
   return { db, counter, statements };
 }
 
-function makeApp(db: unknown, role = 'Owner', assignedStationIds: string[] = [STATION]) {
+function makeApp(
+  db: unknown,
+  role = 'Owner',
+  assignedStationIds: string[] = [STATION],
+  permissions?: string[],
+) {
   const app = new Hono<{
     Bindings: { FEATURE_FLAGS?: string };
     Variables: { db: any; user: any };
@@ -61,6 +67,7 @@ function makeApp(db: unknown, role = 'Owner', assignedStationIds: string[] = [ST
       organizationId: ORG,
       role,
       assignedStationIds,
+      permissions,
     });
     await next();
   });
@@ -148,5 +155,30 @@ describe('GET /reports/stock-statement', () => {
       ENV_ENABLED,
     );
     expect(forbiddenStation.status).toBe(403);
+  });
+
+  it('redacts all cost-derived figures without purchases.viewCosts', async () => {
+    const { db } = makeFakeDb(makeRow(1));
+    const permissions = [...defaultPermissionsFor('Owner')].filter(
+      (permission) => permission !== 'purchases.viewCosts',
+    );
+    const res = await makeApp(db, 'Manager', [STATION], permissions).request(
+      `/reports/stock-statement?stationId=${STATION}&from=2026-10-01&to=2026-10-01`,
+      undefined,
+      ENV_ENABLED,
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      data: {
+        kpis: {
+          totalStockValue: null,
+          fuelStockValue: null,
+          productStockValue: null,
+        },
+        lines: [{ rate: null, stockValue: null }],
+        categoryBreakdown: [{ stockValue: null, sharePct: null }],
+      },
+    });
   });
 });

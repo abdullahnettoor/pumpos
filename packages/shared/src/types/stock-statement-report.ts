@@ -42,7 +42,7 @@ export interface StockStatementLine {
   /** Actual Closing = Expected Closing + Variance (physical dip / count). */
   closing: number;
   /** Variance = Actual Closing - Expected Closing (negative = loss, positive = excess). */
-  adjust: number;
+  variance: number;
   /** Per-product tolerance (% of sales). */
   tolerancePct: number;
   /** Auto-derived from variance and tolerance setting. */
@@ -50,9 +50,9 @@ export interface StockStatementLine {
   /** Latest variance reason recorded during the period, if any. */
   reason: VarianceReason | string | null;
   /** Current cost price per unit (fuel VAT inclusive; products ex GST). */
-  rate: number;
+  rate: number | null;
   /** Actual closing * rate, rounded to 2 decimals. */
-  stockValue: number;
+  stockValue: number | null;
   /** Products only (fuel is watched by Days of Cover). */
   reorderLevel: number | null;
   /** True when reorderLevel is set and closing < reorderLevel. */
@@ -65,8 +65,8 @@ export interface StockStatementCategoryRow {
   /** Null when items in the category mix incompatible units. */
   closingQty: number | null;
   unit: string | null;
-  stockValue: number;
-  sharePct: number;
+  stockValue: number | null;
+  sharePct: number | null;
   belowReorderCount: number;
 }
 
@@ -115,9 +115,9 @@ export interface StockStatementReport {
   };
   previewDates: string[];
   kpis: {
-    totalStockValue: number;
-    fuelStockValue: number;
-    productStockValue: number;
+    totalStockValue: number | null;
+    fuelStockValue: number | null;
+    productStockValue: number | null;
     lossOverToleranceCount: number;
     belowReorderCount: number;
   };

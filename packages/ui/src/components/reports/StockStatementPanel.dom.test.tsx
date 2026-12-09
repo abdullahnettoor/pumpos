@@ -1,17 +1,16 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, describe, expect, it, vi, beforeEach } from 'vite-plus/test';
-import { cleanup, screen, fireEvent } from '@testing-library/react';
+import { cleanup, screen, fireEvent, within } from '@testing-library/react';
 import { renderWithProviders } from '../../test/renderWithProviders.js';
 import type { StockStatementReport } from '@pump/shared';
+import { formatMoney, formatQuantity } from '../../utils/format.js';
 import { StockStatementPanel } from './StockStatementPanel.js';
 
 const mockUseStockStatementReport = vi.fn();
-const mockUseProducts = vi.fn();
 
 vi.mock('../../query/hooks.js', () => ({
   useStockStatementReport: (...args: unknown[]) => mockUseStockStatementReport(...args),
-  useProducts: (...args: unknown[]) => mockUseProducts(...args),
 }));
 
 const SAMPLE_REPORT: StockStatementReport = {
@@ -22,9 +21,9 @@ const SAMPLE_REPORT: StockStatementReport = {
   filters: { category: null, productId: null, lowStockOnly: false },
   previewDates: ['2026-10-03'],
   kpis: {
-    totalStockValue: 678450,
+    totalStockValue: 678700,
     fuelStockValue: 676950,
-    productStockValue: 1500,
+    productStockValue: 1750,
     lossOverToleranceCount: 1,
     belowReorderCount: 1,
   },
@@ -42,7 +41,7 @@ const SAMPLE_REPORT: StockStatementReport = {
       adjustedQty: 0,
       expectedClosing: 4000,
       closing: 3975,
-      adjust: -25,
+      variance: -25,
       tolerancePct: 0.5,
       remark: 'Loss',
       reason: 'Leakage',
@@ -61,15 +60,15 @@ const SAMPLE_REPORT: StockStatementReport = {
       opening: 12,
       inQty: 0,
       outQty: 6,
-      adjustedQty: 0,
-      expectedClosing: 6,
-      closing: 6,
-      adjust: 0,
+      adjustedQty: 1,
+      expectedClosing: 7,
+      closing: 7,
+      variance: 0,
       tolerancePct: 0.5,
       remark: 'OK',
       reason: null,
       rate: 250,
-      stockValue: 1500,
+      stockValue: 1750,
       reorderLevel: 10,
       isLow: true,
     },
@@ -87,9 +86,9 @@ const SAMPLE_REPORT: StockStatementReport = {
     {
       category: 'Engine oil',
       itemCount: 1,
-      closingQty: 6,
+      closingQty: 7,
       unit: 'Nos',
-      stockValue: 1500,
+      stockValue: 1750,
       sharePct: 0.4,
       belowReorderCount: 1,
     },
@@ -100,10 +99,10 @@ const SAMPLE_REPORT: StockStatementReport = {
       product: '2T Engine Oil 1L',
       category: 'Engine oil',
       unit: 'Nos',
-      closing: 6,
+      closing: 7,
       reorderLevel: 10,
-      belowBy: 4,
-      daysLeft: 3,
+      belowBy: 3,
+      daysLeft: 3.5,
     },
   ],
   variationGraph: {
@@ -128,7 +127,6 @@ const SAMPLE_REPORT: StockStatementReport = {
 
 describe('StockStatementPanel', () => {
   beforeEach(() => {
-    mockUseProducts.mockReturnValue({ data: [] });
     mockUseStockStatementReport.mockReturnValue({
       data: SAMPLE_REPORT,
       isLoading: false,
@@ -148,17 +146,27 @@ describe('StockStatementPanel', () => {
           name: 'Highway Station',
           settings: { timezone: 'Asia/Kolkata', business_day_starts_at: '06:00' },
         }}
+        route="/reports/stock-statement?from=2026-10-01&to=2026-10-03"
       />,
     );
 
-    expect(screen.getAllByText('Total stock value').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('Loss over tolerance')).toBeTruthy();
-    expect(screen.getAllByText('Items below reorder').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('Motor Spirit (MS)').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('2T Engine Oil 1L').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('Leakage')).toBeTruthy();
-    expect(screen.getByText('Daily stock variation — Motor Spirit (MS)')).toBeTruthy();
-    expect(screen.getByText('Stock value by category')).toBeTruthy();
+    expect(screen.getByText('Loss over tolerance')).toBeDefined();
+    expect(screen.getByText('Product stock value')).toBeDefined();
+    expect(screen.getByText(formatMoney(1750, { decimals: 0 }))).toBeDefined();
+    expect(
+      within(screen.getByRole('table', { name: 'Stock statement' })).getByRole('row', {
+        name: /Motor Spirit \(MS\)/,
+      }),
+    ).toBeDefined();
+    expect(screen.getByText('Leakage')).toBeDefined();
+    expect(screen.getByText('Daily stock variation — Motor Spirit (MS)')).toBeDefined();
+    expect(screen.getByText('Stock value by category')).toBeDefined();
+
+    const statement = screen.getByRole('table', { name: 'Stock statement' });
+    const oilRow = within(statement).getByRole('row', { name: /2T Engine Oil 1L/ });
+    const oilCells = within(oilRow).getAllByRole('cell');
+    expect(oilCells[5].textContent).toBe(formatQuantity(1, 'Nos'));
+    expect(oilCells[6].textContent).toBe(formatQuantity(7, 'Nos'));
   });
 
   it('updates route when category, product, or low stock filter changes', () => {

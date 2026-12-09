@@ -1,13 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
-  FUEL_CATEGORY,
   formatCalendarDate,
-  type StockRemark,
+  groupStockStatementLines,
+  round2,
+  sameCategory,
+  stockRemarkTone,
+  stockStatementQuantityDecimals,
+  type StockRemarkTone,
   type StockStatementBelowReorderRow,
   type StockStatementCategoryRow,
   type StockStatementLine,
 } from '@pump/shared';
-import { useProducts, useStockStatementReport } from '../../query/hooks.js';
+import { useStockStatementReport } from '../../query/hooks.js';
 import {
   Button,
   DataSection,
@@ -72,17 +76,26 @@ const EMPTY_FILTERS: FilterState = {
   lowStockOnly: false,
 };
 
-const qtyDecimals = (unit: string) => (unit === 'L' || unit === 'kg' ? 2 : 0);
-
 const fmtQtyCell = (n: number, unit: string, plus = false) =>
-  formatNumber(n, { decimals: qtyDecimals(unit), plus });
+  formatNumber(n, { decimals: stockStatementQuantityDecimals(unit), plus });
 
-const remarkToneClass = (remark: StockRemark) => {
-  if (remark === 'Loss') return 'font-semibold text-danger-fg';
-  if (remark === 'Excess') return 'text-success-fg';
-  if (remark === 'Evaporation Loss') return 'text-warning-fg';
-  return 'text-ink-muted';
+const REMARK_TONE_CLASSES: Record<StockRemarkTone, string> = {
+  danger: 'font-medium text-danger-fg',
+  warning: 'text-warning-fg',
+  success: 'text-success-fg',
+  muted: 'text-ink-muted',
 };
+
+const remarkToneClass = (remark: Parameters<typeof stockRemarkTone>[0]) =>
+  REMARK_TONE_CLASSES[stockRemarkTone(remark)];
+
+const nullableMoney = (value: number | null, decimals = 0) =>
+  value === null ? '—' : formatMoney(value, { decimals });
+
+const stockValueTotal = (lines: readonly StockStatementLine[]): number | null =>
+  lines.some((line) => line.stockValue === null)
+    ? null
+    : round2(lines.reduce((sum, line) => sum + (line.stockValue ?? 0), 0));
 
 const STATEMENT_COLUMNS: TableColumn<StockStatementLine>[] = [
   {
@@ -93,7 +106,7 @@ const STATEMENT_COLUMNS: TableColumn<StockStatementLine>[] = [
     cell: (l) => (
       <span className="flex flex-col leading-tight">
         <span className="font-medium text-ink-strong">{l.product}</span>
-        <span className="text-[11px] text-ink-muted">{l.category}</span>
+        <span className="text-xs text-ink-muted">{l.category}</span>
       </span>
     ),
     width: '16%',
@@ -121,6 +134,13 @@ const STATEMENT_COLUMNS: TableColumn<StockStatementLine>[] = [
     value: (l) => l.outQty,
   },
   {
+    id: 'adjustedQty',
+    header: 'Adjustments',
+    kind: 'qty',
+    unit: (l) => l.unit,
+    value: (l) => l.adjustedQty,
+  },
+  {
     id: 'expectedClosing',
     header: 'Expected',
     kind: 'qty',
@@ -135,22 +155,22 @@ const STATEMENT_COLUMNS: TableColumn<StockStatementLine>[] = [
     value: (l) => l.closing,
   },
   {
-    id: 'adjust',
+    id: 'variance',
     header: 'Variance',
     kind: 'qty',
     unit: (l) => l.unit,
-    value: (l) => l.adjust,
+    value: (l) => l.variance,
     cell: (l) => {
-      if (!l.adjust) return <span className="block text-right font-mono tabular-nums">0</span>;
+      if (!l.variance) return <span className="block text-right font-mono tabular-nums">0</span>;
       const cls =
-        l.adjust < 0
+        l.variance < 0
           ? l.remark === 'Loss'
-            ? 'font-semibold text-danger-fg'
+            ? 'font-medium text-danger-fg'
             : 'text-danger-fg'
           : 'text-success-fg';
       return (
         <span className={`block text-right font-mono tabular-nums ${cls}`}>
-          {fmtQtyCell(l.adjust, l.unit, true)}
+          {fmtQtyCell(l.variance, l.unit, true)}
         </span>
       );
     },
@@ -173,6 +193,11 @@ const STATEMENT_COLUMNS: TableColumn<StockStatementLine>[] = [
     header: 'Stock value',
     kind: 'money',
     value: (l) => l.stockValue,
+    cell: (l) => (
+      <span className="block text-right font-mono tabular-nums">
+        {nullableMoney(l.stockValue, 2)}
+      </span>
+    ),
   },
   {
     id: 'flag',
@@ -181,7 +206,7 @@ const STATEMENT_COLUMNS: TableColumn<StockStatementLine>[] = [
     value: (l) => (l.isLow ? 'Low' : ''),
     cell: (l) =>
       l.isLow ? (
-        <span className="inline-flex items-center rounded bg-danger-bg px-1.5 py-0.5 text-[11px] font-semibold text-danger-fg">
+        <span className="inline-flex items-center rounded-chip bg-danger-bg px-1.5 py-0.5 text-xs font-medium text-danger-fg">
           Low
         </span>
       ) : null,
@@ -208,15 +233,25 @@ const CATEGORY_COLUMNS: TableColumn<StockStatementCategoryRow>[] = [
       </span>
     ),
   },
-  { id: 'stockValue', header: 'Stock value', kind: 'money', value: (c) => c.stockValue },
+  {
+    id: 'stockValue',
+    header: 'Stock value',
+    kind: 'money',
+    value: (c) => c.stockValue,
+    cell: (c) => (
+      <span className="block text-right font-mono tabular-nums">
+        {nullableMoney(c.stockValue, 2)}
+      </span>
+    ),
+  },
   {
     id: 'sharePct',
     header: 'Share',
     kind: 'text',
-    value: (c) => formatPercent(c.sharePct, { decimals: 1 }),
+    value: (c) => (c.sharePct === null ? '—' : formatPercent(c.sharePct, { decimals: 1 })),
     cell: (c) => (
       <span className="block text-right font-mono tabular-nums">
-        {formatPercent(c.sharePct, { decimals: 1 })}
+        {c.sharePct === null ? '—' : formatPercent(c.sharePct, { decimals: 1 })}
       </span>
     ),
   },
@@ -227,7 +262,7 @@ const CATEGORY_COLUMNS: TableColumn<StockStatementCategoryRow>[] = [
     value: (c) => String(c.belowReorderCount),
     cell: (c) =>
       c.belowReorderCount > 0 ? (
-        <span className="block text-right font-mono font-semibold text-danger-fg tabular-nums">
+        <span className="block text-right font-mono font-medium text-danger-fg tabular-nums">
           {c.belowReorderCount}
         </span>
       ) : (
@@ -259,7 +294,7 @@ const BELOW_REORDER_COLUMNS: TableColumn<StockStatementBelowReorderRow>[] = [
     unit: (r) => r.unit,
     value: (r) => r.belowBy,
     cell: (r) => (
-      <span className="block text-right font-mono font-semibold text-danger-fg tabular-nums">
+      <span className="block text-right font-mono font-medium text-danger-fg tabular-nums">
         {formatQuantity(r.belowBy, r.unit)}
       </span>
     ),
@@ -285,67 +320,67 @@ const CSV_COLUMNS: CsvColumn<StockStatementLine>[] = [
   { header: 'Opening', value: (l) => l.opening },
   { header: 'Receipts', value: (l) => l.inQty },
   { header: 'Sales', value: (l) => l.outQty },
+  { header: 'Adjustments', value: (l) => l.adjustedQty },
   { header: 'Expected', value: (l) => l.expectedClosing },
   { header: 'Actual', value: (l) => l.closing },
-  { header: 'Variance', value: (l) => l.adjust },
+  { header: 'Variance', value: (l) => l.variance },
   { header: 'Remarks', value: (l) => l.remark },
   { header: 'Reason', value: (l) => l.reason ?? '' },
-  { header: 'Stock value', value: (l) => l.stockValue },
+  { header: 'Stock value', value: (l) => l.stockValue ?? '' },
   { header: 'Reorder level', value: (l) => l.reorderLevel ?? '' },
   { header: 'Below reorder', value: (l) => (l.isLow ? 'Low' : '') },
 ];
 
 function buildStatementGroups(lines: StockStatementLine[]): TableGroup<StockStatementLine>[] {
-  const groups: TableGroup<StockStatementLine>[] = [];
-  const fuel = lines.filter((l) => l.type === 'Fuel');
-  if (fuel.length > 0) {
-    groups.push({
-      key: 'fuel',
+  const reportGroups = groupStockStatementLines(lines);
+  const productLines = reportGroups
+    .filter((group) => group.kind === 'product-category')
+    .flatMap((group) => group.lines);
+  const productsTotal = stockValueTotal(productLines);
+
+  return reportGroups.map((group, index) => {
+    const groupValue = stockValueTotal(group.lines);
+    const isLastProductGroup =
+      group.kind === 'product-category' &&
+      !reportGroups.slice(index + 1).some((next) => next.kind === 'product-category');
+    return {
+      key: group.key,
       header: (
         <span className="flex items-center gap-2">
-          <span className="font-semibold text-ink-strong">Fuel</span>
-          <span className="text-[12px] font-normal text-ink-muted">
-            Expected = Opening + Receipts − Sales · Variance = Actual Dip − Expected
-          </span>
+          <span className="font-semibold text-ink-strong">{group.label}</span>
+          <span className="text-[12px] font-normal text-ink-muted">{group.detail}</span>
         </span>
       ),
-      rows: fuel,
+      rows: group.lines,
       subtotal: {
-        label: 'Fuel subtotal',
-        texts: { remark: '', reason: '', flag: '' },
+        label: group.kind === 'fuel' ? 'Fuel subtotal' : `${group.category} subtotal`,
+        values: { stockValue: groupValue },
+        texts: {
+          remark: '',
+          reason: '',
+          flag: '',
+          stockValue: nullableMoney(groupValue, 2),
+        },
       },
-    });
-  }
-  const products = lines.filter((l) => l.type === 'Product');
-  const categories = [...new Set(products.map((l) => l.category))];
-  categories.forEach((cat, idx) => {
-    const isLast = idx === categories.length - 1;
-    groups.push({
-      key: `cat:${cat}`,
-      header: (
-        <span className="flex items-center gap-2">
-          <span className="font-semibold text-ink-strong">Product · {cat}</span>
-          <span className="text-[12px] font-normal text-ink-muted">
-            Variance = Physical Count − Expected
-          </span>
-        </span>
-      ),
-      rows: products.filter((l) => l.category === cat),
-      subtotal: {
-        label: `${cat} subtotal`,
-        texts: { remark: '', reason: '', flag: '' },
-      },
-      trailingTotals: isLast
+      trailingTotals: isLastProductGroup
         ? [
             {
-              rows: products,
-              totalRow: { label: 'Products subtotal', texts: { remark: '', reason: '', flag: '' } },
+              rows: productLines,
+              totalRow: {
+                label: 'Products subtotal',
+                values: { stockValue: productsTotal },
+                texts: {
+                  remark: '',
+                  reason: '',
+                  flag: '',
+                  stockValue: nullableMoney(productsTotal, 2),
+                },
+              },
             },
           ]
         : undefined,
-    });
+    };
   });
-  return groups;
 }
 
 /**
@@ -437,22 +472,12 @@ export const StockStatementPanel: React.FC<StockStatementPanelProps> = ({
   });
   const report = reportQ.data;
 
-  const { data: orgProducts = [] } = useProducts();
-
-  const categoryOptions = useMemo(() => {
-    if (report?.availableFilters.categories) return report.availableFilters.categories;
-    const set = new Set<string>();
-    for (const p of orgProducts) {
-      if (p.productType === 'FUEL') set.add(FUEL_CATEGORY);
-      else if (p.category) set.add(p.category);
-    }
-    return [...set].sort();
-  }, [report?.availableFilters.categories, orgProducts]);
+  const categoryOptions = report?.availableFilters.categories ?? [];
 
   const productOptions = useMemo(() => {
     const list = report?.availableFilters.products ?? [];
     if (!filters.category) return list;
-    return list.filter((p) => p.category.toLowerCase() === filters.category.toLowerCase());
+    return list.filter((p) => sameCategory(p.category, filters.category));
   }, [report?.availableFilters.products, filters.category]);
 
   const filterLabels = useMemo(() => {
@@ -526,13 +551,13 @@ export const StockStatementPanel: React.FC<StockStatementPanelProps> = ({
                 </option>
               ))}
             </Select>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-button border border-border-default bg-surface px-2.5 py-1 text-[12px] font-medium text-ink-default hover:bg-surface-alt">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-button border border-border-strong bg-surface px-2.5 py-1 text-[12px] font-medium text-ink-default hover:bg-surface-alt">
               <input
                 type="checkbox"
                 checked={filters.lowStockOnly}
                 onChange={(e) => updateFilter('lowStockOnly', e.target.checked)}
                 aria-label="Low stock only"
-                className="h-3.5 w-3.5 accent-accent"
+                className="h-3.5 w-3.5 accent-brand"
               />
               <span>Low stock only</span>
             </label>
@@ -553,8 +578,8 @@ export const StockStatementPanel: React.FC<StockStatementPanelProps> = ({
         }
         info={
           <InfoTip label="About stock statement" placement="bottom">
-            Expected Closing = Opening + Receipts − Sales. Variance = Actual Closing − Expected
-            Closing (negative = loss, positive = excess). Remarks auto-fill against each
+            Expected Closing = Opening + Receipts − Sales + Adjustments. Variance = Actual Closing −
+            Expected Closing (negative = loss, positive = excess). Remarks auto-fill against each
             product&apos;s tolerance % of sales. Stock value uses current cost price (fuel VAT
             inclusive; products ex GST).
           </InfoTip>
@@ -585,27 +610,34 @@ export const StockStatementPanel: React.FC<StockStatementPanelProps> = ({
       >
         {report && (
           <div className="flex flex-col gap-4">
-            <KpiStrip columns={4}>
-              <KpiTile
-                label="Total stock value"
-                value={formatMoney(report.kpis.totalStockValue, { decimals: 0 })}
-                hint={`Products ${formatMoney(report.kpis.productStockValue, { decimals: 0 })}`}
-              />
-              <KpiTile
-                label="Fuel stock value"
-                value={formatMoney(report.kpis.fuelStockValue, { decimals: 0 })}
-              />
-              <KpiTile
-                label="Loss over tolerance"
-                value={String(report.kpis.lossOverToleranceCount)}
-                alert={report.kpis.lossOverToleranceCount > 0 ? 'danger' : undefined}
-              />
-              <KpiTile
-                label="Items below reorder"
-                value={String(report.kpis.belowReorderCount)}
-                alert={report.kpis.belowReorderCount > 0 ? 'warning' : undefined}
-              />
-            </KpiStrip>
+            <div className="flex flex-col gap-2">
+              <KpiStrip columns={3}>
+                <KpiTile
+                  label="Total stock value"
+                  value={nullableMoney(report.kpis.totalStockValue)}
+                />
+                <KpiTile
+                  label="Fuel stock value"
+                  value={nullableMoney(report.kpis.fuelStockValue)}
+                />
+                <KpiTile
+                  label="Product stock value"
+                  value={nullableMoney(report.kpis.productStockValue)}
+                />
+              </KpiStrip>
+              <KpiStrip columns={2}>
+                <KpiTile
+                  label="Loss over tolerance"
+                  value={String(report.kpis.lossOverToleranceCount)}
+                  alert={report.kpis.lossOverToleranceCount > 0 ? 'danger' : undefined}
+                />
+                <KpiTile
+                  label="Items below reorder"
+                  value={String(report.kpis.belowReorderCount)}
+                  alert={report.kpis.belowReorderCount > 0 ? 'warning' : undefined}
+                />
+              </KpiStrip>
+            </div>
 
             <section className="flex flex-col gap-2">
               <SectionHeader
@@ -619,7 +651,13 @@ export const StockStatementPanel: React.FC<StockStatementPanelProps> = ({
                   groups={groups}
                   totalRow={{
                     label: 'Total stock value',
-                    texts: { remark: '', reason: '', flag: '' },
+                    values: { stockValue: report.kpis.totalStockValue },
+                    texts: {
+                      remark: '',
+                      reason: '',
+                      flag: '',
+                      stockValue: nullableMoney(report.kpis.totalStockValue, 2),
+                    },
                   }}
                   rowKey={(l) => l.productId}
                 />

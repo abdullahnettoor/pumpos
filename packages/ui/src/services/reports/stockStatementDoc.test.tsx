@@ -3,7 +3,11 @@ import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vite-plus/test';
 import { Font, pdf } from '@react-pdf/renderer';
 import type { StockStatementReport } from '@pump/shared';
-import { StockStatementDoc, stockStatementRows } from './stockStatementDoc.js';
+import {
+  StockStatementDoc,
+  stockStatementCategoryRows,
+  stockStatementRows,
+} from './stockStatementDoc.js';
 
 async function streamToBuffer(stream: any): Promise<Buffer> {
   if (Buffer.isBuffer(stream)) return stream;
@@ -43,7 +47,7 @@ function makeReport(): StockStatementReport {
         adjustedQty: 0,
         expectedClosing: 4000,
         closing: 3975,
-        adjust: -25,
+        variance: -25,
         tolerancePct: 0.5,
         remark: 'Loss',
         reason: 'Leakage',
@@ -65,7 +69,7 @@ function makeReport(): StockStatementReport {
         adjustedQty: 0,
         expectedClosing: 4000,
         closing: 3990,
-        adjust: -10,
+        variance: -10,
         tolerancePct: 0.5,
         remark: 'Evaporation Loss',
         reason: 'Evaporation',
@@ -87,7 +91,7 @@ function makeReport(): StockStatementReport {
         adjustedQty: 0,
         expectedClosing: 6,
         closing: 6,
-        adjust: 0,
+        variance: 0,
         tolerancePct: 0.5,
         remark: 'OK',
         reason: null,
@@ -180,6 +184,20 @@ describe('StockStatementDoc', () => {
       'Products subtotal',
       'Total stock value',
     ]);
+  });
+
+  it('prints a zero category share total when stock value is zero', () => {
+    const report = makeReport();
+    report.kpis.totalStockValue = 0;
+    report.categoryBreakdown = report.categoryBreakdown.map((row) => ({
+      ...row,
+      stockValue: 0,
+      sharePct: 0,
+    }));
+
+    const totalRow = stockStatementCategoryRows(report).find((row) => row.kind === 'total');
+    expect(totalRow?.kind).toBe('total');
+    if (totalRow?.kind === 'total') expect(totalRow.cells[4]).toBe('0.0%');
   });
 
   it('renders a non-empty PDF buffer with StockVariationChart and tables', async () => {

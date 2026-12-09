@@ -3,8 +3,11 @@ import { Text, StyleSheet } from '@react-pdf/renderer';
 import {
   formatBusinessRangeLabel,
   formatCalendarDate,
+  groupStockStatementLines,
   round2,
-  type StockRemark,
+  stockRemarkTone,
+  stockStatementQuantityDecimals,
+  type StockRemarkTone,
   type StockStatementLine,
   type StockStatementReport,
 } from '@pump/shared';
@@ -39,16 +42,25 @@ const emptyStyles = StyleSheet.create({
 });
 
 const q = (n: number, unit: string, plus = false) =>
-  unit === 'L' || unit === 'kg' ? num(n, 2, plus) : num(n, 0, plus);
+  num(n, stockStatementQuantityDecimals(unit), plus);
 
-const remarkTone = (r: StockRemark): string | undefined =>
-  r === 'Loss'
-    ? C.danger
-    : r === 'Excess'
-      ? C.success
-      : r === 'Evaporation Loss'
-        ? C.amber
-        : C.muted;
+const REMARK_TONE_COLORS: Record<StockRemarkTone, string> = {
+  danger: C.danger,
+  warning: C.amber,
+  success: C.success,
+  muted: C.muted,
+};
+
+const remarkTone = (remark: Parameters<typeof stockRemarkTone>[0]) =>
+  REMARK_TONE_COLORS[stockRemarkTone(remark)];
+
+const totalStockValue = (lines: readonly StockStatementLine[]): number | null =>
+  lines.some((line) => line.stockValue === null)
+    ? null
+    : round2(lines.reduce((sum, line) => sum + (line.stockValue ?? 0), 0));
+
+const amtOrDash = (value: number | null) => (value === null ? '—' : amt(value));
+const rs0OrDash = (value: number | null) => (value === null ? '—' : rs0(value));
 
 const COLS: PCol[] = [
   { header: 'Product', flex: 2.1, strong: true },
@@ -56,6 +68,7 @@ const COLS: PCol[] = [
   { header: 'Opening', flex: 1.0, align: 'right', mono: true },
   { header: 'Receipts', flex: 1.0, align: 'right', mono: true },
   { header: 'Sales', flex: 1.0, align: 'right', mono: true },
+  { header: 'Adjustments', flex: 0.9, align: 'right', mono: true },
   { header: 'Expected', flex: 1.05, align: 'right', mono: true },
   { header: 'Actual', flex: 1.05, align: 'right', mono: true, strong: true },
   { header: 'Variance', flex: 0.9, align: 'right', mono: true },
@@ -75,18 +88,19 @@ const lineRow = (l: StockStatementLine): PRow => {
       q(l.opening, l.unit),
       q(l.inQty, l.unit),
       q(l.outQty, l.unit),
+      q(l.adjustedQty, l.unit, true),
       q(l.expectedClosing, l.unit),
       q(l.closing, l.unit),
-      l.adjust
+      l.variance
         ? {
-            text: q(l.adjust, l.unit, true),
-            color: l.adjust < 0 ? C.danger : C.success,
+            text: q(l.variance, l.unit, true),
+            color: l.variance < 0 ? C.danger : C.success,
             bold: lossOver,
           }
         : '0',
       { text: l.remark, color: remarkTone(l.remark), bold: lossOver },
       l.reason ?? '—',
-      amt(l.stockValue),
+      amtOrDash(l.stockValue),
       l.isLow ? { text: 'Low', color: C.danger, bold: true } : '',
     ],
   };
@@ -95,7 +109,7 @@ const lineRow = (l: StockStatementLine): PRow => {
 const groupTotal = (label: string, ls: StockStatementLine[], kind: 'subtotal' | 'total'): PRow => {
   const unit = commonUnit(ls.map((l) => l.unit));
   const t = (f: (l: StockStatementLine) => number) => round2(ls.reduce((a, l) => a + f(l), 0));
-  const netVar = t((l) => l.adjust);
+  const netVar = t((l) => l.variance);
   const qtyCells = unit
     ? [
         q(
@@ -111,6 +125,11 @@ const groupTotal = (label: string, ls: StockStatementLine[], kind: 'subtotal' | 
           unit,
         ),
         q(
+          t((l) => l.adjustedQty),
+          unit,
+          true,
+        ),
+        q(
           t((l) => l.expectedClosing),
           unit,
         ),
@@ -120,7 +139,7 @@ const groupTotal = (label: string, ls: StockStatementLine[], kind: 'subtotal' | 
         ),
         netVar ? { text: q(netVar, unit, true), color: netVar < 0 ? C.danger : C.success } : '',
       ]
-    : ['', '', '', '', '', ''];
+    : ['', '', '', '', '', '', ''];
   const lowCount = ls.filter((l) => l.isLow).length;
   return {
     kind,
@@ -130,7 +149,7 @@ const groupTotal = (label: string, ls: StockStatementLine[], kind: 'subtotal' | 
       ...qtyCells,
       '',
       '',
-      amt(t((l) => l.stockValue)),
+      amtOrDash(totalStockValue(ls)),
       lowCount ? { text: `${lowCount} low`, color: C.danger } : '',
     ],
   };
@@ -140,30 +159,24 @@ const groupTotal = (label: string, ls: StockStatementLine[], kind: 'subtotal' | 
 export function stockStatementRows(lines: StockStatementLine[]): PRow[] {
   if (lines.length === 0) return [];
   const rows: PRow[] = [];
-  const fuel = lines.filter((l) => l.type === 'Fuel');
-  const products = lines.filter((l) => l.type === 'Product');
-  if (fuel.length > 0) {
-    rows.push({
-      kind: 'group',
-      label: 'Fuel',
-      detail: 'litres · Expected = Opening + Receipts − Sales · Variance = Actual Dip − Expected',
-    });
-    rows.push(...fuel.map(lineRow));
-    rows.push(groupTotal('Fuel subtotal', fuel, 'subtotal'));
-  }
-  if (products.length > 0) {
-    for (const cat of [...new Set(products.map((l) => l.category))]) {
-      const ls = products.filter((l) => l.category === cat);
-      rows.push({
-        kind: 'group',
-        label: `Product · ${cat}`,
-        detail: 'Variance = Physical Count − Expected',
-      });
-      rows.push(...ls.map(lineRow));
-      if (ls.length > 1) rows.push(groupTotal(`${cat} subtotal`, ls, 'subtotal'));
+  const groups = groupStockStatementLines(lines);
+  for (const group of groups) {
+    rows.push({ kind: 'group', label: group.label, detail: group.detail });
+    rows.push(...group.lines.map(lineRow));
+    if (group.kind === 'fuel' || group.lines.length > 1) {
+      rows.push(
+        groupTotal(
+          group.kind === 'fuel' ? 'Fuel subtotal' : `${group.category} subtotal`,
+          group.lines,
+          'subtotal',
+        ),
+      );
     }
-    rows.push(groupTotal('Products subtotal', products, 'subtotal'));
   }
+  const productLines = groups
+    .filter((group) => group.kind === 'product-category')
+    .flatMap((group) => group.lines);
+  if (productLines.length > 0) rows.push(groupTotal('Products subtotal', productLines, 'subtotal'));
   rows.push(groupTotal('Total stock value', lines, 'total'));
   return rows;
 }
@@ -185,6 +198,38 @@ const LOW_COLS: PCol[] = [
   { header: 'Days left', flex: 0.85, align: 'right', mono: true },
 ];
 
+export function stockStatementCategoryRows(report: StockStatementReport): PRow[] {
+  const totalSharePct = report.categoryBreakdown.some((category) => category.sharePct === null)
+    ? null
+    : round2(report.categoryBreakdown.reduce((sum, category) => sum + (category.sharePct ?? 0), 0));
+
+  return [
+    ...report.categoryBreakdown.map((c) => ({
+      cells: [
+        c.category,
+        String(c.itemCount),
+        c.closingQty !== null && c.unit ? qty(c.closingQty, c.unit) : '—',
+        amtOrDash(c.stockValue),
+        c.sharePct === null ? '—' : pct(c.sharePct),
+        c.belowReorderCount ? { text: String(c.belowReorderCount), color: C.danger } : '',
+      ],
+    })),
+    {
+      kind: 'total',
+      cells: [
+        'Total',
+        String(report.lines.length),
+        '',
+        amtOrDash(report.kpis.totalStockValue),
+        totalSharePct === null ? '—' : pct(totalSharePct),
+        report.kpis.belowReorderCount
+          ? { text: String(report.kpis.belowReorderCount), color: C.danger }
+          : '',
+      ],
+    },
+  ];
+}
+
 export const StockStatementDoc = ({
   report,
   filterLabels,
@@ -196,32 +241,7 @@ export const StockStatementDoc = ({
 }) => {
   const period = formatBusinessRangeLabel(report.from, report.to);
   const asOf = formatCalendarDate(report.to);
-
-  const catRows: PRow[] = [
-    ...report.categoryBreakdown.map((c) => ({
-      cells: [
-        c.category,
-        String(c.itemCount),
-        c.closingQty !== null && c.unit ? qty(c.closingQty, c.unit) : '—',
-        amt(c.stockValue),
-        pct(c.sharePct),
-        c.belowReorderCount ? { text: String(c.belowReorderCount), color: C.danger } : '',
-      ],
-    })),
-    {
-      kind: 'total',
-      cells: [
-        'Total',
-        String(report.lines.length),
-        '',
-        amt(report.kpis.totalStockValue),
-        '100.0%',
-        report.kpis.belowReorderCount
-          ? { text: String(report.kpis.belowReorderCount), color: C.danger }
-          : '',
-      ],
-    },
-  ];
+  const catRows = stockStatementCategoryRows(report);
 
   const lowRows: PRow[] = report.belowReorder.map((item) => ({
     highlight: 'warn',
@@ -241,7 +261,7 @@ export const StockStatementDoc = ({
         ...ctx,
         title: 'STOCK REPORT — PERIOD STATEMENT',
         subtitle:
-          'Opening, receipts, sales, expected vs actual closing, variance, auto-filled remarks and reasons for every product; Expected = Opening + Receipts − Sales, Variance = Actual − Expected.',
+          'Opening, receipts, sales, adjustments, expected vs actual closing, variance, auto-filled remarks and reasons for every product; Expected = Opening + Receipts − Sales + Adjustments, Variance = Actual − Expected.',
         filters: [
           { label: 'Period', value: period },
           { label: 'As of', value: asOf },
@@ -254,13 +274,13 @@ export const StockStatementDoc = ({
         ],
         notes: [
           {
-            text: 'Formulas: Expected Closing = Opening + Receipts − Sales; Variance = Actual Stock − Expected Stock (red for loss, green for excess). Rows with loss exceeding the per-product tolerance are highlighted red.',
+            text: 'Formulas: Expected Closing = Opening + Receipts − Sales + Adjustments; Variance = Actual Stock − Expected Stock (red for loss, green for excess). Rows with loss exceeding the per-product tolerance are highlighted red.',
           },
           {
             text: 'Remarks auto-fill from variance and tolerance: OK, Evaporation Loss, Loss, or Excess. Reason for Variance options: Evaporation, Leakage, Meter Error, Spillage, Entry Mistake.',
           },
           {
-            text: 'Stock value = Actual closing × current cost price (fuel VAT inclusive; products ex GST). Reorder level applies to products only.',
+            text: 'Stock value = Actual closing × current cost price (fuel VAT inclusive; products ex GST). Cost figures show — without View purchase prices / costs. Reorder level applies to products only.',
           },
           ...(report.previewDates.length > 0
             ? [
@@ -283,9 +303,9 @@ export const StockStatementDoc = ({
         <React.Fragment key="p2">
           <KpiStrip
             items={[
-              { l: 'Total stock value', v: rs0(report.kpis.totalStockValue) },
-              { l: 'Fuel stock value', v: rs0(report.kpis.fuelStockValue) },
-              { l: 'Product stock value', v: rs0(report.kpis.productStockValue) },
+              { l: 'Total stock value', v: rs0OrDash(report.kpis.totalStockValue) },
+              { l: 'Fuel stock value', v: rs0OrDash(report.kpis.fuelStockValue) },
+              { l: 'Product stock value', v: rs0OrDash(report.kpis.productStockValue) },
               {
                 l: 'Loss over tolerance',
                 v: String(report.kpis.lossOverToleranceCount),

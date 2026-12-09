@@ -96,10 +96,10 @@ export function composeStockStatementReport(
     const outQty = roundQty(agg?.outQty ?? 0);
     const adjustedQty = roundQty(agg?.adjustedQty ?? 0);
     const expectedClosing = roundQty(opening + inQty - outQty + adjustedQty);
-    const adjust = roundQty(agg?.varianceQty ?? 0);
-    const closing = roundQty(expectedClosing + adjust);
+    const variance = roundQty(agg?.varianceQty ?? 0);
+    const closing = roundQty(expectedClosing + variance);
     const tolerancePct = resolveProductVarianceTolerance(p.varianceTolerancePct);
-    const remark = autoStockRemark(adjust, outQty, tolerancePct, fuel);
+    const remark = autoStockRemark(variance, outQty, tolerancePct, fuel);
     const reason = reasonByProduct.get(p.id) ?? null;
     const rate = p.costBasis;
     const stockValue = round2(closing * rate);
@@ -119,7 +119,7 @@ export function composeStockStatementReport(
       adjustedQty,
       expectedClosing,
       closing,
-      adjust,
+      variance,
       tolerancePct,
       remark,
       reason,
@@ -142,9 +142,9 @@ export function composeStockStatementReport(
       return a.category.localeCompare(b.category) || a.product.localeCompare(b.product);
     });
 
-  const totalStockValue = round2(filteredLines.reduce((sum, l) => sum + l.stockValue, 0));
+  const totalStockValue = round2(filteredLines.reduce((sum, l) => sum + (l.stockValue ?? 0), 0));
   const fuelStockValue = round2(
-    filteredLines.filter((l) => l.type === 'Fuel').reduce((sum, l) => sum + l.stockValue, 0),
+    filteredLines.filter((l) => l.type === 'Fuel').reduce((sum, l) => sum + (l.stockValue ?? 0), 0),
   );
   const productStockValue = round2(totalStockValue - fuelStockValue);
   const lossOverToleranceCount = filteredLines.filter((l) => l.remark === 'Loss').length;
@@ -165,7 +165,7 @@ export function composeStockStatementReport(
     })
     .map(([category, ls]) => {
       const unit = commonUnit(ls.map((l) => l.unit));
-      const value = round2(ls.reduce((sum, l) => sum + l.stockValue, 0));
+      const value = round2(ls.reduce((sum, l) => sum + (l.stockValue ?? 0), 0));
       return {
         category,
         itemCount: ls.length,
@@ -197,11 +197,9 @@ export function composeStockStatementReport(
     });
 
   // Daily stock variation graph for the selected product (or primary fuel product)
-  const graphTarget =
-    (query.productId ? allLines.find((l) => l.productId === query.productId) : undefined) ??
-    filteredLines.find((l) => l.type === 'Fuel') ??
-    filteredLines[0] ??
-    null;
+  const graphTarget = query.productId
+    ? (filteredLines.find((l) => l.productId === query.productId) ?? null)
+    : (filteredLines.find((l) => l.type === 'Fuel') ?? filteredLines[0] ?? null);
 
   let variationGraph: StockStatementVariationGraph | null = null;
   if (graphTarget) {

@@ -134,8 +134,8 @@ function makeSource(): StockStatementReportSource {
         opening: 25,
         inQty: 0,
         outQty: 0,
-        adjustedQty: 0,
-        // +2 excess over 0 limit -> 'Excess'
+        adjustedQty: 1,
+        // The manual adjustment enters expected stock before the physical variance.
         varianceQty: 2,
       },
     ],
@@ -185,7 +185,7 @@ describe('GetStockStatementReport', () => {
       outQty: 3000,
       expectedClosing: 4000,
       closing: 3975,
-      adjust: -25,
+      variance: -25,
       remark: 'Loss',
       reason: 'Leakage',
       rate: 90,
@@ -198,7 +198,7 @@ describe('GetStockStatementReport', () => {
     expect(hsd).toMatchObject({
       expectedClosing: 4000,
       closing: 3990,
-      adjust: -10,
+      variance: -10,
       remark: 'Evaporation Loss',
       reason: 'Evaporation',
       stockValue: 319200,
@@ -215,17 +215,19 @@ describe('GetStockStatementReport', () => {
 
     const adblue = report.lines.find((l) => l.productId === P_ADBLUE)!;
     expect(adblue).toMatchObject({
-      closing: 27,
-      adjust: 2,
+      adjustedQty: 1,
+      expectedClosing: 26,
+      closing: 28,
+      variance: 2,
       remark: 'Excess',
       isLow: false,
-      stockValue: 1620,
+      stockValue: 1680,
     });
 
     expect(report.kpis).toEqual({
-      totalStockValue: 357750 + 319200 + 1500 + 1620,
+      totalStockValue: 357750 + 319200 + 1500 + 1680,
       fuelStockValue: 357750 + 319200,
-      productStockValue: 1500 + 1620,
+      productStockValue: 1500 + 1680,
       lossOverToleranceCount: 1,
       belowReorderCount: 1,
     });
@@ -289,6 +291,33 @@ describe('GetStockStatementReport', () => {
     // availableFilters remain unfiltered so dropdowns stay populated
     expect(res.data.availableFilters.categories).toEqual(['Fuel', 'AdBlue', 'Engine oil']);
     expect(res.data.availableFilters.products).toHaveLength(4);
+  });
+
+  it('omits the variation graph when category or low-stock filters exclude the selected product', async () => {
+    const useCase = new GetStockStatementReport({ reader: new StubReader(makeSource()) });
+    const queryBase = {
+      stationId: STATION,
+      from: '2026-10-01',
+      to: '2026-10-03',
+      productId: P_MS,
+    };
+
+    const categoryResult = await useCase.execute(
+      { ...queryBase, category: 'Engine oil' },
+      makeCtx(),
+    );
+    expect(categoryResult.success).toBe(true);
+    if (categoryResult.success) {
+      expect(categoryResult.data.lines).toEqual([]);
+      expect(categoryResult.data.variationGraph).toBeNull();
+    }
+
+    const lowStockResult = await useCase.execute({ ...queryBase, lowStockOnly: true }, makeCtx());
+    expect(lowStockResult.success).toBe(true);
+    if (lowStockResult.success) {
+      expect(lowStockResult.data.lines).toEqual([]);
+      expect(lowStockResult.data.variationGraph).toBeNull();
+    }
   });
 
   it('filters by category and lowStockOnly, and returns null closingQty for mixed units', async () => {
