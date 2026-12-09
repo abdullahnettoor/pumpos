@@ -81,6 +81,8 @@ export {
   setPdfPrinter,
 } from './services/exportPdf.js';
 export type { PdfSaver, PdfPrinter, PdfOutput } from './services/exportPdf.js';
+export { exportCsv, setFileSaver, toCsv } from './services/exportCsv.js';
+export type { CsvCell, CsvColumn, FileSaver } from './services/exportCsv.js';
 export {
   DEFAULT_SHIFT_SUMMARY_CONFIG,
   DEFAULT_DSSR_CONFIG,
