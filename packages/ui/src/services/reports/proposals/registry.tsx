@@ -236,4 +236,15 @@ export const PROPOSALS: ProposalEntry[] = [
       'DAY_BOOK_SAMPLE',
     ),
   },
+  {
+    nn: '18',
+    slug: 'daily-debtors-payables',
+    title: 'Daily Debtors & Payables Statement',
+    render: doc(
+      () => import('./dailyDebtorsPayablesDoc.js'),
+      'DailyDebtorsPayablesDoc',
+      () => import('./samples/dailyDebtorsPayablesSample.js'),
+      'DAILY_DEBTORS_PAYABLES_SAMPLE',
+    ),
+  },
 ];

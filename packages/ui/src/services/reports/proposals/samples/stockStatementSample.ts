@@ -1,4 +1,9 @@
-import type { StockLine, StockStatementData } from '../stockStatementDoc.js';
+import {
+  autoStockRemark,
+  type StockLine,
+  type StockStatementData,
+  type VarianceReason,
+} from '../stockStatementDoc.js';
 import { FUELS, LUBES, PERIOD, TANKS, r2 } from './common.js';
 import { PRODUCT_PURCHASE_SAMPLE } from './productPurchaseSample.js';
 import { PRODUCT_SALES_SAMPLE } from './productSalesSample.js';
@@ -16,6 +21,22 @@ const LUBE_OPENING: Record<string, number> = {
 };
 /** Physical Count Variance booked in the month (damaged / counted short). */
 const LUBE_ADJUST: Record<string, number> = { 'CLT-1': -1, 'DW-1': -2 };
+const LUBE_REASON: Record<string, VarianceReason> = {
+  'CLT-1': 'Spillage',
+  'DW-1': 'Entry Mistake',
+};
+
+/** Per-product tolerance (% of sales). Fuel: small evaporation tolerance; packed lubes: zero. */
+const FUEL_TOLERANCE_PCT: Record<string, number> = {
+  MS: 0.25,
+  HSD: 0.12,
+  XP95: 0.25,
+};
+const FUEL_REASON: Record<string, VarianceReason> = {
+  MS: 'Evaporation',
+  HSD: 'Leakage',
+  XP95: 'Meter Error',
+};
 
 const soldUnits = (name: string) =>
   PRODUCT_SALES_SAMPLE.lines.find((l) => l.product === name)?.qty ?? 0;
@@ -33,7 +54,10 @@ const fuel: StockLine[] = FUELS.map((p) => {
   );
   const inQty = r2(days.reduce((a, d) => a + d.receipts, 0));
   const outQty = r2(days.reduce((a, d) => a + d.sales, 0));
+  const expectedClosing = r2(opening + inQty - outQty);
   const adjust = r2(days.reduce((a, d) => a + (d.dipClosing - d.bookClosing), 0));
+  const tolerancePct = FUEL_TOLERANCE_PCT[p.code] ?? 0.5;
+  const remark = autoStockRemark(adjust, outQty, tolerancePct, true);
   return {
     product: p.name,
     category: p.category,
@@ -42,8 +66,12 @@ const fuel: StockLine[] = FUELS.map((p) => {
     opening,
     inQty,
     outQty,
+    expectedClosing,
+    closing: r2(expectedClosing + adjust),
     adjust,
-    closing: r2(opening + inQty - outQty + adjust),
+    tolerancePct,
+    remark,
+    reason: remark === 'OK' ? undefined : FUEL_REASON[p.code],
     rate: p.cost,
   };
 });
@@ -52,7 +80,9 @@ const products: StockLine[] = LUBES.map((p) => {
   const opening = LUBE_OPENING[p.code];
   const inQty = boughtUnits(p.name);
   const outQty = soldUnits(p.name);
+  const expectedClosing = opening + inQty - outQty;
   const adjust = LUBE_ADJUST[p.code] ?? 0;
+  const remark = autoStockRemark(adjust, outQty, 0, false);
   return {
     product: p.name,
     category: p.category,
@@ -61,12 +91,19 @@ const products: StockLine[] = LUBES.map((p) => {
     opening,
     inQty,
     outQty,
+    expectedClosing,
+    closing: expectedClosing + adjust,
     adjust,
-    closing: opening + inQty - outQty + adjust,
+    tolerancePct: 0,
+    remark,
+    reason: LUBE_REASON[p.code],
     rate: p.cost,
     reorderLevel: p.reorderLevel,
   };
 });
+
+const t2Days = TANK_DAYS.filter((d) => d.tank === 'T2');
+const dailyLimitPct = 0.5;
 
 export const STOCK_STATEMENT_SAMPLE: StockStatementData = {
   filters: {
@@ -77,4 +114,13 @@ export const STOCK_STATEMENT_SAMPLE: StockStatementData = {
     lowStockOnly: 'No',
   },
   lines: [...fuel, ...products],
+  variationGraph: {
+    label: 'Diesel (Tank T2)',
+    tolerancePct: dailyLimitPct,
+    points: t2Days.map((d) => {
+      const v = r2(d.dipClosing - d.bookClosing);
+      const pctOfSales = d.sales > 0 ? Math.abs(v / d.sales) * 100 : v === 0 ? 0 : Infinity;
+      return { date: d.date, varianceL: v, abnormal: pctOfSales > dailyLimitPct };
+    }),
+  },
 };

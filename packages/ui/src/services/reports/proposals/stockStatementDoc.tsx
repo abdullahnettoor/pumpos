@@ -1,6 +1,8 @@
 import React from 'react';
 import {
   C,
+  Column,
+  Columns,
   KpiStrip,
   PTable,
   ProposalDoc,
@@ -14,6 +16,30 @@ import {
   type PRow,
   type ProposalContext,
 } from './shared.js';
+import { StockVariationChart, type StockVariationPoint } from './charts.js';
+
+export type StockRemark = 'Loss' | 'Evaporation Loss' | 'Excess' | 'OK';
+export type VarianceReason =
+  | 'Evaporation'
+  | 'Leakage'
+  | 'Meter Error'
+  | 'Spillage'
+  | 'Entry Mistake';
+
+/** Auto-fill remark from variance and per-product tolerance (% of sales). */
+export function autoStockRemark(
+  variance: number,
+  sales: number,
+  tolerancePct: number,
+  isFuel: boolean,
+): StockRemark {
+  if (Math.abs(variance) < 0.005) return 'OK';
+  const limit = sales > 0 ? (sales * tolerancePct) / 100 : 0;
+  if (variance < -limit) return 'Loss';
+  if (variance > limit) return 'Excess';
+  if (variance < 0 && isFuel) return 'Evaporation Loss';
+  return 'OK';
+}
 
 /** One product's stock over the period, from its stock movements. */
 export interface StockLine {
@@ -27,10 +53,18 @@ export interface StockLine {
   inQty: number;
   /** Fuel: nozzle litres net of testing; products: Product Sales. */
   outQty: number;
-  /** Fuel: Tank Dip Variance; products: Physical Count Variance (signed). */
-  adjust: number;
-  /** opening + in − out ± adjust. */
+  /** Expected Closing = Opening + Receipts − Sales. */
+  expectedClosing: number;
+  /** Actual Closing = physical dip / physical count. */
   closing: number;
+  /** Variance = Actual Stock − Expected Stock (negative = loss, positive = excess). */
+  adjust: number;
+  /** Group-B: per-product tolerance (% of sales). */
+  tolerancePct: number;
+  /** Auto-filled from variance and tolerance setting. */
+  remark: StockRemark;
+  /** Group-B: selected reason when a variance is recorded. */
+  reason?: VarianceReason;
   /** Current cost price per unit (fuel VAT inclusive; products ex GST). */
   rate: number;
   /** Group B: products only (fuel is watched by Days of Cover). */
@@ -46,45 +80,68 @@ export interface StockStatementData {
     lowStockOnly: string;
   };
   lines: StockLine[];
+  /** Daily variance series for the Daily Stock Variation Graph (selected product / tank). */
+  variationGraph: {
+    label: string;
+    tolerancePct: number;
+    points: StockVariationPoint[];
+  };
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 export const stockValue = (l: StockLine) => r2(l.closing * l.rate);
 export const isLow = (l: StockLine) => l.reorderLevel !== undefined && l.closing < l.reorderLevel;
+export const isLossOverTolerance = (l: StockLine) => l.remark === 'Loss';
 const q = (n: number, unit: string, plus = false) =>
   unit === 'L' ? num(n, 2, plus) : num(n, 0, plus);
 
+const remarkTone = (r: StockRemark): string | undefined =>
+  r === 'Loss'
+    ? C.danger
+    : r === 'Excess'
+      ? C.success
+      : r === 'Evaporation Loss'
+        ? C.amber
+        : C.muted;
+
 const COLS: PCol[] = [
-  { header: 'Product', flex: 2.3, strong: true },
-  { header: 'Category', flex: 0.95, proposed: true },
-  { header: 'Unit', flex: 0.45 },
-  { header: 'Opening', flex: 1.1, align: 'right', mono: true },
-  { header: 'In (purchases)', flex: 1.15, align: 'right', mono: true },
-  { header: 'Out (sales)', flex: 1.15, align: 'right', mono: true },
-  { header: 'Adj. / variance', flex: 0.95, align: 'right', mono: true },
-  { header: 'Closing', flex: 1.1, align: 'right', mono: true, strong: true },
-  { header: 'Cost (₹)', flex: 0.85, align: 'right', mono: true },
-  { header: 'Stock value (₹)', flex: 1.35, align: 'right', mono: true, strong: true },
-  { header: 'Reorder', flex: 0.75, align: 'right', mono: true, proposed: true },
-  { header: 'Flag', flex: 0.6, align: 'center', proposed: true },
+  { header: 'Product', flex: 2.1, strong: true },
+  { header: 'Unit', flex: 0.4 },
+  { header: 'Opening', flex: 1.0, align: 'right', mono: true },
+  { header: 'Receipts', flex: 1.0, align: 'right', mono: true },
+  { header: 'Sales', flex: 1.0, align: 'right', mono: true },
+  { header: 'Expected', flex: 1.05, align: 'right', mono: true },
+  { header: 'Actual', flex: 1.05, align: 'right', mono: true, strong: true },
+  { header: 'Variance', flex: 0.9, align: 'right', mono: true },
+  { header: 'Remarks', flex: 1.15, proposed: true },
+  { header: 'Reason', flex: 0.95, proposed: true },
+  { header: 'Stock value (₹)', flex: 1.25, align: 'right', mono: true, strong: true },
+  { header: 'Flag', flex: 0.55, align: 'center', proposed: true },
 ];
 
 const lineRow = (l: StockLine): PRow => {
   const low = isLow(l);
+  const lossOver = isLossOverTolerance(l);
   return {
-    highlight: low ? 'warn' : undefined,
+    highlight: lossOver ? 'danger' : low ? 'warn' : undefined,
     cells: [
-      l.product,
-      l.category,
+      { text: l.product, detail: l.category },
       l.unit,
       q(l.opening, l.unit),
       q(l.inQty, l.unit),
       q(l.outQty, l.unit),
-      l.adjust ? { text: q(l.adjust, l.unit, true), color: l.adjust < 0 ? C.danger : C.amber } : '',
+      q(l.expectedClosing, l.unit),
       q(l.closing, l.unit),
-      num(l.rate),
+      l.adjust
+        ? {
+            text: q(l.adjust, l.unit, true),
+            color: l.adjust < 0 ? C.danger : C.success,
+            bold: lossOver,
+          }
+        : '0',
+      { text: l.remark, color: remarkTone(l.remark), bold: lossOver },
+      l.reason ?? '—',
       amt(stockValue(l)),
-      l.reorderLevel === undefined ? '—' : String(l.reorderLevel),
       low ? { text: 'Low', color: C.danger, bold: true } : '',
     ],
   };
@@ -94,6 +151,7 @@ const lineRow = (l: StockLine): PRow => {
 const groupTotal = (label: string, ls: StockLine[], kind: 'subtotal' | 'total'): PRow => {
   const unit = ls.every((l) => l.unit === ls[0].unit) ? ls[0].unit : undefined;
   const t = (f: (l: StockLine) => number) => r2(ls.reduce((a, l) => a + f(l), 0));
+  const netVar = t((l) => l.adjust);
   const qtyCells = unit
     ? [
         q(
@@ -108,30 +166,27 @@ const groupTotal = (label: string, ls: StockLine[], kind: 'subtotal' | 'total'):
           t((l) => l.outQty),
           unit,
         ),
-        t((l) => l.adjust)
-          ? q(
-              t((l) => l.adjust),
-              unit,
-              true,
-            )
-          : '',
+        q(
+          t((l) => l.expectedClosing),
+          unit,
+        ),
         q(
           t((l) => l.closing),
           unit,
         ),
+        netVar ? { text: q(netVar, unit, true), color: netVar < 0 ? C.danger : C.success } : '',
       ]
-    : ['', '', '', '', ''];
+    : ['', '', '', '', '', ''];
   const low = ls.filter(isLow).length;
   return {
     kind,
     cells: [
       label,
-      '',
       unit ?? '',
       ...qtyCells,
       '',
-      amt(t(stockValue)),
       '',
+      amt(t(stockValue)),
       low ? { text: `${low} low`, color: C.danger } : '',
     ],
   };
@@ -145,7 +200,7 @@ export function stockRows(lines: StockLine[]): PRow[] {
   rows.push({
     kind: 'group',
     label: 'Fuel',
-    detail: 'litres · in = Decantation receipts · variance = Tank Dip',
+    detail: 'litres · Expected = Opening + Receipts − Sales · Variance = Actual Dip − Expected',
   });
   rows.push(...fuel.map(lineRow));
   rows.push(groupTotal('Fuel subtotal', fuel, 'subtotal'));
@@ -154,10 +209,9 @@ export function stockRows(lines: StockLine[]): PRow[] {
     rows.push({
       kind: 'group',
       label: `Product · ${cat}`,
-      detail: 'Nos · variance = Physical Count',
+      detail: 'Nos · Variance = Physical Count − Expected',
     });
     rows.push(...ls.map(lineRow));
-    // A one-item category's row is its own subtotal.
     if (ls.length > 1) rows.push(groupTotal(`${cat} subtotal`, ls, 'subtotal'));
   }
   rows.push(groupTotal('Products subtotal', products, 'subtotal'));
@@ -167,11 +221,11 @@ export function stockRows(lines: StockLine[]): PRow[] {
 
 const CAT_COLS: PCol[] = [
   { header: 'Category', flex: 2, strong: true, proposed: true },
-  { header: 'Items', flex: 0.7, align: 'right', mono: true },
-  { header: 'Closing qty', flex: 1.3, align: 'right', mono: true },
+  { header: 'Items', flex: 0.6, align: 'right', mono: true },
+  { header: 'Closing qty', flex: 1.2, align: 'right', mono: true },
   { header: 'Stock value (₹)', flex: 1.4, align: 'right', mono: true, strong: true },
-  { header: 'Share', flex: 0.8, align: 'right', mono: true },
-  { header: 'Below reorder', flex: 1, align: 'right', mono: true, proposed: true },
+  { header: 'Share', flex: 0.7, align: 'right', mono: true },
+  { header: 'Below reorder', flex: 0.9, align: 'right', mono: true, proposed: true },
 ];
 
 /** One line per category: what the period closed with and its share of the stock value. */
@@ -208,15 +262,11 @@ export function categoryRows(lines: StockLine[], total: number): PRow[] {
 }
 
 const LOW_COLS: PCol[] = [
-  { header: 'Product', flex: 2.3, strong: true },
-  { header: 'Category', flex: 1, proposed: true },
-  { header: 'Closing', flex: 0.9, align: 'right', mono: true },
-  { header: 'Reorder level', flex: 1, align: 'right', mono: true, proposed: true },
-  { header: 'Below by', flex: 0.9, align: 'right', mono: true },
-  { header: 'Sold in period', flex: 1, align: 'right', mono: true },
-  { header: 'Avg / day', flex: 0.9, align: 'right', mono: true },
-  { header: 'Days left', flex: 0.9, align: 'right', mono: true },
-  { header: 'Value at cost (₹)', flex: 1.2, align: 'right', mono: true },
+  { header: 'Product', flex: 2.2, strong: true },
+  { header: 'Closing', flex: 0.85, align: 'right', mono: true },
+  { header: 'Reorder', flex: 0.85, align: 'right', mono: true, proposed: true },
+  { header: 'Below by', flex: 0.85, align: 'right', mono: true },
+  { header: 'Days left', flex: 0.85, align: 'right', mono: true },
 ];
 
 export const StockStatementDoc = ({
@@ -233,6 +283,7 @@ export const StockStatementDoc = ({
   );
   const productValue = r2(total - fuelValue);
   const low = data.lines.filter(isLow);
+  const lossOver = data.lines.filter(isLossOverTolerance);
   const days = 31;
 
   return (
@@ -242,7 +293,7 @@ export const StockStatementDoc = ({
         ...ctx,
         title: 'STOCK REPORT — PERIOD STATEMENT',
         subtitle:
-          'Opening, in, out, adjustments and closing for every product over the period, valued at cost; Closing = Opening + In − Out ± Adjustments.',
+          'Opening, receipts, sales, expected vs actual closing, variance, auto-filled remarks and reasons for every product; Expected = Opening + Receipts − Sales, Variance = Actual − Expected.',
         filters: [
           { label: 'Period', value: f.period },
           { label: 'As of', value: f.asOf },
@@ -252,18 +303,17 @@ export const StockStatementDoc = ({
         ],
         notes: [
           {
-            text: 'Quantities come from stock_movements, the single source of truth: fuel in = measured Decantation Tank Lines, out = nozzle litres net of testing, adjustment = Tank Dip Variance; products in = Purchases, out = Product Sales, adjustment = Physical Count Variance.',
+            text: 'Formulas: Expected Closing = Opening + Receipts − Sales; Variance = Actual Stock − Expected Stock (red for loss, green for excess). Rows with loss exceeding the per-product tolerance are highlighted red.',
           },
           {
-            text: 'Stock value = closing × the product’s current cost price (fuel VAT inclusive, since VAT is not claimable; products ex GST). No historical, weighted-average or FIFO cost.',
+            text: 'Remarks (marked *) auto-fill from variance and tolerance: OK, Evaporation Loss, Loss, or Excess. Reason for Variance options: Evaporation, Leakage, Meter Error, Spillage, Entry Mistake.',
+            needs: 'per-product tolerance setting + variance reason field, group B',
           },
           {
-            text: 'Category column, category subtotals and the Category filter (marked *).',
-            needs: 'product category pick-list, group B',
+            text: 'Common reasons for fuel loss: evaporation & temperature changes, small meter errors (normal), leakage (tank/pipes/joints/nozzle seals), spillage during unloading/filling, short tanker delivery, dip reading errors, wrong entries, theft or unrecorded testing/sample draws.',
           },
           {
-            text: 'Reorder level, the Low stock flag and the “Low stock only” filter (marked *); fuel stays on Days of Cover.',
-            needs: 'reorder level per product, group B',
+            text: 'Stock value = Actual closing × current cost price (fuel VAT inclusive; products ex GST). Reorder level and Low stock flag (marked *) wait on group B.',
           },
         ],
       }}
@@ -279,35 +329,48 @@ export const StockStatementDoc = ({
               { l: 'Fuel stock value', v: rs0(fuelValue) },
               { l: 'Product stock value', v: rs0(productValue) },
               {
+                l: 'Loss over tolerance*',
+                v: String(lossOver.length),
+                c: lossOver.length ? C.danger : C.success,
+              },
+              {
                 l: 'Items below reorder*',
                 v: String(low.length),
-                c: low.length ? C.danger : C.success,
+                c: low.length ? C.amber : C.success,
               },
             ]}
           />
-          <SectionTitle>Stock value by category</SectionTitle>
-          <PTable cols={CAT_COLS} rows={categoryRows(data.lines, total)} />
-          <SectionTitle tag="proposed · reorder level">Items below reorder level</SectionTitle>
-          <PTable
-            cols={LOW_COLS}
-            rows={low.map((l) => {
-              const perDay = l.outQty / days;
-              return {
-                highlight: 'warn' as const,
-                cells: [
-                  l.product,
-                  l.category,
-                  qty(l.closing, l.unit),
-                  qty(l.reorderLevel ?? 0, l.unit),
-                  { text: qty((l.reorderLevel ?? 0) - l.closing, l.unit), color: C.danger },
-                  qty(l.outQty, l.unit),
-                  num(perDay, 1),
-                  num(l.closing / perDay, 1),
-                  amt(stockValue(l)),
-                ],
-              };
-            })}
+          <SectionTitle>Daily stock variation graph</SectionTitle>
+          <StockVariationChart
+            title={`Daily variance (L) & cumulative trend — ${data.variationGraph.label}`}
+            subtitle={`Tolerance: ±${pct(data.variationGraph.tolerancePct)} of daily sales · Red = loss, Green = excess · Highlighted bands mark abnormal days (possible tank leakage)`}
+            points={data.variationGraph.points}
           />
+          <Columns>
+            <Column flex={1.3}>
+              <SectionTitle>Stock value by category</SectionTitle>
+              <PTable cols={CAT_COLS} rows={categoryRows(data.lines, total)} />
+            </Column>
+            <Column flex={1}>
+              <SectionTitle tag="proposed · reorder level">Items below reorder</SectionTitle>
+              <PTable
+                cols={LOW_COLS}
+                rows={low.map((l) => {
+                  const perDay = l.outQty / days;
+                  return {
+                    highlight: 'warn' as const,
+                    cells: [
+                      l.product,
+                      qty(l.closing, l.unit),
+                      qty(l.reorderLevel ?? 0, l.unit),
+                      { text: qty((l.reorderLevel ?? 0) - l.closing, l.unit), color: C.danger },
+                      num(l.closing / perDay, 1),
+                    ],
+                  };
+                })}
+              />
+            </Column>
+          </Columns>
         </React.Fragment>,
       ]}
     />

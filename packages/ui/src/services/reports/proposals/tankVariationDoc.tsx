@@ -16,6 +16,8 @@ import {
   type PRow,
   type ProposalContext,
 } from './shared.js';
+import { StockVariationChart } from './charts.js';
+import { autoStockRemark, type StockRemark, type VarianceReason } from './stockStatementDoc.js';
 
 /** One Tank on one Business Day: book figures from the DSR, the closing from its Tank Dip. */
 export interface TankDayLine {
@@ -30,6 +32,8 @@ export interface TankDayLine {
   sales: number;
   bookClosing: number;
   dipClosing: number;
+  /** Group-B: selected reason for abnormal variance. */
+  reason?: VarianceReason;
 }
 
 export interface TankMeta {
@@ -101,25 +105,35 @@ export function tankMonths(data: TankVariationData): TankMonth[] {
   });
 }
 
-const tone = (n: number) => (n < 0 ? C.danger : n > 0 ? C.amber : undefined);
+const tone = (n: number) => (n < 0 ? C.danger : n > 0 ? C.success : undefined);
+const remarkTone = (r: StockRemark): string | undefined =>
+  r === 'Loss'
+    ? C.danger
+    : r === 'Excess'
+      ? C.success
+      : r === 'Evaporation Loss'
+        ? C.amber
+        : C.muted;
 
 const REG_COLS: PCol[] = [
-  { header: 'Date', flex: 0.8 },
-  { header: 'Tank', flex: 0.5, strong: true },
-  { header: 'Fuel', flex: 0.9 },
-  { header: 'Opening book (L)', flex: 1.3, align: 'right', mono: true },
-  { header: 'Receipts (L)', flex: 1.1, align: 'right', mono: true },
-  { header: 'Sales (L)', flex: 1.1, align: 'right', mono: true },
-  { header: 'Book closing (L)', flex: 1.3, align: 'right', mono: true },
-  { header: 'Dip closing (L)', flex: 1.2, align: 'right', mono: true, strong: true },
-  { header: 'Variance (L)', flex: 1, align: 'right', mono: true },
-  { header: 'Var. % of sales', flex: 0.9, align: 'right', mono: true },
-  { header: 'Flag', flex: 0.9 },
+  { header: 'Date', flex: 0.75 },
+  { header: 'Tank', flex: 0.45, strong: true },
+  { header: 'Fuel', flex: 0.8 },
+  { header: 'Opening (L)', flex: 1.15, align: 'right', mono: true },
+  { header: 'Receipts (L)', flex: 1.0, align: 'right', mono: true },
+  { header: 'Sales (L)', flex: 1.0, align: 'right', mono: true },
+  { header: 'Expected (L)', flex: 1.15, align: 'right', mono: true },
+  { header: 'Actual dip (L)', flex: 1.15, align: 'right', mono: true, strong: true },
+  { header: 'Variance (L)', flex: 0.9, align: 'right', mono: true },
+  { header: 'Var. %', flex: 0.75, align: 'right', mono: true },
+  { header: 'Remarks', flex: 1.1, proposed: true },
+  { header: 'Reason', flex: 0.9, proposed: true },
 ];
 
 const dayRow = (d: TankDayLine, limitPct: number): PRow => {
   const v = varianceL(d);
   const over = overLimit(d, limitPct);
+  const remark = autoStockRemark(v, d.sales, limitPct, true);
   return {
     highlight: over ? (v < 0 ? 'danger' : 'warn') : undefined,
     cells: [
@@ -131,9 +145,10 @@ const dayRow = (d: TankDayLine, limitPct: number): PRow => {
       num(d.sales),
       num(d.bookClosing),
       num(d.dipClosing),
-      { text: numSigned(v), color: tone(v) },
+      { text: numSigned(v), color: tone(v), bold: over },
       { text: pct(variancePct(d), 2, true), color: over ? tone(v) : undefined },
-      over ? { text: `Over ${pct(limitPct)}`, color: v < 0 ? C.danger : C.amber, bold: true } : '',
+      { text: remark, color: remarkTone(remark), bold: remark === 'Loss' },
+      d.reason ?? '—',
     ],
   };
 };
@@ -151,7 +166,8 @@ const monthRow = (m: TankMonth, label: string): PRow => ({
     num(m.dipClosing),
     { text: numSigned(m.netL), color: tone(m.netL) },
     pct((m.netL / m.sales) * 100, 2, true),
-    m.daysOver ? `${m.daysOver} day${m.daysOver > 1 ? 's' : ''}` : '',
+    m.daysOver ? `${m.daysOver} abnormal` : 'OK',
+    '',
   ],
 });
 
@@ -278,8 +294,8 @@ export const TankVariationDoc = ({
             text: `Variance = dip − book (gain positive, loss negative), valued at the current cost price. A day is flagged when |Variance| exceeds ${pct(data.limitPct)} of litres sold (a Tank that sold nothing tolerates none); the limit is one app-wide value today (stock-variance.ts).`,
           },
           {
-            text: 'Limit filter (marked *): a per-station Variance limit.',
-            needs: 'per-station Variance limit setting, group B',
+            text: 'Remarks (marked *) auto-fill from variance and tolerance: OK, Evaporation Loss, Loss, or Excess. Reason options: Evaporation, Leakage, Meter Error, Spillage, Entry Mistake.',
+            needs: 'per-product tolerance setting + variance reason field, group B',
           },
         ],
       }}
@@ -287,12 +303,12 @@ export const TankVariationDoc = ({
         <React.Fragment key="p1">
           <KpiStrip
             items={[
-              { l: 'Total gain', v: qty(gain, 'L'), c: C.amber },
+              { l: 'Total excess', v: qty(gain, 'L'), c: C.success },
               { l: 'Total loss', v: qty(loss, 'L'), c: C.danger },
               { l: 'Net variance (L)', v: qty(r2(gain + loss), 'L', 2), c: tone(gain + loss) },
               { l: 'Net variance at cost', v: rs0(netValue), c: tone(netValue) },
               {
-                l: `Days over ${pct(data.limitPct)}`,
+                l: `Abnormal days (>${pct(data.limitPct)})`,
                 v: String(daysOver),
                 c: daysOver ? C.danger : C.success,
               },
@@ -300,7 +316,20 @@ export const TankVariationDoc = ({
           />
           <SectionTitle>Per-tank summary — Oct 2026</SectionTitle>
           <PTable cols={SUM_COLS} rows={summaryRows(months)} />
-          <SectionTitle>{`Days over the ${pct(data.limitPct)} limit — all tanks`}</SectionTitle>
+          <SectionTitle>{`Daily stock variation graph — ${data.detailTank}`}</SectionTitle>
+          <StockVariationChart
+            title={`Daily variance (L) & cumulative trend — ${data.detailTank}`}
+            subtitle={`Red = loss, Green = excess · Highlighted bands mark days exceeding ±${pct(data.limitPct)} tolerance`}
+            height={118}
+            points={data.days
+              .filter((d) => d.tank === data.detailTank)
+              .map((d) => ({
+                date: d.date,
+                varianceL: varianceL(d),
+                abnormal: overLimit(d, data.limitPct),
+              }))}
+          />
+          <SectionTitle>{`Abnormal days over ${pct(data.limitPct)} tolerance — all tanks`}</SectionTitle>
           <PTable
             cols={REG_COLS}
             rows={[
@@ -314,6 +343,7 @@ export const TankVariationDoc = ({
                     text: numSigned(r2(exceptions.reduce((a, d) => a + varianceL(d), 0))),
                     color: tone(exceptions.reduce((a, d) => a + varianceL(d), 0)),
                   },
+                  '',
                   '',
                   '',
                 ],

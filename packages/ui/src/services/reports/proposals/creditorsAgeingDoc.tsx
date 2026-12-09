@@ -155,15 +155,16 @@ export function creditorSummaryRows(lines: CreditorLine[]): PRow[] {
 }
 
 const BILL_COLS: PCol[] = [
-  { header: 'Bill date', flex: 1 },
-  { header: 'Bill no', flex: 1.4, mono: true },
-  { header: 'Type', flex: 0.7 },
-  { header: 'Amount (₹)', flex: 1.3, align: 'right', mono: true },
-  { header: 'Paid · FIFO (₹)', flex: 1.3, align: 'right', mono: true },
-  { header: 'Balance (₹)', flex: 1.3, align: 'right', mono: true, strong: true },
-  { header: 'Days', flex: 0.6, align: 'right', mono: true },
-  { header: 'Bucket', flex: 0.7, align: 'center' },
-  { header: 'Due date', flex: 0.9, proposed: true },
+  { header: 'Bill date', flex: 0.95 },
+  { header: 'Bill no', flex: 1.35, mono: true },
+  { header: 'Type', flex: 0.65 },
+  { header: 'Amount (₹)', flex: 1.25, align: 'right', mono: true },
+  { header: 'Paid · FIFO (₹)', flex: 1.25, align: 'right', mono: true },
+  { header: 'Balance (₹)', flex: 1.25, align: 'right', mono: true, strong: true },
+  { header: 'Days', flex: 0.55, align: 'right', mono: true },
+  { header: 'Bucket', flex: 0.65, align: 'center' },
+  { header: 'Due date', flex: 0.85, proposed: true },
+  { header: 'Overdue', flex: 0.75, align: 'right', mono: true, proposed: true },
 ];
 
 const BUCKET_TONE: Record<CreditorBucket, string | undefined> = {
@@ -198,7 +199,9 @@ export function creditorBillRows(detail: CreditorDetail[]): PRow[] {
       detail: `${d.bills.length} unpaid bills${d.creditDays ? ` · ${d.creditDays} credit days*` : ''}`,
     });
     for (const b of d.bills) {
+      const overdue = d.creditDays ? Math.max(0, b.days - d.creditDays) : 0;
       rows.push({
+        highlight: overdue > 0 ? 'warn' : undefined,
         cells: [
           dLong(b.date),
           b.billNo,
@@ -209,6 +212,7 @@ export function creditorBillRows(detail: CreditorDetail[]): PRow[] {
           String(b.days),
           { text: b.bucket, color: BUCKET_TONE[b.bucket] },
           d.creditDays ? dShort(addDays(b.date, d.creditDays)) : '',
+          overdue > 0 ? { text: `${overdue} d`, color: C.danger, bold: true } : '—',
         ],
       });
     }
@@ -230,6 +234,7 @@ export function creditorBillRows(detail: CreditorDetail[]): PRow[] {
         amt(sum(d.bills, (b) => b.amount)),
         amt(sum(d.bills, (b) => b.paid)),
         amt(sum(d.bills, (b) => b.balance)),
+        '',
         '',
         '',
         '',

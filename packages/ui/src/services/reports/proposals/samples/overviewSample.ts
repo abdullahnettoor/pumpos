@@ -18,8 +18,8 @@ export const OVERVIEW_SAMPLE: OverviewData = {
       '7',
       'Product-wise Sales',
       'A+B',
-      'Qty, rate and tax (GST or VAT) by product and category; fuel traced to nozzle › shift › attendant; daily trend and vs previous period.',
-      'Period, category*, product, shift, nozzle, attendant',
+      'Qty, avg rate, daily rate per product and tax (GST/VAT) by product and category; fuel traced to nozzle › shift › attendant.',
+      'Date range, category*, product, shift, nozzle, attendant',
     ),
     r(
       '02',
@@ -34,16 +34,16 @@ export const OVERVIEW_SAMPLE: OverviewData = {
       '9',
       'Stock Report (period statement)',
       'A+B',
-      'Opening, in, out, variance, closing and stock value per product; low-stock flag.',
-      'Period, category*, product, low stock only*',
+      'Opening, receipts, sales, expected vs actual, variance, auto-remarks*, reason*, daily variation graph, stock value.',
+      'Date range, category*, product, low stock only*',
     ),
     r(
       '04',
       '10',
       'Fuel Tank Stock & Variation Register',
       'A+B',
-      'Per tank per day: book vs dip, variation L and %, days beyond limit; gain/loss at cost.',
-      'Period, tank, fuel, limit*',
+      'Per tank per day: expected vs dip, variance L and %, auto-remarks*, reason*, daily variation graph.',
+      'Date range, tank, fuel, limit*',
     ),
     r(
       '05',
@@ -149,6 +149,14 @@ export const OVERVIEW_SAMPLE: OverviewData = {
       'Every voucher of one date — sales, office records, stock and transfers — with totals by type.',
       'Date, voucher type, account/party',
     ),
+    r(
+      '18',
+      '11/12',
+      'Daily Debtors & Payables Statement',
+      'A+B',
+      'Combined receivables & payables movement, ageing, credit-limit & overdue alerts, net position, daily trend graph.',
+      'Date range, customer, supplier',
+    ),
   ],
   additions: [
     {
@@ -174,14 +182,21 @@ export const OVERVIEW_SAMPLE: OverviewData = {
       unlocks: '06',
     },
     {
-      addition: 'Tank variance limit',
-      change: 'A per-station tolerance (today one app-wide 0.5%).',
-      unlocks: '04',
+      addition: 'Per-product tolerance + variance reason',
+      change:
+        'Tolerance setting per product (auto-fills OK / Evaporation Loss / Loss / Excess) and Reason for Variance (Evaporation, Leakage, Meter Error, Spillage, Entry Mistake).',
+      unlocks: '03, 04',
     },
     {
       addition: 'Credit days',
-      change: 'Payment terms on customers and suppliers, giving due dates.',
-      unlocks: '09, 10',
+      change: 'Payment terms on customers and suppliers, giving due dates and days overdue.',
+      unlocks: '09, 10, 18',
+    },
+    {
+      addition: 'Daily debtors/payables snapshot',
+      change:
+        'Automatic daily closing snapshot of total debtors and payables for yesterday comparison and trend chart.',
+      unlocks: '18',
     },
   ],
 };

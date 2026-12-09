@@ -27,6 +27,8 @@ export interface ProductSalesLine {
   unit: string;
   qty: number;
   avgRate: number;
+  /** Daily selling rate (or range if revised within the date range). */
+  ratePerDay: string;
   taxable: number;
   cgst: number;
   sgst: number;
@@ -54,6 +56,9 @@ export interface FuelDetailLine {
 export interface DailySalesTotal {
   date: string;
   fuelL: number;
+  petrolRate: number;
+  dieselRate: number;
+  xp95Rate: number;
   fuelValue: number;
   productValue: number;
 }
@@ -76,17 +81,18 @@ export interface ProductSalesData {
 }
 
 const COLS: PCol[] = [
-  { header: 'Product', flex: 2.6, strong: true },
-  { header: 'Category', flex: 1.2, proposed: true },
-  { header: 'Type', flex: 0.8 },
-  { header: 'Qty', flex: 1.3, align: 'right', mono: true },
-  { header: 'Avg rate (₹)', flex: 1, align: 'right', mono: true },
-  { header: 'Taxable (₹)', flex: 1.5, align: 'right', mono: true },
-  { header: 'CGST (₹)', flex: 1.1, align: 'right', mono: true },
-  { header: 'SGST (₹)', flex: 1.1, align: 'right', mono: true },
-  { header: 'IGST (₹)', flex: 0.8, align: 'right', mono: true },
-  { header: 'VAT (₹)', flex: 1.3, align: 'right', mono: true },
-  { header: 'Total (₹)', flex: 1.5, align: 'right', mono: true, strong: true },
+  { header: 'Product', flex: 2.4, strong: true },
+  { header: 'Category', flex: 1.1, proposed: true },
+  { header: 'Type', flex: 0.7 },
+  { header: 'Qty', flex: 1.2, align: 'right', mono: true },
+  { header: 'Avg rate (₹)', flex: 0.95, align: 'right', mono: true },
+  { header: 'Rate / day (₹)', flex: 1.05, align: 'right', mono: true },
+  { header: 'Taxable (₹)', flex: 1.4, align: 'right', mono: true },
+  { header: 'CGST (₹)', flex: 1, align: 'right', mono: true },
+  { header: 'SGST (₹)', flex: 1, align: 'right', mono: true },
+  { header: 'IGST (₹)', flex: 0.75, align: 'right', mono: true },
+  { header: 'VAT (₹)', flex: 1.2, align: 'right', mono: true },
+  { header: 'Total (₹)', flex: 1.45, align: 'right', mono: true, strong: true },
 ];
 
 type Totals = Pick<ProductSalesLine, 'taxable' | 'cgst' | 'sgst' | 'igst' | 'vat' | 'total'>;
@@ -116,6 +122,7 @@ export function productSalesRows(lines: ProductSalesLine[]): PRow[] {
       l.type,
       qty(l.qty, l.unit),
       num(l.avgRate),
+      l.ratePerDay,
       amt(l.taxable),
       l.type === 'Fuel' ? '' : amt(l.cgst),
       l.type === 'Fuel' ? '' : amt(l.sgst),
@@ -131,7 +138,7 @@ export function productSalesRows(lines: ProductSalesLine[]): PRow[] {
   const fuelL = fuel.reduce((a, l) => a + l.qty, 0);
   rows.push({
     kind: 'subtotal',
-    cells: ['Fuel total', '', '', qty(fuelL, 'L'), '', ...money(add(fuel), false, true)],
+    cells: ['Fuel total', '', '', qty(fuelL, 'L'), '', '', ...money(add(fuel), false, true)],
   });
   const categories = [...new Set(products.map((l) => l.category))];
   for (const cat of categories) {
@@ -141,14 +148,22 @@ export function productSalesRows(lines: ProductSalesLine[]): PRow[] {
     const units = inCat.reduce((a, l) => a + l.qty, 0);
     rows.push({
       kind: 'subtotal',
-      cells: [`${cat} subtotal`, '', '', qty(units, 'Nos'), '', ...money(add(inCat), true, false)],
+      cells: [
+        `${cat} subtotal`,
+        '',
+        '',
+        qty(units, 'Nos'),
+        '',
+        '',
+        ...money(add(inCat), true, false),
+      ],
     });
   }
   rows.push({
     kind: 'subtotal',
-    cells: ['Product total', ...blank(4), ...money(add(products), true, false)],
+    cells: ['Product total', ...blank(5), ...money(add(products), true, false)],
   });
-  rows.push({ kind: 'total', cells: ['Grand total', ...blank(4), ...money(add(lines))] });
+  rows.push({ kind: 'total', cells: ['Grand total', ...blank(5), ...money(add(lines))] });
   return rows;
 }
 
@@ -168,10 +183,11 @@ const DETAIL_COLS: PCol[] = [
 ];
 
 const TREND_COLS: PCol[] = [
-  { header: 'Date', flex: 0.8 },
-  { header: 'Fuel L', flex: 1.1, align: 'right', mono: true },
-  { header: 'Fuel (₹)', flex: 1.3, align: 'right', mono: true },
-  { header: 'Product (₹)', flex: 1.1, align: 'right', mono: true },
+  { header: 'Date', flex: 0.75 },
+  { header: 'Petrol ₹/L', flex: 0.85, align: 'right', mono: true },
+  { header: 'Diesel ₹/L', flex: 0.85, align: 'right', mono: true },
+  { header: 'XP95 ₹/L', flex: 0.85, align: 'right', mono: true },
+  { header: 'Fuel L', flex: 1.05, align: 'right', mono: true },
   { header: 'Total (₹)', flex: 1.3, align: 'right', mono: true, strong: true },
 ];
 
@@ -179,9 +195,10 @@ const trendRows = (days: DailySalesTotal[]): PRow[] =>
   days.map((d) => ({
     cells: [
       dShort(d.date),
+      num(d.petrolRate),
+      num(d.dieselRate),
+      num(d.xp95Rate),
       num(d.fuelL),
-      amt(d.fuelValue),
-      amt(d.productValue),
       amt(d.fuelValue + d.productValue),
     ],
   }));
@@ -227,6 +244,9 @@ export const ProductSalesDoc = ({
           },
           {
             text: 'Product lines come from sale_items of Billed and Handover Product Sales. GST is split as frozen on the sale; fuel VAT is shown in its own column and never added to GST.',
+          },
+          {
+            text: 'Avg rate (₹) is the weighted average selling rate (Total ÷ Qty) across the period; Rate / day (₹) shows the daily selling rate (or min–max range when prices revise) — the day-by-day rate per fuel product is printed on page 2.',
           },
           {
             text: '“vs previous period” compares with the same span immediately before (Sep 2026).',
@@ -297,7 +317,7 @@ export const ProductSalesDoc = ({
           />
         </React.Fragment>,
         <React.Fragment key="p3">
-          <SectionTitle>Daily trend</SectionTitle>
+          <SectionTitle>Daily sales & rate per product</SectionTitle>
           <Columns>
             <Column>
               <PTable cols={TREND_COLS} rows={trendRows(data.daily.slice(0, half))} />
@@ -311,9 +331,10 @@ export const ProductSalesDoc = ({
                     kind: 'total',
                     cells: [
                       'Period',
+                      '',
+                      '',
+                      '',
                       num(data.daily.reduce((a, d) => a + d.fuelL, 0)),
-                      amt(data.daily.reduce((a, d) => a + d.fuelValue, 0)),
-                      amt(data.daily.reduce((a, d) => a + d.productValue, 0)),
                       amt(data.daily.reduce((a, d) => a + d.fuelValue + d.productValue, 0)),
                     ],
                   },

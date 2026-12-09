@@ -27,6 +27,7 @@ function lines(): ProductSalesLine[] {
       unit: 'L',
       qty: q,
       avgRate: r2(total / q),
+      ratePerDay: p.rate.toFixed(2),
       taxable: r2(total - vat),
       cgst: 0,
       sgst: 0,
@@ -47,6 +48,7 @@ function lines(): ProductSalesLine[] {
       unit: 'Nos',
       qty: q,
       avgRate: p.rate,
+      ratePerDay: p.rate.toFixed(2),
       taxable,
       cgst: half,
       sgst: r2(total - taxable - half),
@@ -86,6 +88,9 @@ const days = [...new Set(OCT_SHIFTS.map((s) => s.date))].map((date) => {
   return {
     date,
     fuelL: r2(reads.reduce((a, x) => a + x.netL, 0)),
+    petrolRate: FUELS[0].rate,
+    dieselRate: FUELS[1].rate,
+    xp95Rate: FUELS[2].rate,
     fuelValue: r2(reads.reduce((a, x) => a + x.value, 0)),
     // Scaled so the days add up to the product lines above.
     productValue: r2((ss.reduce((a, s) => a + s.productValue, 0) * productTotal) / shiftProduct),

@@ -1,4 +1,5 @@
 import type { TankDayLine, TankVariationData } from '../tankVariationDoc.js';
+import type { VarianceReason } from '../stockStatementDoc.js';
 import { OCT_DAYS, PERIOD, TANKS, r2, rng } from './common.js';
 import { OCT_SHIFTS } from './month.js';
 
@@ -20,6 +21,11 @@ const PLANTED: Record<string, Record<number, number>> = {
   T1: { 12: -0.0066 },
   T2: { 7: -0.0062, 18: -0.0071, 26: 0.0058 },
   T3: { 21: 0.0094 },
+};
+const PLANTED_REASON: Record<string, Record<number, VarianceReason>> = {
+  T1: { 12: 'Evaporation' },
+  T2: { 7: 'Spillage', 18: 'Leakage', 26: 'Entry Mistake' },
+  T3: { 21: 'Meter Error' },
 };
 
 const soldFrom = (date: string, tank: string) =>
@@ -64,6 +70,7 @@ function build(): { days: TankDayLine[]; receipts: FuelReceipt[] } {
         sales,
         bookClosing,
         dipClosing,
+        reason: PLANTED_REASON[tank.code]?.[di + 1],
       });
       opening = dipClosing;
     });
