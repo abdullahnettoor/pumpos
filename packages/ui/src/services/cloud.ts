@@ -178,6 +178,7 @@ export interface RecordStockCountPayload {
   productId?: string;
   tankId?: string | null;
   shiftId?: string | null;
+  businessDate?: string | null;
   reason?: string;
   note?: string;
 }
@@ -199,6 +200,41 @@ export interface RecordStockCountResult {
   varianceQuantity: number;
   /** Advisory (e.g. DECANTATION_PENDING_OPEN_SHIFT); never blocks the dip. */
   warnings?: Array<{ code: string; message: string; documentNumbers?: string[] }>;
+}
+
+export interface DailyTankDipLatest {
+  id: string;
+  actualQuantity: number;
+  expectedQuantity: number;
+  varianceQuantity: number;
+  reason: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface DailyTankDipRow {
+  tankId: string;
+  tankName: string;
+  productId: string;
+  productName: string;
+  productCode: string | null;
+  productUnit: string;
+  varianceTolerancePct: number;
+  openingQuantity: number;
+  receivedQuantity: number;
+  soldQuantity: number;
+  adjustedQuantity: number;
+  expectedQuantity: number;
+  latestDip: DailyTankDipLatest | null;
+}
+
+export interface DailyTankDipsResponse {
+  businessDate: string;
+  currentBusinessDate: string;
+  isToday: boolean;
+  businessDayStatus: 'OPEN' | 'CLOSED' | 'NOT_OPENED';
+  openShiftAtStation: boolean;
+  tanks: DailyTankDipRow[];
 }
 
 function getHeaders(token: string) {
@@ -1789,6 +1825,12 @@ export class CloudTransactionService {
 
   async getInventoryVariances(stationId: string): Promise<any[]> {
     return request<any[]>(`/transactions/inventory/variances?stationId=${stationId}`);
+  }
+
+  async getDailyTankDips(stationId: string, date?: string): Promise<DailyTankDipsResponse> {
+    const qs = new URLSearchParams({ stationId });
+    if (date) qs.set('date', date);
+    return request<DailyTankDipsResponse>(`/transactions/inventory/daily-dips?${qs.toString()}`);
   }
 
   async getCustomerLedger(customerId: string): Promise<any[]> {

@@ -39,6 +39,7 @@ export const CONCEPT_ICON = {
 
   // Inventory
   tanks: 'tank',
+  'daily-dips': 'clipboard-check',
   decantations: 'truck',
   density: 'gauge',
   'product-stock': 'package',

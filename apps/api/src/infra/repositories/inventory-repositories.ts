@@ -1,6 +1,12 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, sql } from 'drizzle-orm';
+import { varianceReasonSchema } from '@pump/shared';
 import { schema, type DbClient, type DbExecutor } from '@pump/db';
 import type {
+  DailyDipBusinessDayStatus,
+  DailyTankDipLatest,
+  DailyTankDipsQuery,
+  DailyTankDipsReader,
+  DailyTankDipsSnapshot,
   StockMovement,
   TankSalesWindow,
   TankSalesWindowQuery,
@@ -212,6 +218,180 @@ export class DrizzleTankSalesWindowReader implements TankSalesWindowReader {
     return {
       closedDays: Number(row?.closed_days ?? 0),
       sold: sold.map((s) => ({ tankId: String(s.tankId), volume: Number(s.volume) })),
+    };
+  }
+}
+
+/**
+ * Reads all active tanks of a station for one business date: opening stock
+ * (prior business days), receipts/sales/adjustments on the date, the latest
+ * recorded dip on that date, and whether a shift is currently OPEN.
+ */
+export class DrizzleDailyTankDipsReader implements DailyTankDipsReader {
+  constructor(private readonly db: DbExecutor) {}
+
+  async read(q: DailyTankDipsQuery): Promise<DailyTankDipsSnapshot> {
+    const tankRows = await this.db
+      .select({
+        tankId: schema.tanks.id,
+        tankName: schema.tanks.name,
+        productId: schema.tanks.productId,
+        productName: schema.products.name,
+        productCode: schema.products.code,
+        productUnit: schema.products.unit,
+        varianceTolerancePct: schema.products.varianceTolerancePct,
+      })
+      .from(schema.tanks)
+      .leftJoin(
+        schema.products,
+        and(
+          eq(schema.products.id, schema.tanks.productId),
+          eq(schema.products.organizationId, q.organizationId),
+        ),
+      )
+      .where(
+        and(
+          eq(schema.tanks.organizationId, q.organizationId),
+          eq(schema.tanks.stationId, q.stationId),
+          eq(schema.tanks.status, 'ACTIVE'),
+        ),
+      )
+      .orderBy(schema.tanks.name);
+
+    const [dayRow] = await this.db
+      .select({ status: schema.businessDays.status })
+      .from(schema.businessDays)
+      .where(
+        and(
+          eq(schema.businessDays.organizationId, q.organizationId),
+          eq(schema.businessDays.stationId, q.stationId),
+          eq(schema.businessDays.businessDate, q.businessDate),
+        ),
+      )
+      .limit(1);
+
+    const businessDayStatus: DailyDipBusinessDayStatus =
+      dayRow?.status === 'CLOSED' ? 'CLOSED' : dayRow?.status === 'OPEN' ? 'OPEN' : 'NOT_OPENED';
+
+    const [openShift] = await this.db
+      .select({ id: schema.shifts.id })
+      .from(schema.shifts)
+      .where(
+        and(
+          eq(schema.shifts.organizationId, q.organizationId),
+          eq(schema.shifts.stationId, q.stationId),
+          eq(schema.shifts.status, 'OPEN'),
+        ),
+      )
+      .limit(1);
+
+    if (tankRows.length === 0) {
+      return { businessDayStatus, openShiftAtStation: Boolean(openShift), tanks: [] };
+    }
+
+    const movementRows = (await this.db.execute(sql`
+      SELECT sm.tank_id AS "tankId",
+        COALESCE(SUM(sm.quantity) FILTER (WHERE bd.business_date < ${q.businessDate}), 0) AS opening,
+        COALESCE(SUM(sm.quantity) FILTER (
+          WHERE bd.business_date = ${q.businessDate}
+            AND sm.movement_type IN ('Purchase', 'Decantation')), 0) AS received,
+        COALESCE(-SUM(sm.quantity) FILTER (
+          WHERE bd.business_date = ${q.businessDate}
+            AND sm.movement_type = 'Sale'), 0) AS sold,
+        COALESCE(SUM(sm.quantity) FILTER (
+          WHERE bd.business_date = ${q.businessDate}
+            AND sm.movement_type NOT IN ('Purchase', 'Decantation', 'Sale', 'Variance')), 0) AS adjusted
+      FROM stock_movements sm
+      JOIN business_days bd ON bd.id = sm.business_day_id
+      WHERE sm.tank_id IS NOT NULL
+        AND bd.organization_id = ${q.organizationId}
+        AND bd.station_id = ${q.stationId}
+        AND bd.business_date <= ${q.businessDate}
+      GROUP BY sm.tank_id
+    `)) as unknown as Array<{
+      tankId: string;
+      opening: string;
+      received: string;
+      sold: string;
+      adjusted: string;
+    }>;
+
+    const movementsByTank = new Map(
+      movementRows.map((m) => [
+        m.tankId,
+        {
+          opening: Number(m.opening ?? 0),
+          received: Number(m.received ?? 0),
+          sold: Number(m.sold ?? 0),
+          adjusted: Number(m.adjusted ?? 0),
+        },
+      ]),
+    );
+
+    const varianceRows = await this.db
+      .select({
+        id: schema.stockVariances.id,
+        tankId: schema.stockVariances.tankId,
+        expectedQuantity: schema.stockVariances.expectedQuantity,
+        actualQuantity: schema.stockVariances.actualQuantity,
+        varianceQuantity: schema.stockVariances.varianceQuantity,
+        reason: schema.stockVariances.reason,
+        note: schema.stockVariances.note,
+        createdAt: schema.stockVariances.createdAt,
+      })
+      .from(schema.stockVariances)
+      .innerJoin(
+        schema.businessDays,
+        eq(schema.stockVariances.businessDayId, schema.businessDays.id),
+      )
+      .where(
+        and(
+          eq(schema.stockVariances.organizationId, q.organizationId),
+          eq(schema.stockVariances.stationId, q.stationId),
+          eq(schema.businessDays.organizationId, q.organizationId),
+          eq(schema.businessDays.stationId, q.stationId),
+          eq(schema.businessDays.businessDate, q.businessDate),
+          isNotNull(schema.stockVariances.tankId),
+        ),
+      )
+      .orderBy(desc(schema.stockVariances.createdAt));
+
+    const latestByTank = new Map<string, DailyTankDipLatest>();
+    for (const v of varianceRows) {
+      if (!v.tankId || latestByTank.has(v.tankId)) continue;
+      const parsedReason = v.reason ? varianceReasonSchema.safeParse(v.reason) : null;
+      latestByTank.set(v.tankId, {
+        id: v.id,
+        expectedQuantity: Number(v.expectedQuantity),
+        actualQuantity: Number(v.actualQuantity),
+        varianceQuantity: Number(v.varianceQuantity),
+        reason: parsedReason?.success ? parsedReason.data : null,
+        note: v.note ?? null,
+        createdAt: v.createdAt instanceof Date ? v.createdAt.toISOString() : String(v.createdAt),
+      });
+    }
+
+    return {
+      businessDayStatus,
+      openShiftAtStation: Boolean(openShift),
+      tanks: tankRows.map((t) => {
+        const m = movementsByTank.get(t.tankId);
+        return {
+          tankId: t.tankId,
+          tankName: t.tankName,
+          productId: t.productId,
+          productName: t.productName ?? 'Unknown',
+          productCode: t.productCode ?? null,
+          productUnit: t.productUnit ?? 'L',
+          varianceTolerancePct:
+            t.varianceTolerancePct != null ? Number(t.varianceTolerancePct) : null,
+          openingQuantity: m?.opening ?? 0,
+          receivedQuantity: m?.received ?? 0,
+          soldQuantity: m?.sold ?? 0,
+          adjustedQuantity: m?.adjusted ?? 0,
+          latestDip: latestByTank.get(t.tankId) ?? null,
+        };
+      }),
     };
   }
 }

@@ -98,7 +98,15 @@ const cases: [string, string, () => React.ReactElement, string[]][] = [
     'Inventory',
     'Inventory views',
     () => <InventoryList selectedStation={station} userRole="Owner" />,
-    ['Tanks', 'Decantations', 'Density', 'Product stock', 'Movements', 'Reconciliations'],
+    [
+      'Tanks',
+      'Daily dips',
+      'Decantations',
+      'Density',
+      'Product stock',
+      'Movements',
+      'Reconciliations',
+    ],
   ],
   [
     'Pricing',

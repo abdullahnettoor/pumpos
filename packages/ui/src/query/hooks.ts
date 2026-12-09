@@ -201,6 +201,8 @@ export const queryKeys = {
   inventoryItems: (stationId: string) => ['inventory-items', stationId] as const,
   inventoryMovements: (stationId: string) => ['inventory-movements', stationId] as const,
   inventoryVariances: (stationId: string) => ['inventory-variances', stationId] as const,
+  inventoryDailyDips: (stationId: string, date?: string) =>
+    ['inventory-daily-dips', stationId, date ?? 'today'] as const,
   /** Every stored DSR (`dssr`): what a new DSR invalidates. */
   dssrPrefix: () => ['dssr'] as const,
   dssr: (stationId: string, date: string) => ['dssr', stationId, date] as const,
@@ -1389,6 +1391,20 @@ export function useInventoryVariances(
   });
 }
 
+export function useDailyTankDips(
+  stationId: string | null | undefined,
+  date?: string,
+  options?: Options<import('../services/cloud.js').DailyTankDipsResponse>,
+) {
+  return useQuery({
+    queryKey: queryKeys.inventoryDailyDips(stationId ?? '', date),
+    queryFn: () => txService.getDailyTankDips(stationId!, date),
+    enabled: !!stationId,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
 /** A Sealed day's immutable DSSR snapshot (null when none is stored). */
 export function useDailyDssr(
   stationId: string | null | undefined,
@@ -1813,6 +1829,7 @@ export function useInvalidateOperational() {
         inv(['inventory-items', stationId]),
         inv(['inventory-movements', stationId]),
         inv(['inventory-variances', stationId]),
+        inv(['inventory-daily-dips', stationId]),
         inv(['density-readings', stationId]),
         inv(['density-today', stationId]),
         inv(['decantation-day-close-warnings', stationId]),

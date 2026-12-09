@@ -41,6 +41,7 @@ export interface RecordStockCountCommand {
   actualQuantity: number | string;
   tankId?: string | null;
   shiftId?: string | null;
+  businessDate?: string | null;
   reason?: VarianceReason | null;
   note?: string | null;
 }
@@ -52,6 +53,10 @@ const schema = z
     actualQuantity: z.coerce.number().min(0, 'actualQuantity must be >= 0'),
     tankId: z.string().nullish(),
     shiftId: z.string().nullish(),
+    businessDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'businessDate must be YYYY-MM-DD')
+      .nullish(),
     reason: varianceReasonSchema.nullish(),
     note: z.string().trim().max(500).nullish(),
   })
@@ -175,11 +180,13 @@ export class RecordStockCount implements UseCase<RecordStockCountCommand, Record
       !!cmd.tankId &&
       !!(await this.deps.shifts.findOpenByStation(ctx.organizationId, cmd.stationId));
 
-    const date = resolveBusinessDate({
-      now: ctx.clock.now(),
-      timeZone: ctx.timeZone,
-      dayStartsAt: ctx.businessDayStartsAt,
-    });
+    const date =
+      cmd.businessDate ??
+      resolveBusinessDate({
+        now: ctx.clock.now(),
+        timeZone: ctx.timeZone,
+        dayStartsAt: ctx.businessDayStartsAt,
+      });
     const eligibility = attributedDay
       ? ok({ businessDay: attributedDay, lateEntry: false })
       : await resolveBusinessDayWrite(this.deps.businessDays, ctx, {
