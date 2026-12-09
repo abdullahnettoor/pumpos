@@ -1346,6 +1346,7 @@ export class CloudTransactionService {
   async createSupplier(payload: {
     name: string;
     phone?: string | null;
+    creditDays?: number | null;
     isActive?: boolean;
     metadata?: {
       gstin?: string | null;
@@ -1368,6 +1369,7 @@ export class CloudTransactionService {
     payload: {
       name: string;
       phone?: string | null;
+      creditDays?: number | null;
       isActive?: boolean;
       metadata?: {
         gstin?: string | null;
@@ -1398,6 +1400,7 @@ export class CloudTransactionService {
     phone?: string | null;
     customerType: 'Regular' | 'Credit' | 'Fleet';
     creditLimit?: number | null;
+    creditDays?: number | null;
     fleetCode?: string | null;
     isPrepaid?: boolean;
     settlementCycle?: 'OPEN' | 'EOD';
@@ -1431,6 +1434,7 @@ export class CloudTransactionService {
       phone?: string | null;
       customerType?: 'Regular' | 'Credit' | 'Fleet';
       creditLimit?: number | null;
+      creditDays?: number | null;
       fleetCode?: string | null;
       isPrepaid?: boolean;
       settlementCycle?: 'OPEN' | 'EOD';

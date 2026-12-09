@@ -331,11 +331,21 @@ export const creditLimitSchema = z
   .optional()
   .nullable();
 
+/** Nullable whole-number payment terms, in calendar days. */
+export const creditDaysSchema = z
+  .number()
+  .int('Credit days must be a whole number.')
+  .nonnegative('Enter 0 or more days.')
+  .max(3650, 'Credit days must be 3650 or less.')
+  .optional()
+  .nullable();
+
 export const customerCreateSchema = z.object({
   name: z.string().min(1, 'Name is required').max(255),
   phone: z.string().max(50).optional().nullable(),
   customerType: z.enum(['Regular', 'Credit', 'Fleet']).default('Regular'),
   creditLimit: creditLimitSchema,
+  creditDays: creditDaysSchema,
   fleetCode: z.string().max(100).optional().nullable(),
   isPrepaid: z.boolean().default(false),
   settlementCycle: z.enum(['OPEN', 'EOD']).default('OPEN'),
@@ -368,6 +378,7 @@ export const customerVehicleCreateSchema = z.object({
 export const supplierCreateSchema = z.object({
   name: z.string().min(1, 'Name is required').max(255),
   phone: z.string().max(50).optional().nullable(),
+  creditDays: creditDaysSchema,
   isActive: z.boolean().default(true),
   metadata: z
     .object({

@@ -28,6 +28,7 @@ export interface Customer {
   name: string;
   phone: string | null;
   creditLimit: string | null;
+  creditDays: number | null;
   fleetCode: string | null;
   isPrepaid: boolean;
   prepaidBalance: string;
@@ -49,6 +50,7 @@ export interface CreateCustomerCommand {
   stationId?: string | null;
   phone?: string | null;
   creditLimit?: number | string | null;
+  creditDays?: number | null;
   fleetCode?: string | null;
   isPrepaid?: boolean;
   metadata?: Record<string, unknown> | null;
@@ -60,6 +62,7 @@ export interface UpdateCustomerCommand {
   customerType?: CustomerType;
   phone?: string | null;
   creditLimit?: number | string | null;
+  creditDays?: number | null;
   fleetCode?: string | null;
   isPrepaid?: boolean;
   settlementCycle?: 'OPEN' | 'EOD';
@@ -91,6 +94,7 @@ const createSchema = z.object({
   stationId: z.string().nullish(),
   phone: z.string().max(50).nullish(),
   creditLimit: creditLimitInput,
+  creditDays: z.number().int().nonnegative().max(3650).nullish(),
   fleetCode: z.string().max(100).nullish(),
   isPrepaid: z.boolean().optional(),
   settlementCycle: z.enum(['OPEN', 'EOD']).optional(),
@@ -102,6 +106,7 @@ const updateSchema = z.object({
   customerType: customerTypeEnum.optional(),
   phone: z.string().max(50).nullish(),
   creditLimit: creditLimitInput,
+  creditDays: z.number().int().nonnegative().max(3650).nullish(),
   fleetCode: z.string().max(100).nullish(),
   isPrepaid: z.boolean().optional(),
   settlementCycle: z.enum(['OPEN', 'EOD']).optional(),
@@ -162,6 +167,7 @@ export class CreateCustomer implements UseCase<CreateCustomerCommand, Customer> 
       name: p.data.name,
       phone: p.data.phone ?? null,
       creditLimit: nz(p.data.creditLimit),
+      creditDays: p.data.creditDays ?? null,
       fleetCode: p.data.fleetCode ?? null,
       isPrepaid: p.data.isPrepaid ?? false,
       prepaidBalance: '0',
@@ -218,6 +224,7 @@ export class UpdateCustomer implements UseCase<UpdateCustomerCommand, Customer> 
       customerType: p.data.customerType ?? existing.customerType,
       phone: p.data.phone !== undefined ? p.data.phone : existing.phone,
       creditLimit: p.data.creditLimit !== undefined ? nz(p.data.creditLimit) : existing.creditLimit,
+      creditDays: p.data.creditDays !== undefined ? p.data.creditDays : existing.creditDays,
       fleetCode: p.data.fleetCode !== undefined ? p.data.fleetCode : existing.fleetCode,
       isPrepaid: p.data.isPrepaid ?? existing.isPrepaid,
       settlementCycle: p.data.settlementCycle ?? existing.settlementCycle,

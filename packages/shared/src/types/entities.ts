@@ -449,6 +449,7 @@ export interface Customer {
   name: string;
   phone?: string | null;
   creditLimit?: number | null;
+  creditDays?: number | null;
   fleetCode?: string | null;
   settlementCycle?: SettlementCycle;
   metadata?: Record<string, any> | null;
@@ -475,6 +476,7 @@ export interface Supplier {
   stationId?: string | null;
   name: string;
   phone?: string | null;
+  creditDays?: number | null;
   metadata?: {
     gst_number?: string;
     vendor_code?: string;
