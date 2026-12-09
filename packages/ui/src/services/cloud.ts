@@ -30,6 +30,8 @@ import {
   ProductSalesReport,
   TankVariationQuery,
   TankVariationReport,
+  DebtorsAgeingReport,
+  CreditorsAgeingReport,
   BusinessDayList,
   InsightsAttendantVariance,
   InsightsCreditHealth,
@@ -1148,6 +1150,36 @@ export class CloudShiftService {
     return request<TankVariationReport>(`/reports/tank-variation?${query.toString()}`);
   }
 
+  async getDebtorsAgeing(filters: {
+    stationId: string;
+    asOf?: string;
+    customerId?: string;
+    customerType?: string;
+    bucket?: string;
+    overLimit?: boolean;
+  }): Promise<DebtorsAgeingReport> {
+    const query = new URLSearchParams({ stationId: filters.stationId });
+    if (filters.asOf) query.set('asOf', filters.asOf);
+    if (filters.customerId) query.set('customerId', filters.customerId);
+    if (filters.customerType) query.set('customerType', filters.customerType);
+    if (filters.bucket) query.set('bucket', filters.bucket);
+    if (filters.overLimit) query.set('overLimit', 'true');
+    return request<DebtorsAgeingReport>(`/reports/debtors-ageing?${query.toString()}`);
+  }
+
+  async getCreditorsAgeing(filters: {
+    stationId: string;
+    asOf?: string;
+    supplierId?: string;
+    bucket?: string;
+  }): Promise<CreditorsAgeingReport> {
+    const query = new URLSearchParams({ stationId: filters.stationId });
+    if (filters.asOf) query.set('asOf', filters.asOf);
+    if (filters.supplierId) query.set('supplierId', filters.supplierId);
+    if (filters.bucket) query.set('bucket', filters.bucket);
+    return request<CreditorsAgeingReport>(`/reports/creditors-ageing?${query.toString()}`);
+  }
+
   /**
    * Insights sales block (trend, product mix, Shift performance) over the last
    * `days` closed Business Days. Sealed data only: a given range end never changes.
@@ -1331,6 +1363,7 @@ export class CloudTransactionService {
   async createSupplier(payload: {
     name: string;
     phone?: string | null;
+    creditDays?: number | null;
     isActive?: boolean;
     metadata?: {
       gstin?: string | null;
@@ -1353,6 +1386,7 @@ export class CloudTransactionService {
     payload: {
       name: string;
       phone?: string | null;
+      creditDays?: number | null;
       isActive?: boolean;
       metadata?: {
         gstin?: string | null;
@@ -1383,6 +1417,7 @@ export class CloudTransactionService {
     phone?: string | null;
     customerType: 'Regular' | 'Credit' | 'Fleet';
     creditLimit?: number | null;
+    creditDays?: number | null;
     fleetCode?: string | null;
     isPrepaid?: boolean;
     settlementCycle?: 'OPEN' | 'EOD';
@@ -1416,6 +1451,7 @@ export class CloudTransactionService {
       phone?: string | null;
       customerType?: 'Regular' | 'Credit' | 'Fleet';
       creditLimit?: number | null;
+      creditDays?: number | null;
       fleetCode?: string | null;
       isPrepaid?: boolean;
       settlementCycle?: 'OPEN' | 'EOD';

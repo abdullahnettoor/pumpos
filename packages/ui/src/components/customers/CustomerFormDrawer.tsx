@@ -88,6 +88,7 @@ const CustomerFormDrawerBody: React.FC<CustomerFormDrawerProps> = ({
             ? null
             : 50000
         : 50000) as any,
+      creditDays: editingCustomer?.creditDays ?? null,
       fleetCode: editingCustomer?.fleetCode || '',
       isPrepaid: Boolean(editingCustomer?.isPrepaid),
       settlementCycle: (editingCustomer?.settlementCycle === 'EOD' ? 'EOD' : 'OPEN') as 'OPEN',
@@ -126,6 +127,11 @@ const CustomerFormDrawerBody: React.FC<CustomerFormDrawerProps> = ({
                   ? Number(data.creditLimit)
                   : null,
             }),
+        creditDays:
+          (data.customerType === 'Credit' || data.customerType === 'Fleet') &&
+          data.creditDays !== null
+            ? Number(data.creditDays)
+            : null,
         fleetCode: data.customerType === 'Fleet' ? data.fleetCode : null,
         isPrepaid: data.customerType === 'Fleet' ? Boolean(data.isPrepaid) : false,
         settlementCycle,
@@ -223,18 +229,37 @@ const CustomerFormDrawerBody: React.FC<CustomerFormDrawerProps> = ({
         </Field>
 
         {(custType === 'Credit' || custType === 'Fleet') && (
-          <Field
-            label="Credit limit"
-            error={errors.creditLimit?.message}
-            hint={limitLocked ? 'Only an Owner or Manager can change the credit limit.' : undefined}
-          >
-            <MoneyInput
-              placeholder="50000"
-              {...register('creditLimit', { valueAsNumber: true })}
-              disabled={isSubmitting || limitLocked}
-              invalid={!!errors.creditLimit}
-            />
-          </Field>
+          <div className="grid grid-cols-2 gap-x-3">
+            <Field
+              label="Credit limit"
+              error={errors.creditLimit?.message}
+              hint={
+                limitLocked ? 'Only an Owner or Manager can change the credit limit.' : undefined
+              }
+            >
+              <MoneyInput
+                placeholder="50000"
+                {...register('creditLimit', { valueAsNumber: true })}
+                disabled={isSubmitting || limitLocked}
+                invalid={!!errors.creditLimit}
+              />
+            </Field>
+            <Field
+              label="Credit days"
+              error={(errors as any).creditDays?.message}
+              hint="Due date = sale date + days"
+            >
+              <TextInput
+                type="number"
+                min="0"
+                step="1"
+                placeholder="30"
+                {...register('creditDays', { valueAsNumber: true })}
+                disabled={isSubmitting}
+                invalid={!!(errors as any).creditDays}
+              />
+            </Field>
+          </div>
         )}
 
         {custType === 'Fleet' && (
