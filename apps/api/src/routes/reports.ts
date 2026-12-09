@@ -17,6 +17,7 @@ import {
   GetStockStatementReport,
   GetTankVariationReport,
   GetSupplierPayable,
+  WritePartyBalanceSnapshot,
 } from '@pump/core';
 import {
   can,
@@ -46,7 +47,10 @@ import { DrizzleReceivablesReader } from '../infra/repositories/receivables-repo
 import { isUuid } from '../infra/is-uuid.js';
 import { requireStationRead } from '../infra/station-read-guard.js';
 import { sendResult } from '../infra/send-result.js';
+import { writePolicyGuard } from '../infra/write-policy-guard.js';
 import { loadStationClock, stationNotFound } from '../infra/station-clock.js';
+import { DrizzlePartyBalanceSnapshotRepository } from '../infra/repositories/party-balance-snapshot-repositories.js';
+import { runInTransaction } from '../infra/transaction.js';
 
 type Variables = {
   db: DbClient;
@@ -468,6 +472,35 @@ reportsRouter.get('/payables/:supplierId', async (c) => {
   );
   return sendResult(c, result);
 });
+
+/** Lazily creates and returns the station party balance snapshot for a past Business Date. */
+reportsRouter.post(
+  '/party-balance-snapshot/:businessDate',
+  writePolicyGuard('POST /reports/party-balance-snapshot/:businessDate'),
+  async (c) => {
+    const user = c.var.user;
+    const scope = requireStationRead(c, 'reports.view', 'Insufficient permissions to view reports');
+    if (scope instanceof Response) return scope;
+    const { stationId } = scope;
+    const businessDate = c.req.param('businessDate');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) {
+      return c.json(
+        { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid Business Date' } },
+        400,
+      );
+    }
+    const clock = await loadStationClock(c.var.db, user.organizationId, stationId);
+    if (!clock) return stationNotFound(c);
+    const result = await runInTransaction(c.var.db, (tx, events) => {
+      const snapshots = new DrizzlePartyBalanceSnapshotRepository(tx);
+      return new WritePartyBalanceSnapshot({ snapshots, reader: snapshots, events }).execute(
+        { stationId, businessDate },
+        buildContext(user, { stationId, ...clock }),
+      );
+    });
+    return sendResult(c, result);
+  },
+);
 
 /**
  * GET /api/reports/product-sales?stationId=&from=&to=&category=&productId=&shiftId=&nozzleId=&attendantId=

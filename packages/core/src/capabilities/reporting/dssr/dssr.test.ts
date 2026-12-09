@@ -19,6 +19,11 @@ import type {
   BusinessDay,
   BusinessDayWriteRepository,
 } from '../../station-ops/business-days/index.js';
+import type {
+  PartyBalanceSnapshot,
+  PartyBalanceSnapshotReader,
+  PartyBalanceSnapshotRepository,
+} from '../party-balances/ports.js';
 
 class SnapRepo implements DssrSnapshotRepository {
   readonly rows: DssrSnapshot[] = [];
@@ -63,6 +68,29 @@ class Reader implements DssrDataReader {
   constructor(private readonly data: DssrSourceData) {}
   async readBusinessDay() {
     return this.data;
+  }
+}
+
+class PartyRepo implements PartyBalanceSnapshotRepository, PartyBalanceSnapshotReader {
+  readonly rows: PartyBalanceSnapshot[] = [];
+  failSave = false;
+  async findByStationDate(orgId: string, stationId: string, date: string) {
+    return (
+      this.rows.find(
+        (r) => r.organizationId === orgId && r.stationId === stationId && r.businessDate === date,
+      ) ?? null
+    );
+  }
+  async readAtDate() {
+    return {
+      totalDebtors: 1250,
+      totalPayables: 800,
+      perParty: { debtors: { 'customer-1': 1250 }, payables: { 'supplier-1': 800 } },
+    };
+  }
+  async save(snapshot: PartyBalanceSnapshot) {
+    if (this.failSave) throw new Error('snapshot write failed');
+    this.rows.push(snapshot);
   }
 }
 
@@ -393,16 +421,41 @@ describe('CloseBusinessDayAndGenerateDssr', () => {
   it('closes the day and generates its DSSR', async () => {
     const businessDays = new BdRepo([openDay()]);
     const snapshots = new SnapRepo();
+    const partyBalances = new PartyRepo();
     const result = await new CloseBusinessDayAndGenerateDssr({
       businessDays,
       openShifts: { hasOpenShift: async () => false },
       snapshots,
       dssrData: new Reader(source()),
+      partyBalances,
       events: new InProcessEventDispatcher({ store: new InMemoryEventStore() }),
     }).execute({ businessDayId: 'bd-1', stationId: 'st-1' }, ctx());
     expect(result.success).toBe(true);
     expect(businessDays.rows[0].status).toBe('CLOSED');
     expect(snapshots.rows).toHaveLength(1);
+    expect(partyBalances.rows).toHaveLength(1);
+    expect(partyBalances.rows[0]).toMatchObject({
+      organizationId: 'org-1',
+      stationId: 'st-1',
+      businessDate: '2026-03-15',
+      totalDebtors: 1250,
+      totalPayables: 800,
+    });
+  });
+
+  it('returns failure when party snapshot persistence fails', async () => {
+    const businessDays = new BdRepo([openDay()]);
+    const partyBalances = new PartyRepo();
+    partyBalances.failSave = true;
+    const result = await new CloseBusinessDayAndGenerateDssr({
+      businessDays,
+      openShifts: { hasOpenShift: async () => false },
+      snapshots: new SnapRepo(),
+      dssrData: new Reader(source()),
+      partyBalances,
+      events: new InProcessEventDispatcher({ store: new InMemoryEventStore() }),
+    }).execute({ businessDayId: 'bd-1', stationId: 'st-1' }, ctx());
+    expect(result.success).toBe(false);
   });
 
   it('rejects closure while the day has an open Shift', async () => {
@@ -412,6 +465,7 @@ describe('CloseBusinessDayAndGenerateDssr', () => {
       openShifts: { hasOpenShift: async () => true },
       snapshots: new SnapRepo(),
       dssrData: new Reader(source()),
+      partyBalances: new PartyRepo(),
       events: new InProcessEventDispatcher({ store: new InMemoryEventStore() }),
     }).execute({ businessDayId: 'bd-1', stationId: 'st-1' }, ctx());
     expect(result.success).toBe(false);
@@ -438,6 +492,7 @@ describe('CloseBusinessDayAndGenerateDssr', () => {
       },
       snapshots: new SnapRepo(),
       dssrData: new Reader(source()),
+      partyBalances: new PartyRepo(),
       events: new InProcessEventDispatcher({ store: new InMemoryEventStore() }),
     }).execute({ businessDayId: 'bd-1', stationId: 'st-1' }, ctx());
 
@@ -460,6 +515,7 @@ describe('CloseBusinessDayAndGenerateDssr', () => {
       openShifts: { hasOpenShift: async () => false },
       snapshots,
       dssrData: new Reader(source()),
+      partyBalances: new PartyRepo(),
       events: new InProcessEventDispatcher({ store: new InMemoryEventStore() }),
     }).execute({ businessDayId: 'bd-1', stationId: 'st-1' }, ctx());
     expect(result.success).toBe(true);

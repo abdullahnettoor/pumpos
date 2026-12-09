@@ -14,6 +14,11 @@ import {
 } from '../../station-ops/business-days/index.js';
 import { GenerateDssr } from './generate-dssr.js';
 import type { DssrDataReader, DssrSnapshotRepository } from './ports.js';
+import { WritePartyBalanceSnapshot } from '../party-balances/write-party-balance-snapshot.js';
+import type {
+  PartyBalanceSnapshotReader,
+  PartyBalanceSnapshotRepository,
+} from '../party-balances/ports.js';
 
 export interface BusinessDayOpenShiftReader {
   hasOpenShift(businessDayId: string): Promise<boolean>;
@@ -29,6 +34,7 @@ export interface CloseBusinessDayAndGenerateDssrDeps {
   openShifts: BusinessDayOpenShiftReader;
   snapshots: DssrSnapshotRepository;
   dssrData: DssrDataReader;
+  partyBalances: PartyBalanceSnapshotRepository & PartyBalanceSnapshotReader;
   events: EventPublisher;
 }
 
@@ -73,6 +79,20 @@ export class CloseBusinessDayAndGenerateDssr implements UseCase<
       { ...ctx, stationId: day.stationId, businessDayId: day.id },
     );
 
-    return generated.success ? closed : err(generated.error);
+    if (!generated.success) return err(generated.error);
+
+    {
+      const partyResult = await new WritePartyBalanceSnapshot({
+        snapshots: this.deps.partyBalances,
+        reader: this.deps.partyBalances,
+        events: this.deps.events,
+      }).execute(
+        { stationId: day.stationId, businessDate: day.businessDate },
+        { ...ctx, stationId: day.stationId, businessDayId: day.id },
+      );
+      if (!partyResult.success) return err(partyResult.error);
+    }
+
+    return closed;
   }
 }
