@@ -246,7 +246,7 @@ export const ProductSalesDoc = ({
             text: 'Product lines come from sale_items of Billed and Handover Product Sales. GST is split as frozen on the sale; fuel VAT is shown in its own column and never added to GST.',
           },
           {
-            text: 'Avg rate (₹) is the weighted average selling rate (Total ÷ Qty) across the period; Rate / day (₹) shows the daily selling rate (or min–max range when prices revise) — the day-by-day rate per fuel product is printed on page 2.',
+            text: 'Avg rate (₹) is the weighted average selling rate (Total ÷ Qty) across the period; Rate / day (₹) shows the daily selling rate (or min–max range when prices revise) — the day-by-day rate per fuel product is printed in the Daily sales & rate table.',
           },
           {
             text: '“vs previous period” compares with the same span immediately before (Sep 2026).',

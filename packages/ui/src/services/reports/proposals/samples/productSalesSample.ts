@@ -1,6 +1,7 @@
 import type { ProductSalesData, ProductSalesLine, FuelDetailLine } from '../productSalesDoc.js';
 import { FUELS, LUBES, PERIOD, r2 } from './common.js';
 import { OCT_SHIFTS } from './month.js';
+import { num } from '../shared.js';
 
 const LUBE_UNITS: Record<string, number> = {
   'SV4T-1': 118,
@@ -27,7 +28,7 @@ function lines(): ProductSalesLine[] {
       unit: 'L',
       qty: q,
       avgRate: r2(total / q),
-      ratePerDay: p.rate.toFixed(2),
+      ratePerDay: num(p.rate),
       taxable: r2(total - vat),
       cgst: 0,
       sgst: 0,
@@ -48,7 +49,7 @@ function lines(): ProductSalesLine[] {
       unit: 'Nos',
       qty: q,
       avgRate: p.rate,
-      ratePerDay: p.rate.toFixed(2),
+      ratePerDay: num(p.rate),
       taxable,
       cgst: half,
       sgst: r2(total - taxable - half),
