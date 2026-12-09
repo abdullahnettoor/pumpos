@@ -54,6 +54,7 @@ import {
   GenerateInvoice,
   RecordMerchandiseHandover,
   GetTankDaysOfCover,
+  GetDailyTankDips,
 } from '@pump/core';
 import { buildContext, createCommandTrace } from '../infra/context.js';
 import type { AuthenticatedPrincipal } from '../infra/authenticated-principal.js';
@@ -83,6 +84,7 @@ import {
   DrizzleIncomeHeadRepository,
 } from '../infra/repositories/finance-repositories.js';
 import {
+  DrizzleDailyTankDipsReader,
   DrizzleStockMovementRepository,
   DrizzleStockVarianceRepository,
   DrizzleTankSalesWindowReader,
@@ -3319,6 +3321,33 @@ transactionsRouter.get('/inventory/status', async (c) => {
     daysOfCover: cover[t.id]?.daysOfCover ?? null,
   }));
   return c.json({ success: true, data: enriched });
+});
+
+transactionsRouter.get('/inventory/daily-dips', async (c) => {
+  const db = c.var.db;
+  const user = c.var.user;
+  const stationId = c.req.query('stationId');
+  const date = c.req.query('date') || undefined;
+  if (!stationId) {
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Missing stationId' } },
+      400,
+    );
+  }
+  if (!isAuthorizedForStation(user, { organizationId: user.organizationId, stationId })) {
+    return c.json(
+      { success: false, error: { code: 'FORBIDDEN', message: 'No access to this station' } },
+      403,
+    );
+  }
+  const clock = await loadStationClock(db, user.organizationId, stationId);
+  if (!clock) return stationNotFound(c);
+
+  const result = await new GetDailyTankDips({
+    reader: new DrizzleDailyTankDipsReader(db),
+  }).execute({ stationId, businessDate: date }, buildContext(user, { stationId, ...clock }));
+
+  return sendResult(c, result);
 });
 
 transactionsRouter.get('/inventory/items', async (c) => {

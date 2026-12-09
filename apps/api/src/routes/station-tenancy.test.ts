@@ -73,6 +73,7 @@ const DECLARATIONS: Record<string, Tenancy> = {
   'GET /transactions/decantations/day-close-warnings': 'refuses-foreign-station',
   'GET /transactions/decantations/:id': 'org-scoped-query',
   'GET /transactions/inventory/status': 'org-scoped-query',
+  'GET /transactions/inventory/daily-dips': 'org-scoped-query',
   'GET /transactions/inventory/items': 'org-scoped-query',
   'GET /transactions/inventory/movements': 'org-scoped-query',
   'GET /transactions/inventory/variances': 'org-scoped-query',

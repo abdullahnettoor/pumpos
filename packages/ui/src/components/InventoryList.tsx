@@ -20,6 +20,7 @@ import { DensityTab } from './inventory/density/index.js';
 import { DecantationsTab } from './inventory/decantation/DecantationsTab.js';
 import { InventoryTiles } from './inventory/InventoryTiles.js';
 import { TanksView } from './inventory/TanksView.js';
+import { DailyDipEntryView } from './inventory/DailyDipEntryView.js';
 import { ProductStockView } from './inventory/ProductStockView.js';
 import { MovementsView } from './inventory/MovementsView.js';
 import { ReconciliationsView } from './inventory/ReconciliationsView.js';
@@ -41,7 +42,7 @@ interface InventoryListProps {
   userRole?: Role | null;
 }
 
-type TabType = 'tanks' | 'density' | 'items' | 'movements' | 'variances' | 'decantations';
+type TabType = 'tanks' | 'dips' | 'density' | 'items' | 'movements' | 'variances' | 'decantations';
 
 const TABS_ID = 'inventory';
 
@@ -78,6 +79,7 @@ export const InventoryList: React.FC<InventoryListProps> = ({ selectedStation, u
   // wins until the operator picks a different tab, which clears it.
   const intent = useNavIntent();
   const showDecantations = !!userRole && can(principalFor(userRole), 'inventory.decantation');
+  const canRecordCount = !userRole || can(principalFor(userRole), 'inventory.stockCount');
   // A deep link to a tab this role cannot see falls back to the chosen tab.
   const requestedTab = intent?.focusInventoryTab ?? null;
   const focusTab = requestedTab === 'decantations' && !showDecantations ? null : requestedTab;
@@ -190,6 +192,7 @@ export const InventoryList: React.FC<InventoryListProps> = ({ selectedStation, u
 
   const tabs: TabItem[] = [
     { id: 'tanks', label: 'Tanks', concept: 'tanks' },
+    { id: 'dips', label: 'Daily dips', concept: 'daily-dips' },
     ...(showDecantations
       ? [{ id: 'decantations', label: 'Decantations', concept: 'decantations' } satisfies TabItem]
       : []),
@@ -236,6 +239,9 @@ export const InventoryList: React.FC<InventoryListProps> = ({ selectedStation, u
 
           {activeTab === 'tanks' && (
             <TanksView tanksQ={tanksQ} tankLevels={tankLevels} highlightId={highlightId} />
+          )}
+          {activeTab === 'dips' && (
+            <DailyDipEntryView stationId={stationId} clock={clock} canRecord={canRecordCount} />
           )}
           {activeTab === 'decantations' && showDecantations && (
             <DecantationsTab station={selectedStation} userRole={userRole} clock={clock} />
