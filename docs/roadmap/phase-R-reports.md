@@ -1,6 +1,6 @@
 # Phase R — Reports (A + B)
 
-Build the 18 reports the team approved as PDF mock-ups (`docs/report-proposals/`, PR #682) into the
+Build the 18 reports the team approved as PDF mock-ups (`docs/report-proposals/` on the `docs/report-proposal-pdfs` reference branch; PR #682, closed unmerged) into the
 app, plus the seven small data additions ("group B") they depend on. The mock-ups are the spec for
 columns, totals, filters and wording; this page fixes the order, the shared rules and what each
 ticket must deliver. Status lives in the GitHub issues, not here.
@@ -15,8 +15,10 @@ ticket must deliver. Status lives in the GitHub issues, not here.
    like the existing `*-budget.test.ts`.
 3. **Screen.** A Reports entry (`ReportsOverview.tsx`) behind its wave's Feature Flag (see _Branching & rollout_) using `PageLayout`, `ReportRangeBar` and the
    shared filter bar; `DataTable` for the grid; operational cache tier (15 s, not persisted).
-4. **Export.** PDF by porting the approved proposal template (`proposals/<name>Doc.tsx`) into
-   `services/reports/` and feeding it live data — the template props already mirror the read model.
+4. **Export.** PDF from the approved template: copy the one template the report needs (`<name>Doc.tsx`
+   plus the `shared.tsx`/`charts.tsx` pieces it uses) from `packages/ui/src/services/reports/proposals/`
+   on the `docs/report-proposal-pdfs` branch into `services/reports/`, fix its lint and style-check
+   findings there, and feed it live data. The template props already mirror the read model.
    Excel through the shared CSV export (R0). Print via `ExportMenu`.
 5. **Anchoring.** Forecourt figures by `business_day_id`; office records by entry date (ADR
    0005/0007). Reports from sealed snapshots print open days as a _preview_.
@@ -27,6 +29,9 @@ ticket must deliver. Status lives in the GitHub issues, not here.
 
 ## Branching & rollout
 
+- **Reference branch:** `docs/report-proposal-pdfs` holds the approved PDFs, their templates and
+  this spec. Its PR (#682) is closed unmerged; the branch is **never deleted** (like `pr-assets`),
+  because tickets and #725 link to it. Nothing merges from it wholesale.
 - **Data tickets (B1–B8) and R0** merge straight to `dev`, one small PR each. Schema changes never
   sit on a long-lived branch (ADR 0012).
 - **Report tickets (R01–R18)** also merge to `dev`, one PR each, but stay hidden until switched on.
