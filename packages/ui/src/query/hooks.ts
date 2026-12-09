@@ -89,6 +89,7 @@ import type {
   InsightsStockLoss,
   DecantationView,
   OrganizationPayload,
+  DebtorsAgeingReport,
 } from '@pump/shared';
 
 /**
@@ -257,6 +258,20 @@ export const queryKeys = {
       filters?.category ?? '',
       filters?.productId ?? '',
       filters?.lowStockOnly ? 'low' : '',
+    ] as const,
+  debtorsAgeingReport: (
+    stationId: string,
+    asOf = '',
+    filters?: { customerId?: string; customerType?: string; bucket?: string; overLimit?: boolean },
+  ) =>
+    [
+      'debtors-ageing-report',
+      stationId,
+      asOf,
+      filters?.customerId ?? '',
+      filters?.customerType ?? '',
+      filters?.bucket ?? '',
+      filters?.overLimit ? 'over-limit' : '',
     ] as const,
   tankVariationReport: (
     stationId: string,
@@ -1673,6 +1688,40 @@ export function useTankVariationReport(
         productId,
       }),
     enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+export function useDebtorsAgeingReport(
+  filters: {
+    stationId: string | null | undefined;
+    asOf?: string;
+    customerId?: string;
+    customerType?: string;
+    bucket?: string;
+    overLimit?: boolean;
+  },
+  options?: Options<DebtorsAgeingReport>,
+) {
+  const { stationId, asOf = '', customerId, customerType, bucket, overLimit } = filters;
+  return useQuery({
+    queryKey: queryKeys.debtorsAgeingReport(stationId ?? '', asOf, {
+      customerId,
+      customerType,
+      bucket,
+      overLimit,
+    }),
+    queryFn: () =>
+      shiftService.getDebtorsAgeing({
+        stationId: stationId!,
+        asOf,
+        customerId,
+        customerType,
+        bucket,
+        overLimit,
+      }),
+    enabled: !!stationId,
     ...TIER.operational,
     ...options,
   });
