@@ -172,6 +172,7 @@ function supplier(): Supplier {
     stationId: null,
     name: 'IOCL',
     phone: null,
+    creditDays: null,
     metadata: null,
     isActive: true,
     createdAt: '',

@@ -129,7 +129,8 @@ const CustomerFormDrawerBody: React.FC<CustomerFormDrawerProps> = ({
             }),
         creditDays:
           (data.customerType === 'Credit' || data.customerType === 'Fleet') &&
-          data.creditDays !== null
+          data.creditDays != null &&
+          Number.isFinite(data.creditDays)
             ? Number(data.creditDays)
             : null,
         fleetCode: data.customerType === 'Fleet' ? data.fleetCode : null,
