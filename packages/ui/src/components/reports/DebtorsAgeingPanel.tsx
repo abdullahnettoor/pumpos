@@ -11,6 +11,9 @@ import {
 } from '../../pump-ds/index.js';
 import type { DebtorAgeingRow, DebtorAgeingBill } from '@pump/shared';
 import { exportCsv, type CsvColumn } from '../../services/exportCsv.js';
+import type { PdfOutput } from '../../services/exportPdf.js';
+import { generateDebtorsAgeingPdf } from '../../services/reports/debtorsAgeingPdf.js';
+import { useRunTask } from '../../utils/runTask.js';
 
 import { useDebtorsAgeingReport } from '../../query/hooks.js';
 
@@ -94,6 +97,7 @@ const CSV_COLUMNS: CsvColumn<DebtorAgeingRow>[] = [
 export const DebtorsAgeingPanel: React.FC<{
   station: { id: string; name?: string; settings?: unknown };
 }> = ({ station }) => {
+  const runTask = useRunTask();
   const [asOf, setAsOf] = useState('');
   const [customer, setCustomer] = useState('');
   const [customerType, setCustomerType] = useState('');
@@ -127,6 +131,25 @@ export const DebtorsAgeingPanel: React.FC<{
 
   const onCsv = () => {
     if (report) void exportCsv(CSV_COLUMNS, rows, `Sundry_Debtors_Ageing_${report.asOf}`);
+  };
+  const onPdf = (output: PdfOutput) => {
+    if (!report) return;
+    runTask(
+      generateDebtorsAgeingPdf(
+        station,
+        report,
+        {
+          customer: customer || 'All customers',
+          customerType: customerType || 'All types',
+          bucket: bucket || 'All buckets',
+          overLimitOnly: overLimit ? 'Yes' : 'No',
+        },
+        output,
+      ),
+      output === 'print'
+        ? 'Could not print the debtors ageing report.'
+        : 'Could not export the debtors ageing report.',
+    );
   };
 
   return (
@@ -175,7 +198,14 @@ export const DebtorsAgeingPanel: React.FC<{
             </label>
           </div>
         }
-        exportMenu={<ExportMenu onCsv={onCsv} disabled={!report?.rows.length} />}
+        exportMenu={
+          <ExportMenu
+            onPdf={() => onPdf('save')}
+            onCsv={onCsv}
+            onPrint={() => onPdf('print')}
+            disabled={!report?.rows.length}
+          />
+        }
       />
       <DataSection title="Debtor balances" query={reportQ} shape="cards" placeholderHeight={90}>
         <StatementTable
