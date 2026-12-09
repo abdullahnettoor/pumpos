@@ -75,6 +75,9 @@ export function distinctCategories(products: readonly { category?: string | null
  */
 export const FUEL_CATEGORY = 'Fuel';
 
+/** Shown by both the server validator and the product form when Fuel is typed. */
+export const RESERVED_FUEL_CATEGORY_ERROR = `"${FUEL_CATEGORY}" is kept for tank fuels; pick another category.`;
+
 /** Report bucket for a non-fuel product without a category. */
 export const UNCATEGORISED = 'Uncategorised';
 

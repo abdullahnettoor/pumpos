@@ -2,6 +2,7 @@ import React, { useId, useMemo } from 'react';
 import {
   FUEL_CATEGORY,
   PRODUCT_CATEGORY_SUGGESTIONS,
+  RESERVED_FUEL_CATEGORY_ERROR,
   distinctCategories,
   isReservedProductCategory,
 } from '@pump/shared';
@@ -46,9 +47,7 @@ export const ProductCategoryField: React.FC<ProductCategoryFieldProps> = ({
     <Field
       label="Category"
       htmlFor={inputId}
-      error={
-        reserved ? `"${FUEL_CATEGORY}" is kept for tank fuels; pick another category.` : undefined
-      }
+      error={reserved ? RESERVED_FUEL_CATEGORY_ERROR : undefined}
     >
       <TextInput
         id={inputId}

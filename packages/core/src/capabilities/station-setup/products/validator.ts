@@ -1,14 +1,12 @@
 import { z } from 'zod';
 import { err, ok, validationError } from '../../../kernel/index.js';
 import type { Result } from '../../../kernel/index.js';
-import { FUEL_CATEGORY } from '@pump/shared';
+import { RESERVED_FUEL_CATEGORY_ERROR } from '@pump/shared';
 import type { CreateProductCommand, UpdateProductCommand } from './command.js';
 
 /** 'Fuel' belongs to tank fuels; another product may not take it (#727). */
 export const reservedFuelCategory = () =>
-  validationError(`"${FUEL_CATEGORY}" is kept for tank fuels; pick another category`, {
-    field: 'category',
-  });
+  validationError(RESERVED_FUEL_CATEGORY_ERROR, { field: 'category' });
 
 const productTypeEnum = z.enum([
   'FUEL',

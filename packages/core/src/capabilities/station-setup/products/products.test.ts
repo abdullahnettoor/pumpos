@@ -7,6 +7,7 @@ import {
   BusinessEvents,
 } from '../../../kernel/index.js';
 import type { ExecutionContext } from '../../../kernel/index.js';
+import { RESERVED_FUEL_CATEGORY_ERROR } from '@pump/shared';
 import { CreateProduct } from './create-product.js';
 import { UpdateProduct } from './update-product.js';
 import type { Product, ProductRepository } from './ports.js';
@@ -562,7 +563,11 @@ describe('Fuel category and reorder level (#727)', () => {
       ctx,
     );
     expect(result.success).toBe(false);
-    if (!result.success) expect(result.error.message).toContain('kept for tank fuels');
+    if (!result.success) {
+      expect(result.error.code).toBe('VALIDATION_ERROR');
+      expect(result.error.details).toMatchObject({ field: 'category' });
+      expect(result.error.message).toBe(RESERVED_FUEL_CATEGORY_ERROR);
+    }
   });
 
   it('lets a tank fuel carry the Fuel category', async () => {
@@ -580,7 +585,13 @@ describe('Fuel category and reorder level (#727)', () => {
     const id = created.success ? created.data.id : '';
     const update = new UpdateProduct({ repository: repo, events });
 
-    expect((await update.execute({ id, category: 'Fuel' }, ctx)).success).toBe(false);
+    const refused = await update.execute({ id, category: 'Fuel' }, ctx);
+    expect(refused.success).toBe(false);
+    if (!refused.success) {
+      expect(refused.error.code).toBe('VALIDATION_ERROR');
+      expect(refused.error.details).toMatchObject({ field: 'category' });
+      expect(refused.error.message).toBe(RESERVED_FUEL_CATEGORY_ERROR);
+    }
 
     const legacy = await repo.findById(id, ctx.organizationId);
     await repo.save({ ...legacy!, category: 'Fuel' });
@@ -601,6 +612,13 @@ describe('Fuel category and reorder level (#727)', () => {
     expect(changed.success && changed.data.reorderLevel).toBe('12.5');
     const cleared = await update.execute({ id, reorderLevel: null }, ctx);
     expect(cleared.success && cleared.data.reorderLevel).toBeNull();
-    expect((await update.execute({ id, reorderLevel: -1 }, ctx)).success).toBe(false);
+    const negative = await update.execute({ id, reorderLevel: -1 }, ctx);
+    expect(negative.success).toBe(false);
+    if (!negative.success) {
+      expect(negative.error.code).toBe('VALIDATION_ERROR');
+      expect(negative.error.details).toMatchObject({
+        issues: { fieldErrors: { reorderLevel: expect.any(Array) } },
+      });
+    }
   });
 });
