@@ -1,10 +1,11 @@
 import React from 'react';
-import { VARIANCE_REASONS } from '@pump/shared';
+import type { VarianceReason } from '@pump/shared';
 import { Button, Form, Icon, SegmentedControl } from '../../pump-ds/index.js';
 import { formatQuantity } from '../../utils/format.js';
 import { Banner } from '../primitives/Banner.js';
 import { Field, NumberInput, Select, TextInput } from '../primitives/Field.js';
 import { Drawer } from '../Drawer.js';
+import { VarianceReasonSelect } from './VarianceReasonSelect.js';
 import type { ItemRow, TankRow } from './inventoryFigures.js';
 
 export type CountScope = 'item' | 'tank';
@@ -18,8 +19,8 @@ export interface StockCountDrawerProps {
   onTargetChange: (id: string) => void;
   actual: string;
   onActualChange: (v: string) => void;
-  reason: string;
-  onReasonChange: (v: string) => void;
+  reason: VarianceReason | '';
+  onReasonChange: (v: VarianceReason | '') => void;
   note: string;
   onNoteChange: (v: string) => void;
   items: readonly ItemRow[];
@@ -112,18 +113,11 @@ export const StockCountDrawer: React.FC<StockCountDrawerProps> = ({
         />
       </Field>
       <Field label="Reason" hint="optional">
-        <Select
+        <VarianceReasonSelect
           aria-label="Variance reason"
           value={reason}
-          onChange={(e) => onReasonChange(e.target.value)}
-        >
-          <option value="">Select a reason</option>
-          {VARIANCE_REASONS.map((r) => (
-            <option key={r} value={r}>
-              {r}
-            </option>
-          ))}
-        </Select>
+          onValueChange={onReasonChange}
+        />
       </Field>
       <Field label="Note" hint="optional">
         <TextInput

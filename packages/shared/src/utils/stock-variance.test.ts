@@ -166,4 +166,13 @@ describe('autoStockRemark', () => {
     expect(autoStockRemark(50, 20000, 0.5, true)).toBe('OK');
     expect(autoStockRemark(50, 20000, 0.5, false)).toBe('OK');
   });
+
+  it('guards limit boundaries against IEEE-754 float drift', () => {
+    // 300 * 0.1 / 100 === 0.30000000000000004 in IEEE-754; exact 0.3 / -0.3 must stay within limit
+    expect(autoStockRemark(-0.3, 300, 0.1, true)).toBe('Evaporation Loss');
+    expect(autoStockRemark(0.3, 300, 0.1, true)).toBe('OK');
+    // (1000 * 0.3) / 100 === 3; 3 + 1e-12 is float noise, not Excess
+    expect(autoStockRemark(3 + 1e-12, 1000, 0.3, true)).toBe('OK');
+    expect(autoStockRemark(-3 - 1e-12, 1000, 0.3, true)).toBe('Evaporation Loss');
+  });
 });

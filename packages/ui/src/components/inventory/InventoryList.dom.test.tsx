@@ -375,16 +375,18 @@ describe('Inventory page (#536)', () => {
     renderWithProviders(<InventoryList selectedStation={station} userRole="Owner" />);
     await screen.findByTestId('tank-t1');
     fireEvent.click(screen.getByRole('button', { name: 'Reconcile stock' }));
-    fireEvent.change(screen.getByPlaceholderText('Measured quantity'), {
+    const measuredInput = screen.getByPlaceholderText('Measured quantity');
+    const drawerForm = measuredInput.closest('form')!;
+    fireEvent.change(measuredInput, {
       target: { value: '1990' },
     });
-    fireEvent.change(screen.getByLabelText('Variance reason'), {
+    fireEvent.change(within(drawerForm).getByLabelText('Variance reason'), {
       target: { value: 'Evaporation' },
     });
-    fireEvent.change(screen.getByLabelText('Variance note'), {
+    fireEvent.change(within(drawerForm).getByLabelText('Variance note'), {
       target: { value: 'Hot afternoon dip' },
     });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Reconcile stock' }).at(-1)!);
+    fireEvent.click(within(drawerForm).getByRole('button', { name: 'Reconcile stock' }));
     await waitFor(() => expect(postedBody).not.toBeNull());
     expect(postedBody).toMatchObject({
       reason: 'Evaporation',

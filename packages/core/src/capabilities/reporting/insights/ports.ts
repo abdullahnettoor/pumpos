@@ -113,6 +113,8 @@ export interface InsightsStockLossRow {
   dips: number;
   /** Σ variance × the cost frozen in each day's snapshot; null when any dip's snapshot has none. */
   valueAtCost: number | null;
+  /** Per-product variance tolerance (% of sales, #728). */
+  varianceTolerancePct?: number | null;
 }
 
 export interface InsightsStockLossReader {

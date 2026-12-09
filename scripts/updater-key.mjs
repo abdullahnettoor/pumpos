@@ -92,7 +92,7 @@ export function stampPublicKey(root, pubkey) {
   const file = join(root, TAURI_CONF);
   const config = JSON.parse(readFileSync(file, 'utf8'));
   config.plugins = config.plugins ?? {};
-  config.plugins.updater = { ...(config.plugins.updater ?? {}), pubkey: validated };
+  config.plugins.updater = { ...config.plugins.updater, pubkey: validated };
   writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`);
   return validated;
 }

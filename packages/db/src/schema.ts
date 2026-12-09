@@ -782,6 +782,10 @@ export const stockVariances = pgTable(
       t.stationId,
       t.businessDayId,
     ),
+    reasonValid: check(
+      'stock_variances_reason_valid',
+      sql`${t.reason} IS NULL OR ${t.reason} IN ('Evaporation', 'Leakage', 'Meter Error', 'Spillage', 'Entry Mistake')`,
+    ),
   }),
 );
 

@@ -631,6 +631,26 @@ describe('Fuel category and reorder level (#727)', () => {
     const created = await new CreateProduct({ repository: repo, events }).execute(adBlue, ctx);
     expect(created.success && created.data.varianceTolerancePct).toBe('0.5');
     const id = created.success ? created.data.id : '';
+
+    const explicit = await new CreateProduct({ repository: repo, events }).execute(
+      { ...adBlue, code: 'ADB-2', varianceTolerancePct: 1.5 },
+      ctx,
+    );
+    expect(explicit.success && explicit.data.varianceTolerancePct).toBe('1.5');
+
+    const fromString = await new CreateProduct({ repository: repo, events }).execute(
+      { ...adBlue, code: 'ADB-3', varianceTolerancePct: '0.25' },
+      ctx,
+    );
+    expect(fromString.success && fromString.data.varianceTolerancePct).toBe('0.25');
+
+    const badCreate = await new CreateProduct({ repository: repo, events }).execute(
+      { ...adBlue, code: 'ADB-4', varianceTolerancePct: 6 },
+      ctx,
+    );
+    expect(badCreate.success).toBe(false);
+    if (!badCreate.success) expect(badCreate.error.code).toBe('VALIDATION_ERROR');
+
     const update = new UpdateProduct({ repository: repo, events });
 
     const changed = await update.execute({ id, varianceTolerancePct: 1.25 }, ctx);

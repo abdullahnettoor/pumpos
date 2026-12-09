@@ -1,4 +1,5 @@
 import type { RecordStockCountPayload } from '../services/cloud.js';
+import { type VarianceReason, varianceReasonSchema } from '@pump/shared';
 import { IDEMPOTENCY_KEY_REUSED } from '@pump/shared';
 
 export interface StockCountRequestIdentity {
@@ -10,7 +11,8 @@ export interface PendingTankDip {
   tankId: string;
   tankName: string;
   actualQuantity: number;
-  reason?: string;
+  reason?: VarianceReason;
+  note?: string;
   status: 'pending' | 'saving' | 'saved' | 'failed';
   error?: string;
   idempotencyKey: string;
@@ -158,7 +160,11 @@ export async function applyPendingTankDips({
           shiftId: workflow.lastClosedShiftId,
           tankId: dip.tankId,
           actualQuantity: dip.actualQuantity,
-          reason: dip.reason,
+          reason:
+            dip.reason && varianceReasonSchema.safeParse(dip.reason).success
+              ? dip.reason
+              : undefined,
+          note: dip.note,
         },
         { idempotencyKey: dip.idempotencyKey },
       );

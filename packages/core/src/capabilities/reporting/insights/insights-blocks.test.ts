@@ -233,6 +233,24 @@ describe('the Insights part 2 use cases', () => {
       withinTolerance: false,
     });
   });
+
+  it('prefers per-product varianceTolerancePct over the context limit', async () => {
+    const useCase = new GetInsightsStockLoss({
+      reader: {
+        read: async () => [
+          tank({ varianceLitres: -8, soldLitres: 1000, varianceTolerancePct: 1.0 }),
+        ],
+      },
+    });
+    const r = await useCase.execute(
+      { stationId: 'st-1', days: 7 },
+      { ...ctx, stockVarianceTolerancePct: 0.1 },
+    );
+    expect(r.success && r.data[0]).toMatchObject({
+      tolerancePct: 1,
+      withinTolerance: true,
+    });
+  });
   it('read under the caller organization and the requested station and range', async () => {
     const seen: InsightsRangeQuery[] = [];
     const record = async (q: InsightsRangeQuery) => {

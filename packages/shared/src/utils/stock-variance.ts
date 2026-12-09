@@ -113,6 +113,10 @@ export type StockRemark = 'Loss' | 'Evaporation Loss' | 'Excess' | 'OK';
 /**
  * Derive a stock remark from variance, period sales, per-product tolerance (%),
  * and whether the product is fuel.
+ *
+ * Uses a 0.005 rounding threshold (distinct from `QUANTITY_EPSILON = 0.0005`
+ * used for 3-decimal ledger equality) and a `1e-9` float guard on `limit`
+ * matching `isStockVarianceWithinTolerance`.
  */
 export function autoStockRemark(
   variance: number,
@@ -122,8 +126,8 @@ export function autoStockRemark(
 ): StockRemark {
   if (Math.abs(variance) < 0.005) return 'OK';
   const limit = sales > 0 ? (sales * tolerancePct) / 100 : 0;
-  if (variance < -limit) return 'Loss';
-  if (variance > limit) return 'Excess';
+  if (variance < -limit - 1e-9) return 'Loss';
+  if (variance > limit + 1e-9) return 'Excess';
   if (variance < 0 && isFuel) return 'Evaporation Loss';
   return 'OK';
 }

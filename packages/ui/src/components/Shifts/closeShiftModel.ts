@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isBalancedVariance } from '@pump/shared';
+import { isBalancedVariance, varianceReasonSchema } from '@pump/shared';
 import type { PendingTankDipWorkflow } from '../../query/stockCountMutation.js';
 import type { ShiftCloseStep } from '../../nav-intent/routes.js';
 import { toPaise } from '../../utils/ledgerWindow.js';
@@ -32,6 +32,7 @@ export interface CloseDraft {
   recordDip: boolean;
   dipReadings: Record<string, number | string>;
   dipReasons: Record<string, string>;
+  dipNotes: Record<string, string>;
   /** Denomination counts behind the counted cash. */
   cashBreakdown: Record<string, number>;
 }
@@ -43,6 +44,7 @@ export const EMPTY_CLOSE_DRAFT: CloseDraft = {
   recordDip: false,
   dipReadings: {},
   dipReasons: {},
+  dipNotes: {},
   cashBreakdown: {},
 };
 
@@ -52,7 +54,8 @@ export function hasCloseProgress(draft: CloseDraft): boolean {
     draft.closingCash !== 0 ||
     draft.closeDrops.length > 0 ||
     Object.values(draft.dipReadings).some((v) => v !== '' && v != null) ||
-    Object.values(draft.dipReasons).some((v) => v.trim() !== '')
+    Object.values(draft.dipReasons).some((v) => v.trim() !== '') ||
+    Object.values(draft.dipNotes).some((v) => v.trim() !== '')
   );
 }
 
@@ -71,7 +74,14 @@ export const closeDraftSchema = z.object({
   closeDrops: z.array(z.object({ drawerKey: z.string(), amount: money })),
   recordDip: z.boolean(),
   dipReadings: z.record(z.string(), z.union([money, z.literal('')])),
-  dipReasons: z.record(z.string(), z.string()),
+  dipReasons: z
+    .record(z.string(), z.string())
+    .transform((rec) =>
+      Object.fromEntries(
+        Object.entries(rec).filter(([, v]) => varianceReasonSchema.safeParse(v).success),
+      ),
+    ),
+  dipNotes: z.record(z.string(), z.string()).default({}),
   cashBreakdown: z.record(z.string(), z.number().int().nonnegative()),
 });
 
@@ -79,7 +89,8 @@ const tankDipSchema = z.object({
   tankId: z.string(),
   tankName: z.string(),
   actualQuantity: z.number().finite(),
-  reason: z.string().optional(),
+  reason: varianceReasonSchema.optional(),
+  note: z.string().optional(),
   status: z.enum(['pending', 'saving', 'saved', 'failed']),
   error: z.string().optional(),
   idempotencyKey: z.string(),
