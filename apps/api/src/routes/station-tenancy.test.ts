@@ -108,11 +108,8 @@ const DECLARATIONS: Record<string, Tenancy> = {
 
   'GET /reports/attendant-handovers': 'org-scoped-query',
   'GET /reports/decantations': 'org-scoped-query',
-<<<<<<< HEAD
   'GET /reports/debtors-ageing': 'refuses-foreign-station',
-=======
   'GET /reports/creditors-ageing': 'refuses-foreign-station',
->>>>>>> 26d7a8d3 (test: register R10 creditors ageing tenancy)
   'GET /reports/insights/sales': 'org-scoped-query',
   'GET /reports/receivables': 'refuses-foreign-station',
   'GET /reports/receivables/:customerId': 'refuses-foreign-station',
