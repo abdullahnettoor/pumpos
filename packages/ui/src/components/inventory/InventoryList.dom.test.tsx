@@ -350,6 +350,48 @@ describe('Inventory page (#536)', () => {
     expect(submit.querySelector('[class*="animate-spin"]')).toBeNull();
   });
 
+  it('sends a fixed variance reason select and optional note from StockCountDrawer', async () => {
+    let postedBody: Record<string, unknown> | null = null;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (init?.method === 'POST' && url.includes('/inventory/count')) {
+          postedBody = JSON.parse(String(init.body ?? '{}'));
+          return new Response(JSON.stringify({ success: true, data: { warnings: [] } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        const path = Object.keys(DATA).find((p) => url.includes(p));
+        const answer: Answer | undefined = path ? DATA[path] : undefined;
+        const data = answer && answer !== 'fail' ? answer.data : [];
+        return new Response(JSON.stringify({ success: true, data }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+    renderWithProviders(<InventoryList selectedStation={station} userRole="Owner" />);
+    await screen.findByTestId('tank-t1');
+    fireEvent.click(screen.getByRole('button', { name: 'Reconcile stock' }));
+    fireEvent.change(screen.getByPlaceholderText('Measured quantity'), {
+      target: { value: '1990' },
+    });
+    fireEvent.change(screen.getByLabelText('Variance reason'), {
+      target: { value: 'Evaporation' },
+    });
+    fireEvent.change(screen.getByLabelText('Variance note'), {
+      target: { value: 'Hot afternoon dip' },
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reconcile stock' }).at(-1)!);
+    await waitFor(() => expect(postedBody).not.toBeNull());
+    expect(postedBody).toMatchObject({
+      reason: 'Evaporation',
+      note: 'Hot afternoon dip',
+    });
+  });
+
   it('shows "Couldn\'t load" with Retry per region, and keeps the rest up', async () => {
     open({ ...DATA, '/transactions/inventory/status': 'fail' });
     expect(

@@ -179,6 +179,7 @@ export interface RecordStockCountPayload {
   tankId?: string | null;
   shiftId?: string | null;
   reason?: string;
+  note?: string;
 }
 
 export interface RecordStockCountResult {

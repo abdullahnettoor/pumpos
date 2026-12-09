@@ -8,7 +8,11 @@ import {
   ok,
 } from '../../../kernel/index.js';
 import type { EventPublisher, ExecutionContext, Result, UseCase } from '../../../kernel/index.js';
-import { canonicalProductCategory, isReservedProductCategory } from '@pump/shared';
+import {
+  STOCK_VARIANCE_TOLERANCE_PCT,
+  canonicalProductCategory,
+  isReservedProductCategory,
+} from '@pump/shared';
 import type { UpdateProductCommand } from './command.js';
 import { reservedFuelCategory, validateUpdateProduct } from './validator.js';
 import type { Product, ProductRepository } from './ports.js';
@@ -92,6 +96,13 @@ export class UpdateProduct implements UseCase<UpdateProductCommand, Product> {
     if (command.reorderLevel !== undefined) {
       updated.reorderLevel = command.reorderLevel === null ? null : String(command.reorderLevel);
       changes.reorderLevel = updated.reorderLevel;
+    }
+    if (command.varianceTolerancePct !== undefined) {
+      updated.varianceTolerancePct =
+        command.varianceTolerancePct === null
+          ? String(STOCK_VARIANCE_TOLERANCE_PCT)
+          : String(command.varianceTolerancePct);
+      changes.varianceTolerancePct = updated.varianceTolerancePct;
     }
     updated.updatedAt = ctx.clock.now().toISOString();
 

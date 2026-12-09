@@ -485,7 +485,7 @@ describe('Close shift page (#534)', () => {
       fireEvent.click(screen.getByLabelText('I recorded physical dip readings this shift'));
       fireEvent.change(screen.getByLabelText('Tank 1 dip, litres'), { target: { value: '12400' } });
       fireEvent.change(screen.getByLabelText('Tank 1 dip reason'), {
-        target: { value: 'Morning' },
+        target: { value: 'Evaporation' },
       });
       fireEvent.click(screen.getByRole('button', { name: /Confirm/ }));
       const summary = screen.getByRole('region', { name: 'Shift summary' });

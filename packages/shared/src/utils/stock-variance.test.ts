@@ -10,6 +10,10 @@ import {
   stockVarianceTolerancePctSchema,
   snapshotStockTolerancePct,
   frozenStockTolerancePct,
+  resolveProductVarianceTolerance,
+  VARIANCE_REASONS,
+  varianceReasonSchema,
+  autoStockRemark,
 } from './stock-variance.js';
 
 describe('isBalancedQuantity: the one balanced rule for quantities', () => {
@@ -105,5 +109,61 @@ describe('Station tank variance limit', () => {
     expect(stockVarianceToleranceChanged(0.25, 0.25)).toBe(false);
     expect(stockVarianceToleranceChanged(0.5, 1)).toBe(true);
     expect(stockVarianceToleranceChanged(0.5, 'abc')).toBe(true);
+  });
+});
+
+describe('resolveProductVarianceTolerance', () => {
+  it('parses valid numbers or strings and falls back to 0.5', () => {
+    expect(resolveProductVarianceTolerance(undefined)).toBe(0.5);
+    expect(resolveProductVarianceTolerance(null)).toBe(0.5);
+    expect(resolveProductVarianceTolerance('')).toBe(0.5);
+    expect(resolveProductVarianceTolerance('0.75')).toBe(0.75);
+    expect(resolveProductVarianceTolerance(0)).toBe(0);
+    expect(resolveProductVarianceTolerance(1.5)).toBe(1.5);
+    expect(resolveProductVarianceTolerance('bad')).toBe(0.5);
+    expect(resolveProductVarianceTolerance(-1)).toBe(0.5);
+    expect(resolveProductVarianceTolerance(6)).toBe(0.5);
+  });
+});
+
+describe('varianceReasonSchema', () => {
+  it('accepts only the fixed variance reasons', () => {
+    expect(VARIANCE_REASONS).toEqual([
+      'Evaporation',
+      'Leakage',
+      'Meter Error',
+      'Spillage',
+      'Entry Mistake',
+    ]);
+    for (const reason of VARIANCE_REASONS) {
+      expect(varianceReasonSchema.safeParse(reason).success).toBe(true);
+    }
+    for (const invalid of ['', 'Other', 'Morning', 'evaporation']) {
+      expect(varianceReasonSchema.safeParse(invalid).success).toBe(false);
+    }
+  });
+});
+
+describe('autoStockRemark', () => {
+  it('returns OK when variance magnitude is under 0.005', () => {
+    expect(autoStockRemark(0, 0, 0.5, true)).toBe('OK');
+    expect(autoStockRemark(0.004, 0, 0.5, true)).toBe('OK');
+    expect(autoStockRemark(-0.004, 0, 0.5, true)).toBe('OK');
+  });
+
+  it('flags Loss or Excess when outside sales * tolerancePct / 100', () => {
+    // 20000 * 0.5 / 100 = 100 limit
+    expect(autoStockRemark(-100.1, 20000, 0.5, true)).toBe('Loss');
+    expect(autoStockRemark(100.1, 20000, 0.5, true)).toBe('Excess');
+    expect(autoStockRemark(-5, 0, 0.5, true)).toBe('Loss');
+    expect(autoStockRemark(5, 0, 0.5, false)).toBe('Excess');
+  });
+
+  it('returns Evaporation Loss for within-tolerance fuel loss, and OK otherwise', () => {
+    expect(autoStockRemark(-50, 20000, 0.5, true)).toBe('Evaporation Loss');
+    expect(autoStockRemark(-100, 20000, 0.5, true)).toBe('Evaporation Loss');
+    expect(autoStockRemark(-50, 20000, 0.5, false)).toBe('OK');
+    expect(autoStockRemark(50, 20000, 0.5, true)).toBe('OK');
+    expect(autoStockRemark(50, 20000, 0.5, false)).toBe('OK');
   });
 });

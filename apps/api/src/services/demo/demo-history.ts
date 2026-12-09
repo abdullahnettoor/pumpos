@@ -587,6 +587,7 @@ export async function seedDemoHistory(
           target.tankId,
           target.actual,
           at('05:30'),
+          null,
           'Routine morning dip (also measures yesterday’s HSD tanker)',
         );
       pendingDips.length = 0;
@@ -867,6 +868,7 @@ export async function seedDemoHistory(
     dieselTank.id,
     book + DEMO_DIP_VARIANCE_LITRES,
     todayAt(0.44),
+    'Evaporation',
     'Dip 18 L below book stock — evaporation and meter drift suspected',
   );
 

@@ -245,6 +245,10 @@ export const products = pgTable('products', {
   sellingPrice: numeric('selling_price', { precision: 12, scale: 2 }),
   // Stock at or below this shows as Below reorder in the stock report (#727).
   reorderLevel: numeric('reorder_level', { precision: 14, scale: 3 }),
+  // Per-product stock variance tolerance as a % of sales (default 0.50%, #728).
+  varianceTolerancePct: numeric('variance_tolerance_pct', { precision: 5, scale: 2 })
+    .default('0.50')
+    .notNull(),
   // Rolling weighted-average landed cost per unit (pre-tax for GST items where
   // input tax is creditable; tax-inclusive for fuel/VAT). Recomputed on each
   // purchase; seeded from opening cost at onboarding. Drives COGS / margin.
@@ -765,6 +769,7 @@ export const stockVariances = pgTable(
     actualQuantity: numeric('actual_quantity', { precision: 12, scale: 3 }).notNull(),
     varianceQuantity: numeric('variance_quantity', { precision: 12, scale: 3 }).notNull(),
     reason: varchar('reason', { length: 255 }),
+    note: varchar('note', { length: 500 }),
     approvedBy: uuid('approved_by').references(() => users.id),
     // e.g. { openShiftAtRecording: true } — mid-shift dip, no reconciliation.
     metadata: jsonb('metadata').default({}).notNull(),

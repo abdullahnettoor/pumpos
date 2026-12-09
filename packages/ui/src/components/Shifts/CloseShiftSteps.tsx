@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useFieldArray } from 'react-hook-form';
 import { useZodForm } from '../../forms/useZodForm.js';
-import { drawerKey, type ShiftCloseCashSummaryLines } from '@pump/shared';
+import { drawerKey, VARIANCE_REASONS, type ShiftCloseCashSummaryLines } from '@pump/shared';
 import {
   Button,
   Icon,
@@ -217,10 +217,8 @@ export const ReadingsStep: React.FC<ReadingsStepProps> = ({
                     }}
                   />
                   <span className="text-[12px] text-ink-muted">L</span>
-                  <Input
+                  <Select
                     inputSize="sm"
-                    maxLength={255}
-                    placeholder="Reason (optional)"
                     aria-label={`${tank.name} dip reason`}
                     className="w-48"
                     value={draft.dipReasons[tank.id] ?? ''}
@@ -229,7 +227,14 @@ export const ReadingsStep: React.FC<ReadingsStepProps> = ({
                         dipReasons: { ...draft.dipReasons, [tank.id]: e.target.value },
                       })
                     }
-                  />
+                  >
+                    <option value="">Reason (optional)</option>
+                    {VARIANCE_REASONS.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </Select>
                 </div>
               </li>
             ))}

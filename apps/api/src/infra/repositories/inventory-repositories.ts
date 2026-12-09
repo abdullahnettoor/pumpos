@@ -81,6 +81,7 @@ export class DrizzleStockVarianceRepository implements StockVarianceRepository {
       actualQuantity: v.actualQuantity,
       varianceQuantity: v.varianceQuantity,
       reason: v.reason,
+      note: v.note,
       approvedBy: v.approvedBy,
       metadata: v.metadata ?? {},
       createdAt: new Date(v.createdAt),

@@ -468,6 +468,7 @@ describe('ProductRepository.listCategories', () => {
       category: 'Engine Oil',
       sellingPrice: null,
       reorderLevel: null,
+      varianceTolerancePct: '0.5',
       costBasis: null,
       taxConfig: {},
       isActive: true,
@@ -489,6 +490,7 @@ describe('ProductRepository.listCategories', () => {
       category: 'Coolant',
       sellingPrice: null,
       reorderLevel: null,
+      varianceTolerancePct: '0.5',
       costBasis: null,
       taxConfig: {},
       isActive: false, // archived product
@@ -510,6 +512,7 @@ describe('ProductRepository.listCategories', () => {
       category: null, // null category ignored
       sellingPrice: null,
       reorderLevel: null,
+      varianceTolerancePct: '0.5',
       costBasis: null,
       taxConfig: {},
       isActive: true,
@@ -531,6 +534,7 @@ describe('ProductRepository.listCategories', () => {
       category: 'Grease',
       sellingPrice: null,
       reorderLevel: null,
+      varianceTolerancePct: '0.5',
       costBasis: null,
       taxConfig: {},
       isActive: true,
@@ -619,6 +623,28 @@ describe('Fuel category and reorder level (#727)', () => {
       expect(negative.error.details).toMatchObject({
         issues: { fieldErrors: { reorderLevel: expect.any(Array) } },
       });
+    }
+  });
+
+  it('defaults, updates and validates varianceTolerancePct', async () => {
+    const { repo, events, ctx } = setup();
+    const created = await new CreateProduct({ repository: repo, events }).execute(adBlue, ctx);
+    expect(created.success && created.data.varianceTolerancePct).toBe('0.5');
+    const id = created.success ? created.data.id : '';
+    const update = new UpdateProduct({ repository: repo, events });
+
+    const changed = await update.execute({ id, varianceTolerancePct: 1.25 }, ctx);
+    expect(changed.success && changed.data.varianceTolerancePct).toBe('1.25');
+
+    const reset = await update.execute({ id, varianceTolerancePct: null }, ctx);
+    expect(reset.success && reset.data.varianceTolerancePct).toBe('0.5');
+
+    for (const bad of [-0.1, 5.01, 0.005, 'abc']) {
+      const invalid = await update.execute({ id, varianceTolerancePct: bad }, ctx);
+      expect(invalid.success).toBe(false);
+      if (!invalid.success) {
+        expect(invalid.error.code).toBe('VALIDATION_ERROR');
+      }
     }
   });
 });

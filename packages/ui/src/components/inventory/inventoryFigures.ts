@@ -67,6 +67,7 @@ export interface VarianceRow {
   actualQuantity: number | string;
   varianceQuantity: number | string;
   reason?: string | null;
+  note?: string | null;
 }
 
 /** A tank with its level (the same model as every gauge, #520) and its states. */
