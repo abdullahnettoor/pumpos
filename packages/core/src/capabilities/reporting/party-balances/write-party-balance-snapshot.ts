@@ -57,9 +57,9 @@ export class WritePartyBalanceSnapshot implements UseCase<
       timeZone: ctx.timeZone,
       dayStartsAt: ctx.businessDayStartsAt,
     });
-    if (command.businessDate >= today) {
+    if (command.businessDate > today) {
       return err(
-        invariantViolation('Only past Business Dates may be backfilled', {
+        invariantViolation('Future Business Date', {
           businessDate: command.businessDate,
           today,
         }),
