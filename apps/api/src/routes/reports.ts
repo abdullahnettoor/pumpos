@@ -12,6 +12,7 @@ import {
   GetInsightsStockLoss,
   GetProductSalesReport,
   GetReceivables,
+  GetStockStatementReport,
   GetSupplierPayable,
 } from '@pump/core';
 import { can, redactStockLoss } from '@pump/shared';
@@ -29,6 +30,7 @@ import {
 import { DrizzleInsightsSalesReader } from '../infra/repositories/insights-repositories.js';
 import { DrizzlePayablesReader } from '../infra/repositories/payables-repositories.js';
 import { DrizzleProductSalesReportReader } from '../infra/repositories/product-sales-report-repositories.js';
+import { DrizzleStockStatementReportReader } from '../infra/repositories/stock-statement-report-repositories.js';
 import { DrizzleReceivablesReader } from '../infra/repositories/receivables-repositories.js';
 import { isUuid } from '../infra/is-uuid.js';
 import { requireStationRead } from '../infra/station-read-guard.js';
@@ -388,6 +390,39 @@ reportsRouter.get('/product-sales', featureFlagGuard('reports.wave1'), async (c)
     reader: new DrizzleProductSalesReportReader(c.var.db),
   }).execute(
     { stationId, from, to, category, productId, shiftId, nozzleId, attendantId },
+    buildContext(user, { stationId }),
+  );
+
+  return sendResult(c, result);
+});
+
+/**
+ * GET /api/reports/stock-statement?stationId=&from=&to=&category=&productId=&lowStockOnly=
+ *
+ * Stock Statement (period) report (R03, #737). Behind the `reports.wave2` Feature
+ * Flag (404 when off). Read-only; roles: Owner, Manager, Accountant (`reports.view`).
+ */
+reportsRouter.get('/stock-statement', featureFlagGuard('reports.wave2'), async (c) => {
+  const user = c.var.user;
+  const scope = requireStationRead(
+    c,
+    'reports.view',
+    'Insufficient permissions to view Stock Statement Report',
+  );
+  if (scope instanceof Response) return scope;
+  const { stationId } = scope;
+
+  const from = c.req.query('from') ?? '';
+  const to = c.req.query('to') ?? '';
+  const category = c.req.query('category') || undefined;
+  const productId = c.req.query('productId') || undefined;
+  const lowStockParam = c.req.query('lowStockOnly');
+  const lowStockOnly = lowStockParam === 'true' || lowStockParam === '1' ? true : undefined;
+
+  const result = await new GetStockStatementReport({
+    reader: new DrizzleStockStatementReportReader(c.var.db),
+  }).execute(
+    { stationId, from, to, category, productId, lowStockOnly },
     buildContext(user, { stationId }),
   );
 

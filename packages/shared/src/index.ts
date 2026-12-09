@@ -12,6 +12,7 @@ export * from './types/entities.js';
 export * from './types/attendant-report.js';
 export * from './types/decantation-report.js';
 export * from './types/product-sales-report.js';
+export * from './types/stock-statement-report.js';
 export * from './types/business-day-list.js';
 export * from './types/insights.js';
 export * from './types/receivables.js';

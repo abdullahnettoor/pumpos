@@ -117,6 +117,7 @@ const DECLARATIONS: Record<string, Tenancy> = {
   'GET /reports/insights/stock-loss': 'org-scoped-query',
   'GET /reports/insights/credit-health': 'org-scoped-query',
   'GET /reports/product-sales': 'org-scoped-query',
+  'GET /reports/stock-statement': 'org-scoped-query',
 
   'GET /access': 'not-station-scoped',
   'GET /organization': 'not-station-scoped',

@@ -447,3 +447,48 @@ describe('Reports → Product-wise sales & feature flag (R01, #735)', () => {
     expect(screen.getByLabelText('Filter by category')).toBeTruthy();
   });
 });
+
+describe('Reports → Stock statement & feature flag (R03, #737)', () => {
+  it('hides Stock statement from nav and redirects bookmarked routes when reports.wave2 is off', () => {
+    const onRouteChange = vi.fn();
+    renderWithProviders(
+      <ReportsOverview
+        selectedStation={station}
+        userRole="Owner"
+        route="/reports/stock-statement?category=Fuel"
+        onRouteChange={onRouteChange}
+      />,
+    );
+    expect(item(/Stock statement/)).toBeNull();
+    expect(item('DSR')!.getAttribute('aria-current')).toBe('page');
+    expect(onRouteChange).toHaveBeenCalledWith('/reports', { replace: true });
+  });
+
+  it.each(['Owner', 'Manager', 'Accountant'] as const)(
+    'shows Stock statement to %s when reports.wave2 is enabled',
+    (role) => {
+      __setFeatureFlagOverridesForTests('reports.wave2');
+      renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
+      expect(item(/Stock statement/)).toBeTruthy();
+    },
+  );
+
+  it('keeps Stock statement hidden from Staff even when reports.wave2 is enabled', () => {
+    __setFeatureFlagOverridesForTests('reports.wave2');
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Staff" />);
+    expect(item(/Stock statement/)).toBeNull();
+  });
+
+  it('opens Stock statement directly from a bookmarked route when reports.wave2 is enabled', () => {
+    __setFeatureFlagOverridesForTests('reports.wave2');
+    renderWithProviders(
+      <ReportsOverview
+        selectedStation={station}
+        userRole="Owner"
+        route="/reports/stock-statement"
+      />,
+    );
+    expect(item(/Stock statement/)!.getAttribute('aria-current')).toBe('page');
+    expect(screen.getByLabelText('Low stock only')).toBeTruthy();
+  });
+});

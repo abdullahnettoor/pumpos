@@ -239,6 +239,25 @@ export const queryKeys = {
       filters?.nozzleId ?? '',
       filters?.attendantId ?? '',
     ] as const,
+  stockStatementReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: {
+      category?: string;
+      productId?: string;
+      lowStockOnly?: boolean;
+    },
+  ) =>
+    [
+      'stock-statement-report',
+      stationId,
+      from,
+      to,
+      filters?.category ?? '',
+      filters?.productId ?? '',
+      filters?.lowStockOnly ? 'low' : '',
+    ] as const,
   insightsSales: (stationId: string, days: number) => ['insights-sales', stationId, days] as const,
   insightsAttendantVariance: (stationId: string, days: number) =>
     ['insights-attendant-variance', stationId, days] as const,
@@ -1581,6 +1600,41 @@ export function useProductSalesReport(
   });
 }
 
+export function useStockStatementReport(
+  filters: {
+    stationId: string | null | undefined;
+    from: string | null | undefined;
+    to: string | null | undefined;
+    category?: string;
+    productId?: string;
+    lowStockOnly?: boolean;
+  },
+  options?: { enabled?: boolean },
+) {
+  const { stationId, category, productId, lowStockOnly } = filters;
+  const from = filters.from ?? '';
+  const to = filters.to ?? '';
+  return useQuery({
+    queryKey: queryKeys.stockStatementReport(stationId ?? '', from, to, {
+      category,
+      productId,
+      lowStockOnly,
+    }),
+    queryFn: () =>
+      shiftService.getStockStatementReport({
+        stationId: stationId!,
+        from,
+        to,
+        category,
+        productId,
+        lowStockOnly,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
 /**
  * Insights sales block over the last `days` closed Business Days. Everything in
  * it is sealed (closed-day snapshots), but the range END is the newest closed
@@ -1770,6 +1824,8 @@ export function useInvalidateOperational() {
       inv(['decantation-report']),
       // Product-wise Sales: closing shifts and product sales move it.
       inv(['product-sales-report']),
+      // Stock Statement: sales, purchases, decantations and stock counts move it.
+      inv(['stock-statement-report']),
       // Insights read sealed days; closing a Business Day adds one to the range.
       inv(['insights-sales']),
       // ...and so do the part 2 blocks: closed-day Shift Summaries, Tank Dips and

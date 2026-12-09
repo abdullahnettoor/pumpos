@@ -9,8 +9,10 @@ import { PageFrame } from './page-frame/index.js';
 import {
   ROUTES,
   PRODUCT_SALES_ROUTE,
+  STOCK_STATEMENT_ROUTE,
   isReportsSubRoute,
   parseProductSalesRoute,
+  parseStockStatementRoute,
 } from '../nav-intent/routes.js';
 import type { RouteNavigate } from '../nav-intent/useRoutePath.js';
 import type { NavIntent } from '../nav-intent/store.js';
@@ -24,6 +26,7 @@ import { ProfitLossView } from './reports/ProfitLossView.js';
 import { AttendantHandoverReportPanel } from './reports/AttendantHandoverReportPanel.js';
 import { DecantationReportPanel } from './reports/DecantationReportPanel.js';
 import { ProductSalesPanel } from './reports/ProductSalesPanel.js';
+import { StockStatementPanel } from './reports/StockStatementPanel.js';
 import { useAccess } from '../query/hooks.js';
 import {
   lockedFeatureLocked,
@@ -56,6 +59,7 @@ interface ReportsOverviewProps {
 type ReportsTab =
   | 'daily-dssr'
   | 'product-sales'
+  | 'stock-statement'
   | 'attendant-handovers'
   | 'decantations'
   | 'pnl'
@@ -83,6 +87,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const attendantReport = lockedFeatureState(access, ATTENDANT_REPORT_CAPABILITY);
   const canViewReports = can(principalFor(userRole), 'reports.view');
   const showProductSales = isFeatureEnabled('reports.wave1') && canViewReports;
+  const showStockStatement = isFeatureEnabled('reports.wave2') && canViewReports;
   /*
    * Two axes, as the server checks them. The Role must allow it, or the tab
    * would 403 on click. A locked report still shows, with a lock (#605): the
@@ -94,8 +99,12 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
     can(principalFor(userRole), 'reports.attendant') && lockedFeatureVisible(attendantReport);
   const { intent, token: intentToken } = useNavIntentEntry();
   const routeProductSales = !!route && parseProductSalesRoute(route) !== null;
+  const routeStockStatement = !!route && parseStockStatementRoute(route) !== null;
   const routeHiddenReport =
-    !!route && isReportsSubRoute(route) && !(routeProductSales && showProductSales);
+    !!route &&
+    isReportsSubRoute(route) &&
+    !(routeProductSales && showProductSales) &&
+    !(routeStockStatement && showStockStatement);
 
   useEffect(() => {
     if (routeHiddenReport && onRouteChange) {
@@ -109,15 +118,20 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
       ? 'gst'
       : routeProductSales && showProductSales
         ? 'product-sales'
-        : selectedTab === 'product-sales' && !showProductSales
-          ? 'daily-dssr'
-          : selectedTab;
+        : routeStockStatement && showStockStatement
+          ? 'stock-statement'
+          : (selectedTab === 'product-sales' && !showProductSales) ||
+              (selectedTab === 'stock-statement' && !showStockStatement)
+            ? 'daily-dssr'
+            : selectedTab;
   const setActiveTab = (tab: ReportsTab) => {
     clearNavIntent();
     setSelectedTab(tab);
     if (onRouteChange) {
       if (tab === 'product-sales' && showProductSales) {
         onRouteChange(PRODUCT_SALES_ROUTE);
+      } else if (tab === 'stock-statement' && showStockStatement) {
+        onRouteChange(STOCK_STATEMENT_ROUTE);
       } else if (route && isReportsSubRoute(route)) {
         onRouteChange(ROUTES.reports);
       }
@@ -247,6 +261,18 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
       ],
     },
     {
+      heading: 'Stock',
+      items: showStockStatement
+        ? [
+            {
+              id: 'stock-statement',
+              label: 'Stock statement',
+              concept: 'product-stock',
+            } satisfies ReportsNavItem<ReportsTab>,
+          ]
+        : [],
+    },
+    {
       heading: 'Finance',
       items: [
         ...(can(principalFor(userRole), 'finance.viewProfitLoss')
@@ -356,6 +382,14 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
 
           {activeTab === 'product-sales' && showProductSales && (
             <ProductSalesPanel
+              selectedStation={selectedStation}
+              route={route}
+              onRouteChange={onRouteChange}
+            />
+          )}
+
+          {activeTab === 'stock-statement' && showStockStatement && (
+            <StockStatementPanel
               selectedStation={selectedStation}
               route={route}
               onRouteChange={onRouteChange}

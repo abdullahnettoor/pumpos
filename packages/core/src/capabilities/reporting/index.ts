@@ -27,3 +27,6 @@ export * from './decantation-report/get-decantation-report.js';
 export * from './product-sales/ports.js';
 export * from './product-sales/compose.js';
 export * from './product-sales/get-product-sales-report.js';
+export * from './stock-statement/ports.js';
+export * from './stock-statement/compose.js';
+export * from './stock-statement/get-stock-statement-report.js';
