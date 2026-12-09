@@ -50,3 +50,6 @@ package-lock.json text eol=lf
 *.wasm          binary
 *.zip           binary
 *.gz            binary
+
+# Drizzle Kit schema snapshots: large auto-generated JSON; keep .sql and _journal.json diffable.
+packages/db/migrations/meta/*_snapshot.json linguist-generated=true -diff
