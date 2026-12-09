@@ -11,9 +11,9 @@ ticket must deliver. Status lives in the GitHub issues, not here.
    `packages/core/src/capabilities/reporting/<report>/` that composes the figures from snapshots,
    events and operational records (never UI maths). Unit-tested on fixtures.
 2. **API.** One `GET /reports/<slug>` route in `apps/api/src/routes/reports.ts` (or the capability's
-   router where one already owns the data), envelope + station scoping + RLS, with a budget test
+   router where one already owns the data), envelope + station scoping + RLS, `featureFlagGuard` for its wave, with a budget test
    like the existing `*-budget.test.ts`.
-3. **Screen.** A Reports entry (`ReportsOverview.tsx`) using `PageLayout`, `ReportRangeBar` and the
+3. **Screen.** A Reports entry (`ReportsOverview.tsx`) behind its wave's Feature Flag (see _Branching & rollout_) using `PageLayout`, `ReportRangeBar` and the
    shared filter bar; `DataTable` for the grid; operational cache tier (15 s, not persisted).
 4. **Export.** PDF by porting the approved proposal template (`proposals/<name>Doc.tsx`) into
    `services/reports/` and feeding it live data — the template props already mirror the read model.
@@ -24,6 +24,31 @@ ticket must deliver. Status lives in the GitHub issues, not here.
    but any new mutating route (group B) declares one (`pump-access-gating`).
 7. Columns marked `*` in the mock-up appear only once their group-B ticket has shipped; until then
    the report ships without them (never with fake values).
+
+## Branching & rollout
+
+- **Data tickets (B1–B8) and R0** merge straight to `dev`, one small PR each. Schema changes never
+  sit on a long-lived branch (ADR 0012).
+- **Report tickets (R01–R18)** also merge to `dev`, one PR each, but stay hidden until switched on.
+  Each new Reports entry, and its API route, is behind its wave's **Feature Flag**.
+- **Releasing a wave** means turning its flag on, as its own `dev → main` release
+  (`RELEASING.md`). The flag commit contains nothing else.
+- **Why a Feature Flag, not a Product Capability:** per `GLOSSARY.md` and ADR 0004, a Feature
+  Flag is PumpOS's temporary rollout control. A Product Capability is customer-visible commercial
+  packaging, granted per Organization. If a report later becomes a paid extra, it gets a
+  Capability in `PRODUCT_ACCESS_REGISTRY` then (`pump-access-gating`). The rollout flag is removed
+  once its wave is live.
+- **The flag mechanism (added by R01, #735)**:
+  - One typed registry in `@pump/shared`, with one flag per wave (`reports.wave1` …
+    `reports.wave7`), all off by default.
+  - **Server:** `featureFlagGuard('reports.waveN')` on each new report route. When the flag is off
+    the route answers 404, as if it does not exist, so a hidden report cannot be called directly.
+  - **Client:** `isFeatureEnabled('reports.waveN')` hides the Reports nav entry and the route. A
+    bookmark to a hidden report goes to the Reports overview.
+  - **Preview:** an environment override (a comma-separated list on the API and the web/desktop
+    build) turns waves on in dev and preview environments without changing the code default.
+- **Existing screens** that a report replaces or extends (cash book, ledgers, P&L) keep working
+  unchanged until their wave's flag is on.
 
 ## Shared rules
 
