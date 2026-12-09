@@ -17,6 +17,9 @@ import type {
 } from '@pump/shared';
 import { exportCsv, type CsvColumn } from '../../services/exportCsv.js';
 import { useCreditorsAgeingReport } from '../../query/hooks.js';
+import type { PdfOutput } from '../../services/exportPdf.js';
+import { generateCreditorsAgeingPdf } from '../../services/reports/creditorsAgeingPdf.js';
+import { useRunTask } from '../../utils/runTask.js';
 
 const SUMMARY_COLUMNS: TableColumn<CreditorAgeingRow>[] = [
   {
@@ -97,6 +100,7 @@ const CSV_COLUMNS: CsvColumn<CreditorAgeingRow>[] = [
 export const CreditorsAgeingPanel: React.FC<{
   station: { id: string; name?: string; settings?: unknown };
 }> = ({ station }) => {
+  const runTask = useRunTask();
   const [asOf, setAsOf] = useState('');
   const [supplier, setSupplier] = useState('');
   const [bucket, setBucket] = useState('');
@@ -124,6 +128,20 @@ export const CreditorsAgeingPanel: React.FC<{
 
   const onCsv = () => {
     if (report) void exportCsv(CSV_COLUMNS, rows, `Sundry_Creditors_Ageing_${report.asOf}`);
+  };
+  const onPdf = (output: PdfOutput) => {
+    if (!report) return;
+    runTask(
+      generateCreditorsAgeingPdf(
+        station,
+        report,
+        { supplier: supplier || 'All suppliers', bucket: bucket || 'All buckets' },
+        output,
+      ),
+      output === 'print'
+        ? 'Could not print the creditors ageing report.'
+        : 'Could not export the creditors ageing report.',
+    );
   };
 
   return (
@@ -155,7 +173,14 @@ export const CreditorsAgeingPanel: React.FC<{
             </label>
           </div>
         }
-        exportMenu={<ExportMenu onCsv={onCsv} disabled={!report?.rows.length} />}
+        exportMenu={
+          <ExportMenu
+            onPdf={() => onPdf('save')}
+            onCsv={onCsv}
+            onPrint={() => onPdf('print')}
+            disabled={!report?.rows.length}
+          />
+        }
       />
       <DataSection title="Creditor balances" query={reportQ} shape="cards" placeholderHeight={90}>
         <StatementTable
@@ -203,7 +228,7 @@ export const CreditorsAgeingPanel: React.FC<{
               header: 'Closing',
               kind: 'money',
               emphasis: true,
-              value: (m) => m.opening + m.purchases - m.payments,
+              value: (m) => m.closing,
             },
           ]}
           rows={movementRows}
