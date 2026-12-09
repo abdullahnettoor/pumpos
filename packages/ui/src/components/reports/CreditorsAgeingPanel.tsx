@@ -17,8 +17,6 @@ import type {
 } from '@pump/shared';
 import { exportCsv, type CsvColumn } from '../../services/exportCsv.js';
 import { useCreditorsAgeingReport } from '../../query/hooks.js';
-import { generateCreditorsAgeingPdf } from '../../services/reports/creditorsAgeingPdf.js';
-import type { PdfOutput } from '../../services/exportPdf.js';
 
 const SUMMARY_COLUMNS: TableColumn<CreditorAgeingRow>[] = [
   {
@@ -127,19 +125,6 @@ export const CreditorsAgeingPanel: React.FC<{
   const onCsv = () => {
     if (report) void exportCsv(CSV_COLUMNS, rows, `Sundry_Creditors_Ageing_${report.asOf}`);
   };
-  const onPdf = (output: PdfOutput) => {
-    if (report)
-      void generateCreditorsAgeingPdf(
-        station,
-        report,
-        {
-          supplier: supplier || 'All suppliers',
-          purchaseType: 'All types',
-          bucket: bucket || 'All buckets',
-        },
-        output,
-      );
-  };
 
   return (
     <Panel title="Sundry creditors with ageing">
@@ -170,14 +155,7 @@ export const CreditorsAgeingPanel: React.FC<{
             </label>
           </div>
         }
-        exportMenu={
-          <ExportMenu
-            onPdf={() => onPdf('save')}
-            onCsv={onCsv}
-            onPrint={() => onPdf('print')}
-            disabled={!report?.rows.length}
-          />
-        }
+        exportMenu={<ExportMenu onCsv={onCsv} disabled={!report?.rows.length} />}
       />
       <DataSection title="Creditor balances" query={reportQ} shape="cards" placeholderHeight={90}>
         <StatementTable
