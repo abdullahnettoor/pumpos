@@ -33,3 +33,6 @@ export * from './stock-statement/get-stock-statement-report.js';
 export * from './tank-variation/ports.js';
 export * from './tank-variation/compose.js';
 export * from './tank-variation/get-tank-variation-report.js';
+export * from './debtors-ageing/ports.js';
+export * from './debtors-ageing/compose.js';
+export * from './debtors-ageing/get-debtors-ageing.js';

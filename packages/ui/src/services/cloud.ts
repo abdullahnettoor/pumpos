@@ -32,6 +32,7 @@ import {
   StockStatementReport,
   TankVariationQuery,
   TankVariationReport,
+  DebtorsAgeingReport,
   BusinessDayList,
   InsightsAttendantVariance,
   InsightsCreditHealth,
@@ -1161,6 +1162,23 @@ export class CloudShiftService {
     if (filters.tankId) query.set('tankId', filters.tankId);
     if (filters.productId) query.set('productId', filters.productId);
     return request<TankVariationReport>(`/reports/tank-variation?${query.toString()}`);
+  }
+
+  async getDebtorsAgeing(filters: {
+    stationId: string;
+    asOf?: string;
+    customerId?: string;
+    customerType?: string;
+    bucket?: string;
+    overLimit?: boolean;
+  }): Promise<DebtorsAgeingReport> {
+    const query = new URLSearchParams({ stationId: filters.stationId });
+    if (filters.asOf) query.set('asOf', filters.asOf);
+    if (filters.customerId) query.set('customerId', filters.customerId);
+    if (filters.customerType) query.set('customerType', filters.customerType);
+    if (filters.bucket) query.set('bucket', filters.bucket);
+    if (filters.overLimit) query.set('overLimit', 'true');
+    return request<DebtorsAgeingReport>(`/reports/debtors-ageing?${query.toString()}`);
   }
 
   /**

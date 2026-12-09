@@ -4,6 +4,7 @@ import {
   ATTENDANT_REPORT_CAPABILITY,
   GetAttendantHandoverReport,
   GetDecantationReport,
+  GetDebtorsAgeing,
   GetCustomerReceivable,
   GetInsightsAttendantVariance,
   GetInsightsCreditHealth,
@@ -28,6 +29,8 @@ import { requireCapabilityGuard } from '../infra/capability-guard.js';
 import { featureFlagGuard } from '../infra/feature-flag-guard.js';
 import { DrizzleAttendantHandoverReportReader } from '../infra/repositories/attendant-report-repositories.js';
 import { DrizzleDecantationReportReader } from '../infra/repositories/decantation-report-repositories.js';
+import { DrizzleDebtorsAgeingReader } from '../infra/repositories/debtors-ageing-repositories.js';
+
 import {
   DrizzleInsightsAttendantVarianceReader,
   DrizzleInsightsCreditHealthReader,
@@ -165,6 +168,62 @@ reportsRouter.get('/receivables', async (c) => {
   if (!clock) return stationNotFound(c);
   const result = await new GetReceivables(new DrizzleReceivablesReader(c.var.db)).execute(
     { stationId },
+    buildContext(user, { stationId, ...clock }),
+  );
+  return sendResult(c, result);
+});
+
+/** Sundry Debtors with Ageing (R09). */
+reportsRouter.get('/debtors-ageing', featureFlagGuard('reports.wave3'), async (c) => {
+  const user = c.var.user;
+  const scope = requireStationRead(
+    c,
+    'accounts.manage',
+    'Insufficient permissions to view debtors ageing',
+  );
+  if (scope instanceof Response) return scope;
+  const { stationId } = scope;
+
+  const customerId = c.req.query('customerId') || undefined;
+  if (customerId && !isUuid(customerId)) {
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid customer ID' } },
+      400,
+    );
+  }
+  const customerType = c.req.query('customerType') || undefined;
+  if (customerType && !['Regular', 'Credit', 'Fleet'].includes(customerType)) {
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid customer type' } },
+      400,
+    );
+  }
+  const bucket = c.req.query('bucket') || undefined;
+  if (bucket && !['0-30', '31-60', '61-90', '90+'].includes(bucket)) {
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid ageing bucket' } },
+      400,
+    );
+  }
+  const overLimitRaw = c.req.query('overLimit');
+  if (overLimitRaw && overLimitRaw !== 'true' && overLimitRaw !== 'false') {
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid overLimit filter' } },
+      400,
+    );
+  }
+
+  const clock = await loadStationClock(c.var.db, user.organizationId, stationId);
+  if (!clock) return stationNotFound(c);
+  const result = await new GetDebtorsAgeing(new DrizzleDebtorsAgeingReader(c.var.db)).execute(
+    {
+      stationId,
+      asOf: c.req.query('asOf') || undefined,
+      customerId,
+      customerType: customerType as 'Regular' | 'Credit' | 'Fleet' | undefined,
+      bucket: bucket as '0-30' | '31-60' | '61-90' | '90+' | undefined,
+      overLimit: overLimitRaw === 'true' ? true : overLimitRaw === 'false' ? false : undefined,
+    },
     buildContext(user, { stationId, ...clock }),
   );
   return sendResult(c, result);
