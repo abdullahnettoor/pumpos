@@ -685,6 +685,7 @@ describe('RecordSupplierPayment (Office Record, ADR 0005)', () => {
       supplierTxns,
       suppliers: new SupplierRepo([supplier()]),
       accounts: new AccountRepo(),
+      docNumbers: { next: async (type: string) => `${type}-000001` },
       events,
     }).execute({ supplierId: 'sup-1', amount: 10000, ...input } as any, officeCtx());
     return { result, supplierTxns, store };

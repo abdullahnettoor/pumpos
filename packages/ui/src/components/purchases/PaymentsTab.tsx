@@ -35,7 +35,9 @@ export interface PaymentsTabProps {
 const payments = (n: number) => countOf(n, 'payment', 'payments');
 
 const matches = (p: SupplierPaymentRow, q: string) =>
-  [p.supplierName, p.notes, p.accountName].some((v) => v?.toLowerCase().includes(q));
+  [p.documentNumber, p.supplierName, p.notes, p.accountName].some((v) =>
+    v?.toLowerCase().includes(q),
+  );
 
 /**
  * Suppliers → Payments: the Supplier Payments ledger (layout B, #567). Office
@@ -143,7 +145,7 @@ export const PaymentsTab: React.FC<PaymentsTabProps> = ({
                   inputSize="sm"
                   value={search}
                   onChange={setSearch}
-                  placeholder="Search supplier / notes…"
+                  placeholder="Search voucher / supplier / notes…"
                 />
               </div>
             ),

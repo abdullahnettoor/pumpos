@@ -166,6 +166,7 @@ export function formatDecantationWarningSummary(warnings: DecantationDayCloseWar
 /** `GET /transactions/supplier-payments`: one Supplier Payment (an Office Record). */
 export interface SupplierPaymentRow {
   id: string;
+  documentNumber: string;
   stationId: string;
   supplierId: string;
   supplierName: string;

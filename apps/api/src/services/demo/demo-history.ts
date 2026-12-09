@@ -22,7 +22,10 @@ import { createDecantationHelpers } from './demo-decantations.js';
 import { DemoSeedError, must, type DemoContext } from './demo-context.js';
 import { createDispatcher } from '../../infra/events.js';
 import { LedgerPostingService } from '../../infra/ledger-posting.js';
-import { TimestampDocumentNumberGenerator } from '../../infra/doc-numbers.js';
+import {
+  SequenceDocumentNumberGenerator,
+  TimestampDocumentNumberGenerator,
+} from '../../infra/doc-numbers.js';
 import { DrizzleShiftSummaryProjector } from '../../infra/shift-summary-projection.js';
 import {
   DrizzleBusinessDayRepository,
@@ -771,6 +774,7 @@ export async function seedDemoHistory(
           references: new DrizzleTenantReferenceReader(tx),
           expenses: new DrizzleExpenseRepository(tx),
           accounts: new DrizzleFinancialAccountRepository(tx),
+          docNumbers: new SequenceDocumentNumberGenerator(tx, organizationId),
           events,
         }).execute(
           {
@@ -793,6 +797,7 @@ export async function seedDemoHistory(
           supplierTxns: new DrizzleSupplierTransactionRepository(tx),
           suppliers: new DrizzleSupplierRepository(tx),
           accounts: new DrizzleFinancialAccountRepository(tx),
+          docNumbers: new SequenceDocumentNumberGenerator(tx, organizationId),
           events,
         }).execute(
           {

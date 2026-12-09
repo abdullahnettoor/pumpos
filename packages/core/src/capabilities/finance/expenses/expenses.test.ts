@@ -16,12 +16,15 @@ class ExpenseRepo implements ExpenseRepository {
   }
 }
 
+const docNumbers = { next: async (type: string) => `${type}-000001` };
+
 function record(expenses: ExpenseRepo, input: Record<string, unknown>) {
   const { store, events } = eventBus();
   const result = new RecordExpense({
     references: { exists: async () => true },
     expenses,
     accounts: new AccountRepo(),
+    docNumbers,
     events,
   }).execute(
     { categoryId: 'cat', amount: 250, fundingAccountId: 'petty', ...input } as any,

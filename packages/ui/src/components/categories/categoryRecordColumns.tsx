@@ -10,6 +10,7 @@ import type { WriteEntry } from '../../query/pendingWrites.js';
 /** An Expense or Income entry as the ledger lists it. */
 export interface CategoryRecord {
   id: string;
+  documentNumber?: string | null;
   entryDate?: string | null;
   categoryId?: string | null;
   categoryName?: string | null;
@@ -92,6 +93,14 @@ export function buildCategoryRecordColumns(
   onVoid?: (row: CategoryRecord) => void,
 ): TableColumn<CategoryRecord>[] {
   const columns: TableColumn<CategoryRecord>[] = [
+    {
+      id: 'documentNumber',
+      header: 'Voucher',
+      kind: 'text',
+      value: (r) => r.documentNumber,
+      cell: (r) => <span className="font-mono text-ink-muted">{r.documentNumber || '—'}</span>,
+      width: '12%',
+    },
     {
       id: 'entryDate',
       header: 'Entry date',

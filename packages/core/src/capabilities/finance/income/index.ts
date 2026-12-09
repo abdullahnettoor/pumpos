@@ -12,6 +12,7 @@ import {
   requireTenantReference,
 } from '../../../kernel/index.js';
 import type {
+  DocumentNumberGenerator,
   EventPublisher,
   ExecutionContext,
   Result,
@@ -58,6 +59,7 @@ export interface IncomeTax {
 /** Other income is an Office Record (ADR 0005): Entry Date + Funding Account. */
 export interface OtherIncome {
   id: string;
+  documentNumber: string;
   organizationId: string;
   stationId: string;
   entryDate: string;
@@ -211,6 +213,7 @@ export interface RecordIncomeDeps {
   terminals?: PaymentTerminalLookup;
   /** Optional (FI4): resolves the category's tax_config to split GST at capture. */
   incomeCategories?: IncomeCategoryRepository;
+  docNumbers: DocumentNumberGenerator;
   events: EventPublisher;
 }
 
@@ -263,8 +266,10 @@ export class RecordIncome implements UseCase<RecordIncomeCommand, OtherIncome> {
     });
 
     const now = ctx.clock.now().toISOString();
+    const documentNumber = await this.deps.docNumbers.next('INCOME');
     const income: OtherIncome = {
       id: ctx.ids.newId(),
+      documentNumber,
       organizationId: ctx.organizationId,
       stationId,
       entryDate,

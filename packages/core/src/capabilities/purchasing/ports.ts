@@ -61,6 +61,7 @@ export type SupplierTransactionType = 'Purchase' | 'Payment' | 'Adjustment' | 'O
  */
 export interface SupplierTransaction {
   id: string;
+  documentNumber?: string;
   organizationId: string;
   stationId: string;
   entryDate: string;

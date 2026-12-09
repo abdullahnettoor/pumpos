@@ -522,6 +522,7 @@ export const supplierTransactions = pgTable(
   'supplier_transactions',
   {
     id: uuid('id').defaultRandom().primaryKey(),
+    documentNumber: varchar('document_number', { length: 100 }).default('').notNull(),
     // ADR 0005: office record. Tenancy used to flow via business_day_id, which
     // is dropped; org/station are now explicit for RLS and date-scoped queries.
     organizationId: uuid('organization_id')
@@ -819,6 +820,7 @@ export const expenses = pgTable(
   'expenses',
   {
     id: uuid('id').defaultRandom().primaryKey(),
+    documentNumber: varchar('document_number', { length: 100 }).default('').notNull(),
     // ADR 0005: office record. Tenancy used to flow via business_day_id, which
     // is dropped; org/station are now explicit for RLS and date-scoped queries.
     organizationId: uuid('organization_id')
@@ -893,6 +895,7 @@ export const otherIncome = pgTable(
   'other_income',
   {
     id: uuid('id').defaultRandom().primaryKey(),
+    documentNumber: varchar('document_number', { length: 100 }).default('').notNull(),
     // ADR 0005: office record. Tenancy used to flow via business_day_id, which
     // is dropped; org/station are now explicit for RLS and date-scoped queries.
     organizationId: uuid('organization_id')
