@@ -30,6 +30,7 @@ import { DecantationReportPanel } from './reports/DecantationReportPanel.js';
 import { ProductSalesPanel } from './reports/ProductSalesPanel.js';
 import { StockStatementPanel } from './reports/StockStatementPanel.js';
 import { TankVariationPanel } from './reports/TankVariationPanel.js';
+import { PartyAgeingPanel } from './reports/PartyAgeingPanel.js';
 import { useAccess } from '../query/hooks.js';
 import {
   lockedFeatureLocked,
@@ -68,6 +69,8 @@ type ReportsTab =
   | 'decantations'
   | 'pnl'
   | 'ledger'
+  | 'debtors-ageing'
+  | 'creditors-ageing'
   | 'invoices'
   | 'gst'
   | 'expense-register';
@@ -308,6 +311,20 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
             ]
           : []),
         { id: 'ledger', label: 'Ledgers', concept: 'ledgers' },
+        ...(isFeatureEnabled('reports.wave3')
+          ? [
+              {
+                id: 'debtors-ageing',
+                label: 'Sundry debtors',
+                concept: 'ledgers',
+              } satisfies ReportsNavItem<ReportsTab>,
+              {
+                id: 'creditors-ageing',
+                label: 'Sundry creditors',
+                concept: 'ledgers',
+              } satisfies ReportsNavItem<ReportsTab>,
+            ]
+          : []),
         { id: 'invoices', label: 'Invoices', concept: 'invoices' },
       ],
     },
@@ -367,6 +384,14 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
 
           {activeTab === 'ledger' && (
             <LedgersReport selectedStation={selectedStation} onNavigate={onNavigate} />
+          )}
+
+          {activeTab === 'debtors-ageing' && isFeatureEnabled('reports.wave3') && (
+            <PartyAgeingPanel kind="debtors" station={selectedStation} />
+          )}
+
+          {activeTab === 'creditors-ageing' && isFeatureEnabled('reports.wave3') && (
+            <PartyAgeingPanel kind="creditors" station={selectedStation} />
           )}
 
           {activeTab === 'pnl' && can(principalFor(userRole), 'finance.viewProfitLoss') && (
