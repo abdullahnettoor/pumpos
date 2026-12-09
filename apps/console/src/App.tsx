@@ -577,6 +577,8 @@ export const App: React.FC = () => {
             selectedStation={selectedStation}
             userRole={userRole || 'Staff'}
             onNavigate={navigate}
+            route={currentPath}
+            onRouteChange={setCurrentPath}
           />
         );
       case '/organization':

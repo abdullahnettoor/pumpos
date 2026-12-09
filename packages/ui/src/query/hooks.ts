@@ -73,6 +73,8 @@ import type {
   AttendantReportFilters,
   DecantationReport,
   DecantationReportFilters,
+  ProductSalesQuery,
+  ProductSalesReport,
   BusinessDayList,
   InsightsAttendantVariance,
   InsightsCreditHealth,
@@ -212,6 +214,29 @@ export const queryKeys = {
     ['attendant-handover-report', stationId, from, to] as const,
   decantationReport: (stationId: string, from: string, to: string) =>
     ['decantation-report', stationId, from, to] as const,
+  productSalesReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: {
+      category?: string;
+      productId?: string;
+      shiftId?: string;
+      nozzleId?: string;
+      attendantId?: string;
+    },
+  ) =>
+    [
+      'product-sales-report',
+      stationId,
+      from,
+      to,
+      filters?.category ?? '',
+      filters?.productId ?? '',
+      filters?.shiftId ?? '',
+      filters?.nozzleId ?? '',
+      filters?.attendantId ?? '',
+    ] as const,
   insightsSales: (stationId: string, days: number) => ['insights-sales', stationId, days] as const,
   insightsAttendantVariance: (stationId: string, days: number) =>
     ['insights-attendant-variance', stationId, days] as const,
@@ -1495,6 +1520,52 @@ export function useAttendantHandoverReport(
 }
 
 /**
+ * Product-wise Sales Report over a Business-Date range (R01, #735).
+ * Operational tier (15s, not persisted): open days and POS product sales move
+ * within a session.
+ */
+export function useProductSalesReport(
+  filters: Omit<Partial<ProductSalesQuery>, 'stationId'> & {
+    stationId: string | null | undefined;
+  },
+  options?: Options<ProductSalesReport>,
+) {
+  const {
+    stationId,
+    from = '',
+    to = '',
+    category,
+    productId,
+    shiftId,
+    nozzleId,
+    attendantId,
+  } = filters;
+  return useQuery({
+    queryKey: queryKeys.productSalesReport(stationId ?? '', from, to, {
+      category,
+      productId,
+      shiftId,
+      nozzleId,
+      attendantId,
+    }),
+    queryFn: () =>
+      shiftService.getProductSalesReport({
+        stationId: stationId!,
+        from,
+        to,
+        category,
+        productId,
+        shiftId,
+        nozzleId,
+        attendantId,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+/**
  * Insights sales block over the last `days` closed Business Days. Everything in
  * it is sealed (closed-day snapshots), but the range END is the newest closed
  * day, which the server resolves, so it moves whenever any device closes a day.
@@ -1681,6 +1752,8 @@ export function useInvalidateOperational() {
       inv(['attendant-handover-report']),
       // Decantation Report: measurements and invoice settlement move it.
       inv(['decantation-report']),
+      // Product-wise Sales: closing shifts and product sales move it.
+      inv(['product-sales-report']),
       // Insights read sealed days; closing a Business Day adds one to the range.
       inv(['insights-sales']),
       // ...and so do the part 2 blocks: closed-day Shift Summaries, Tank Dips and

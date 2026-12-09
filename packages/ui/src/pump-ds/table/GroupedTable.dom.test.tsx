@@ -74,4 +74,26 @@ describe('GroupedTable', () => {
     expect(label.getAttribute('colspan')).toBe('2');
     expect(label.closest('tr')!.children).toHaveLength(3);
   });
+
+  it('renders optional per-group subtotals and trailing roll-up totals inside the group body', () => {
+    render(
+      <GroupedTable
+        columns={columns}
+        groups={[
+          { ...groups[0], subtotal: { label: 'DU1 subtotal' } },
+          {
+            ...groups[1],
+            subtotal: { label: 'DU2 subtotal' },
+            trailingTotals: [{ rows: groups[0].rows, totalRow: { label: 'Active total' } }],
+          },
+        ]}
+        rowKey={(r) => r.id}
+        totalRow={{ label: 'Grand total' }}
+      />,
+    );
+    expect(screen.getByText('DU1 subtotal').closest('tr')?.textContent).toContain('480.65 L');
+    expect(screen.getByText('DU2 subtotal').closest('tr')).toBeTruthy();
+    expect(screen.getByText('Active total').closest('tr')?.textContent).toContain('₹46,774.55');
+    expect(screen.getByText('Grand total').closest('tr')).toBeTruthy();
+  });
 });

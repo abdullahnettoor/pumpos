@@ -10,6 +10,7 @@ import {
   GetInsightsSales,
   GetPayables,
   GetInsightsStockLoss,
+  GetProductSalesReport,
   GetReceivables,
   GetSupplierPayable,
 } from '@pump/core';
@@ -17,6 +18,7 @@ import { can, redactStockLoss } from '@pump/shared';
 import { buildContext } from '../infra/context.js';
 import type { AuthenticatedPrincipal } from '../infra/authenticated-principal.js';
 import { requireCapabilityGuard } from '../infra/capability-guard.js';
+import { featureFlagGuard } from '../infra/feature-flag-guard.js';
 import { DrizzleAttendantHandoverReportReader } from '../infra/repositories/attendant-report-repositories.js';
 import { DrizzleDecantationReportReader } from '../infra/repositories/decantation-report-repositories.js';
 import {
@@ -26,6 +28,7 @@ import {
 } from '../infra/repositories/insights-blocks-repositories.js';
 import { DrizzleInsightsSalesReader } from '../infra/repositories/insights-repositories.js';
 import { DrizzlePayablesReader } from '../infra/repositories/payables-repositories.js';
+import { DrizzleProductSalesReportReader } from '../infra/repositories/product-sales-report-repositories.js';
 import { DrizzleReceivablesReader } from '../infra/repositories/receivables-repositories.js';
 import { isUuid } from '../infra/is-uuid.js';
 import { requireStationRead } from '../infra/station-read-guard.js';
@@ -354,5 +357,39 @@ reportsRouter.get('/payables/:supplierId', async (c) => {
     { stationId, supplierId },
     buildContext(user, { stationId, ...clock }),
   );
+  return sendResult(c, result);
+});
+
+/**
+ * GET /api/reports/product-sales?stationId=&from=&to=&category=&productId=&shiftId=&nozzleId=&attendantId=
+ *
+ * Product-wise Sales report (R01, #735). Behind the `reports.wave1` Feature
+ * Flag (404 when off). Read-only; roles: Owner, Manager, Accountant (`reports.view`).
+ */
+reportsRouter.get('/product-sales', featureFlagGuard('reports.wave1'), async (c) => {
+  const user = c.var.user;
+  const scope = requireStationRead(
+    c,
+    'reports.view',
+    'Insufficient permissions to view Product-wise Sales Report',
+  );
+  if (scope instanceof Response) return scope;
+  const { stationId } = scope;
+
+  const from = c.req.query('from') ?? '';
+  const to = c.req.query('to') ?? '';
+  const category = c.req.query('category') || undefined;
+  const productId = c.req.query('productId') || undefined;
+  const shiftId = c.req.query('shiftId') || undefined;
+  const nozzleId = c.req.query('nozzleId') || undefined;
+  const attendantId = c.req.query('attendantId') || undefined;
+
+  const result = await new GetProductSalesReport({
+    reader: new DrizzleProductSalesReportReader(c.var.db),
+  }).execute(
+    { stationId, from, to, category, productId, shiftId, nozzleId, attendantId },
+    buildContext(user, { stationId }),
+  );
+
   return sendResult(c, result);
 });

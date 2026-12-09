@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { publishNavIntent, __resetNavIntentForTests } from '../nav-intent/store.js';
+import { __setFeatureFlagOverridesForTests } from '../utils/featureFlags.js';
 import { QueryObserver } from '@tanstack/react-query';
 import { createTestQueryClient, renderWithProviders } from '../test/renderWithProviders.js';
 import { queryKeys } from '../query/hooks.js';
@@ -68,6 +69,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   __resetNavIntentForTests();
+  __setFeatureFlagOverridesForTests(undefined);
   range.data = [];
 });
 
@@ -402,5 +404,46 @@ describe('Reports → Daily DSR KPI strip (#516)', () => {
       return r.querySelectorAll('td')[i].textContent;
     };
     expect(rows.map(cashCell)).toEqual(['₹71,275.00', '—']);
+  });
+});
+
+describe('Reports → Product-wise sales & feature flag (R01, #735)', () => {
+  it('hides Product-wise sales from nav and redirects bookmarked routes to Reports overview when reports.wave1 is off', () => {
+    const onRouteChange = vi.fn();
+    renderWithProviders(
+      <ReportsOverview
+        selectedStation={station}
+        userRole="Owner"
+        route="/reports/product-sales?category=Fuel"
+        onRouteChange={onRouteChange}
+      />,
+    );
+    expect(item(/Product-wise sales/)).toBeNull();
+    expect(item('DSR')!.getAttribute('aria-current')).toBe('page');
+    expect(onRouteChange).toHaveBeenCalledWith('/reports', { replace: true });
+  });
+
+  it.each(['Owner', 'Manager', 'Accountant'] as const)(
+    'shows Product-wise sales to %s when reports.wave1 is enabled',
+    (role) => {
+      __setFeatureFlagOverridesForTests('reports.wave1');
+      renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
+      expect(item(/Product-wise sales/)).toBeTruthy();
+    },
+  );
+
+  it('keeps Product-wise sales hidden from Staff even when reports.wave1 is enabled', () => {
+    __setFeatureFlagOverridesForTests('reports.wave1');
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Staff" />);
+    expect(item(/Product-wise sales/)).toBeNull();
+  });
+
+  it('opens Product-wise sales directly from a bookmarked route when reports.wave1 is enabled', () => {
+    __setFeatureFlagOverridesForTests('reports.wave1');
+    renderWithProviders(
+      <ReportsOverview selectedStation={station} userRole="Owner" route="/reports/product-sales" />,
+    );
+    expect(item(/Product-wise sales/)!.getAttribute('aria-current')).toBe('page');
+    expect(screen.getByLabelText('Filter by category')).toBeTruthy();
   });
 });
