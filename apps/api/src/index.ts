@@ -1,20 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { createDb, DbClient, schema } from '@pump/db';
-import {
-  eq,
-  and,
-  asc,
-  desc,
-  inArray,
-  count,
-  isNotNull,
-  isNull,
-  lt,
-  or,
-  sql,
-  type SQL,
-} from 'drizzle-orm';
+import { eq, and, asc, desc, count, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import { can, type Role } from '@pump/shared';
 import {
   BusinessEvents,
@@ -887,23 +874,32 @@ function deriveOwnerStatus(
   return 'invited';
 }
 
-/**
- * Was this Organization's Owner invite revoked (rather than merely
- * deactivated)? Both end at SUSPENDED, so the distinction is read from the
- * Owner row, which revocation clears and deactivation does not: revoking
- * unlinks `auth_user_id` so the address can be re-invited, deactivation keeps
- * it so the same login can be restored.
- *
- * Derived, not stored: the subscription column carries the Subscription
- * Status and nothing else.
- */
-function isRevokedOwner(
-  owner: { status: string; authUserId: string | null } | null | undefined,
-  suspendedAt: Date | null,
-): boolean {
-  if (!owner) return suspendedAt !== null;
-  return owner.status === 'INACTIVE' && owner.authUserId === null;
+function toIsoString(value: unknown): string | null {
+  if (!value) return null;
+  if (value instanceof Date) return value.toISOString();
+  return typeof value === 'string' ? value : null;
 }
+
+type PlatformOwnerRow = {
+  organization_id: string;
+  organization_name: string;
+  subscription_plan: string;
+  subscription_status: string;
+  created_at: Date | string;
+  is_demo: boolean;
+  demo_expires_at: Date | string | null;
+  owner_user_id: string | null;
+  owner_auth_user_id: string | null;
+  owner_email: string | null;
+  owner_full_name: string | null;
+  owner_user_status: string | null;
+  email_confirmed_at: Date | string | null;
+  invited_at: Date | string | null;
+  last_sign_in_at: Date | string | null;
+  banned_until: Date | string | null;
+  station_count: number;
+  ready_station_count: number;
+};
 
 /**
  * Stop or restore an Organization from a platform command.
@@ -946,104 +942,96 @@ platform.get('/owners', async (c) => {
   const includeRevoked = ['1', 'true', 'yes'].includes(
     (c.req.query('includeRevoked') ?? '').toLowerCase(),
   );
-  // Pull all orgs + their Owner user (there is exactly one Owner per org in the
-  // current model; if a legacy org has 0 or >1 Owners we still show it).
-  const allOrgs = await db
-    .select()
-    .from(schema.organizations)
-    .orderBy(desc(schema.organizations.createdAt));
-  if (allOrgs.length === 0) {
-    return c.json({ success: true, data: [] });
-  }
-  const owners = await db
-    .select()
-    .from(schema.users)
-    .where(
-      and(
-        inArray(
-          schema.users.organizationId,
-          allOrgs.map((o) => o.id),
-        ),
-        eq(schema.users.role, 'Owner'),
-      ),
-    );
-  const ownersByOrg = new Map<string, (typeof owners)[number]>();
-  for (const u of owners) {
-    // If multiple Owner rows exist, prefer the linked (authUserId set) one.
-    const prev = ownersByOrg.get(u.organizationId);
-    if (!prev || (!prev.authUserId && u.authUserId)) ownersByOrg.set(u.organizationId, u);
-  }
 
-  // Revoked invites are hidden by default; a deactivated Organization stays
-  // listed, as it always has.
-  const orgs = includeRevoked
-    ? allOrgs
-    : allOrgs.filter((o) => !isRevokedOwner(ownersByOrg.get(o.id), o.suspendedAt));
-  const orgIds = orgs.map((o) => o.id);
+  // Single SQL round-trip: avoids 3 sequential Drizzle queries and N per-org
+  // Supabase Auth HTTP calls that can blow past Cloudflare's 10 ms Free CPU cap.
+  const rows = (await db.execute(sql`
+    SELECT
+      o.id AS organization_id,
+      o.name AS organization_name,
+      o.subscription_plan,
+      o.subscription_status,
+      o.created_at,
+      o.is_demo,
+      o.demo_expires_at,
+      own.id AS owner_user_id,
+      own.auth_user_id AS owner_auth_user_id,
+      own.email AS owner_email,
+      own.full_name AS owner_full_name,
+      own.status AS owner_user_status,
+      au.email_confirmed_at,
+      au.invited_at,
+      au.last_sign_in_at,
+      au.banned_until,
+      COALESCE(st.station_count, 0)::int AS station_count,
+      COALESCE(st.ready_station_count, 0)::int AS ready_station_count
+    FROM organizations o
+    LEFT JOIN LATERAL (
+      SELECT u.id, u.auth_user_id, u.email, u.full_name, u.status
+      FROM users u
+      WHERE u.organization_id = o.id AND u.role = 'Owner'
+      ORDER BY (u.auth_user_id IS NOT NULL) DESC
+      LIMIT 1
+    ) own ON true
+    LEFT JOIN auth.users au ON au.id = own.auth_user_id
+    LEFT JOIN (
+      SELECT
+        s.organization_id,
+        COUNT(*)::int AS station_count,
+        COUNT(*) FILTER (
+          WHERE s.onboarding_status = 'READY_FOR_OPERATIONS' AND s.is_active
+        )::int AS ready_station_count
+      FROM stations s
+      GROUP BY s.organization_id
+    ) st ON st.organization_id = o.id
+    WHERE (
+      ${includeRevoked}
+      OR NOT (
+        CASE
+          WHEN own.id IS NULL THEN o.suspended_at IS NOT NULL
+          ELSE own.status = 'INACTIVE' AND own.auth_user_id IS NULL
+        END
+      )
+    )
+    ORDER BY o.created_at DESC
+  `)) as unknown as PlatformOwnerRow[];
 
-  const stationRows = orgIds.length
-    ? await db
-        .select({
-          organizationId: schema.stations.organizationId,
-          onboardingStatus: schema.stations.onboardingStatus,
-          isActive: schema.stations.isActive,
-        })
-        .from(schema.stations)
-        .where(inArray(schema.stations.organizationId, orgIds))
-    : [];
-
-  const stationCounts = new Map<string, { total: number; ready: number }>();
-  for (const s of stationRows) {
-    const bucket = stationCounts.get(s.organizationId) ?? { total: 0, ready: 0 };
-    bucket.total += 1;
-    if (s.onboardingStatus === 'READY_FOR_OPERATIONS' && s.isActive) bucket.ready += 1;
-    stationCounts.set(s.organizationId, bucket);
-  }
-
-  const admin =
-    c.env.SUPABASE_URL && c.env.SUPABASE_SECRET_KEY
-      ? new SupabaseAdmin({ url: c.env.SUPABASE_URL, secretKey: c.env.SUPABASE_SECRET_KEY })
+  const data = rows.map((row) => {
+    const authUser = row.owner_auth_user_id
+      ? {
+          email_confirmed_at: toIsoString(row.email_confirmed_at),
+          invited_at: toIsoString(row.invited_at),
+          last_sign_in_at: toIsoString(row.last_sign_in_at),
+          banned_until: toIsoString(row.banned_until),
+        }
       : null;
 
-  const data = await Promise.all(
-    orgs.map(async (org) => {
-      const owner = ownersByOrg.get(org.id) ?? null;
-      let authUser: Awaited<ReturnType<SupabaseAdmin['getUserById']>> | null = null;
-      if (admin && owner?.authUserId) {
-        try {
-          authUser = await admin.getUserById(owner.authUserId);
-        } catch {
-          authUser = null;
-        }
-      }
-      const stations = stationCounts.get(org.id) ?? { total: 0, ready: 0 };
-      return {
-        organizationId: org.id,
-        organizationName: org.name,
-        subscriptionPlan: org.subscriptionPlan,
-        subscriptionStatus: org.subscriptionStatus,
-        createdAt: org.createdAt,
-        isDemo: org.isDemo,
-        demoExpiresAt: org.demoExpiresAt?.toISOString() ?? null,
-        owner: owner
-          ? {
-              userId: owner.id,
-              authUserId: owner.authUserId,
-              email: owner.email,
-              fullName: owner.fullName,
-              userStatus: owner.status,
-              emailConfirmedAt: authUser?.email_confirmed_at ?? null,
-              invitedAt: authUser?.invited_at ?? null,
-              lastSignInAt: authUser?.last_sign_in_at ?? null,
-              bannedUntil: authUser?.banned_until ?? null,
-              status: deriveOwnerStatus(owner.status, authUser),
-            }
-          : null,
-        stationCount: stations.total,
-        readyStationCount: stations.ready,
-      };
-    }),
-  );
+    return {
+      organizationId: row.organization_id,
+      organizationName: row.organization_name,
+      subscriptionPlan: row.subscription_plan,
+      subscriptionStatus: row.subscription_status,
+      createdAt: row.created_at,
+      isDemo: row.is_demo,
+      demoExpiresAt: toIsoString(row.demo_expires_at),
+      owner: row.owner_user_id
+        ? {
+            userId: row.owner_user_id,
+            authUserId: row.owner_auth_user_id,
+            email: row.owner_email,
+            fullName: row.owner_full_name,
+            userStatus: row.owner_user_status,
+            emailConfirmedAt: authUser?.email_confirmed_at ?? null,
+            invitedAt: authUser?.invited_at ?? null,
+            lastSignInAt: authUser?.last_sign_in_at ?? null,
+            bannedUntil: authUser?.banned_until ?? null,
+            status: deriveOwnerStatus(row.owner_user_status ?? '', authUser),
+          }
+        : null,
+      stationCount: Number(row.station_count ?? 0),
+      readyStationCount: Number(row.ready_station_count ?? 0),
+    };
+  });
 
   return c.json({ success: true, data });
 });
