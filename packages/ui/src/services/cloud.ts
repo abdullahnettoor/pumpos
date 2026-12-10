@@ -34,6 +34,7 @@ import {
   TankVariationReport,
   DebtorsAgeingReport,
   CreditorsAgeingReport,
+  DailyDebtorsPayablesReport,
   BusinessDayList,
   InsightsAttendantVariance,
   InsightsCreditHealth,
@@ -1195,6 +1196,23 @@ export class CloudShiftService {
     if (filters.supplierId) query.set('supplierId', filters.supplierId);
     if (filters.bucket) query.set('bucket', filters.bucket);
     return request<CreditorsAgeingReport>(`/reports/creditors-ageing?${query.toString()}`);
+  }
+
+  async getDailyDebtorsPayables(filters: {
+    stationId: string;
+    from?: string;
+    to?: string;
+    customerId?: string;
+    supplierId?: string;
+  }): Promise<DailyDebtorsPayablesReport> {
+    const query = new URLSearchParams({ stationId: filters.stationId });
+    if (filters.from) query.set('from', filters.from);
+    if (filters.to) query.set('to', filters.to);
+    if (filters.customerId) query.set('customerId', filters.customerId);
+    if (filters.supplierId) query.set('supplierId', filters.supplierId);
+    return request<DailyDebtorsPayablesReport>(
+      `/reports/daily-debtors-payables?${query.toString()}`,
+    );
   }
 
   /**
