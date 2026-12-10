@@ -346,5 +346,8 @@ describe('GetDailyDebtorsPayables', () => {
       },
     );
     expect(res.success).toBe(false);
+    if (!res.success) {
+      expect(res.error.code).toBe('VALIDATION_ERROR');
+    }
   });
 });

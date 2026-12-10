@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  debtorStatusLabel,
   round2,
   type DailyDebtorStatementRow,
   type DailyDebtorsPayablesReport,
@@ -46,18 +47,16 @@ const PAYABLE_COLS: PCol[] = [
   { header: 'Days overdue', flex: 1.05, align: 'right', mono: true },
 ];
 
-const moneyOrAdv = (n: number) => (n < 0 ? { text: `Adv ${amt(-n)}`, color: C.success } : amt(n));
+const moneyOrAdv = (n: number) => (n < 0 ? `Adv ${amt(-n)}` : amt(n));
 
-function debtorRows(rows: DailyDebtorStatementRow[]): PRow[] {
+function debtorRows(rows: DailyDebtorStatementRow[], totalDebtors: number): PRow[] {
   const body: PRow[] = rows.map((r) => {
-    const status =
-      r.overLimit && r.overdue
-        ? { text: 'Over limit · Overdue', color: C.danger, bold: true }
-        : r.overLimit
-          ? { text: 'Over limit', color: C.danger, bold: true }
-          : r.overdue
-            ? { text: 'Overdue', color: C.amber, bold: true }
-            : { text: 'Within limit', color: C.muted };
+    const label = debtorStatusLabel(r.overLimit, r.overdue);
+    const status = r.overLimit
+      ? { text: label, color: C.danger, bold: true }
+      : r.overdue
+        ? { text: label, color: C.amber, bold: true }
+        : { text: label, color: C.muted };
     return {
       highlight: r.overLimit ? 'danger' : r.overdue ? 'warn' : undefined,
       cells: [
@@ -84,7 +83,7 @@ function debtorRows(rows: DailyDebtorStatementRow[]): PRow[] {
       amt(sum(rows, (r) => r.opening)),
       amt(sum(rows, (r) => r.creditSales)),
       amt(sum(rows, (r) => r.paymentsReceived)),
-      amt(sum(rows, (r) => r.closing)),
+      amt(totalDebtors),
       amt(sum(rows, (r) => r.ageing.d0_30)),
       amt(sum(rows, (r) => r.ageing.d31_60)),
       amt(sum(rows, (r) => r.ageing.d61_90)),
@@ -95,7 +94,7 @@ function debtorRows(rows: DailyDebtorStatementRow[]): PRow[] {
   return body;
 }
 
-function payableRows(rows: DailyPayableStatementRow[]): PRow[] {
+function payableRows(rows: DailyPayableStatementRow[], totalPayables: number): PRow[] {
   const payableOnly = rows.filter((r) => r.closing > 0);
   const body: PRow[] = rows.map((r) => ({
     highlight: r.daysOverdue > 0 ? 'danger' : undefined,
@@ -120,7 +119,7 @@ function payableRows(rows: DailyPayableStatementRow[]): PRow[] {
       amt(sum(payableOnly, (r) => r.opening)),
       amt(sum(payableOnly, (r) => r.purchases)),
       amt(sum(payableOnly, (r) => r.paymentsMade)),
-      amt(sum(payableOnly, (r) => r.closing)),
+      amt(totalPayables),
       '',
       '',
     ],
@@ -190,12 +189,10 @@ export const DailyDebtorsPayablesDoc: React.FC<DailyDebtorsPayablesDocProps> = (
               {
                 l: 'Net position (Debtors − Payables)',
                 v: rs0(summary.netPosition),
-                c: summary.netPosition >= 0 ? C.success : C.danger,
               },
               {
                 l: 'Change from yesterday',
                 v: deltaLabel,
-                c: deltaNet > 0 ? C.amber : deltaNet < 0 ? C.success : C.muted,
               },
             ]}
           />
@@ -206,11 +203,11 @@ export const DailyDebtorsPayablesDoc: React.FC<DailyDebtorsPayablesDocProps> = (
             points={report.dailyTrend}
           />
           <SectionTitle>A. Debtors — receivables from customers</SectionTitle>
-          <PTable cols={DEBTOR_COLS} rows={debtorRows(report.debtors)} />
+          <PTable cols={DEBTOR_COLS} rows={debtorRows(report.debtors, summary.totalDebtors)} />
         </React.Fragment>,
         <React.Fragment key="p2">
           <SectionTitle>B. Payables — amounts owed to suppliers</SectionTitle>
-          <PTable cols={PAYABLE_COLS} rows={payableRows(report.payables)} />
+          <PTable cols={PAYABLE_COLS} rows={payableRows(report.payables, summary.totalPayables)} />
         </React.Fragment>,
       ]}
     />

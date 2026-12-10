@@ -326,11 +326,15 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
                 label: 'Sundry creditors',
                 concept: 'ledgers',
               } satisfies ReportsNavItem<ReportsTab>,
-              {
-                id: 'daily-debtors-payables',
-                label: 'Debtors & payables',
-                concept: 'ledgers',
-              } satisfies ReportsNavItem<ReportsTab>,
+              ...(can(principalFor(userRole), 'accounts.manage')
+                ? [
+                    {
+                      id: 'daily-debtors-payables',
+                      label: 'Debtors & payables',
+                      concept: 'ledgers',
+                    } satisfies ReportsNavItem<ReportsTab>,
+                  ]
+                : []),
             ]
           : []),
         { id: 'invoices', label: 'Invoices', concept: 'invoices' },
@@ -402,9 +406,11 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
             <CreditorsAgeingPanel station={selectedStation} />
           )}
 
-          {activeTab === 'daily-debtors-payables' && isFeatureEnabled('reports.wave3') && (
-            <DailyDebtorsPayablesPanel station={selectedStation} clock={clock} />
-          )}
+          {activeTab === 'daily-debtors-payables' &&
+            isFeatureEnabled('reports.wave3') &&
+            can(principalFor(userRole), 'accounts.manage') && (
+              <DailyDebtorsPayablesPanel station={selectedStation} clock={clock} />
+            )}
 
           {activeTab === 'pnl' && can(principalFor(userRole), 'finance.viewProfitLoss') && (
             <ProfitLossView selectedStation={selectedStation} />

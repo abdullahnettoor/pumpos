@@ -49,3 +49,10 @@ export interface DailyDebtorsPayablesReport {
   debtors: DailyDebtorStatementRow[];
   payables: DailyPayableStatementRow[];
 }
+
+export function debtorStatusLabel(overLimit: boolean, overdue: boolean): string {
+  if (overLimit && overdue) return 'Over limit · Overdue';
+  if (overLimit) return 'Over limit';
+  if (overdue) return 'Overdue';
+  return 'Within limit';
+}

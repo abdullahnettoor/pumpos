@@ -45,7 +45,6 @@ export class DrizzleDailyDebtorsPayablesReader implements DailyDebtorsPayablesRe
       WHERE bd.organization_id = ${q.organizationId}
         AND bd.station_id = ${q.stationId}
         AND ct.organization_id = ${q.organizationId}
-        AND ct.amount > 0
         AND ${onCustomerLedger('ct')}
         AND bd.business_date <= ${q.to}
         ${q.customerId ? sql`AND ct.customer_id = ${q.customerId}` : sql``}
@@ -105,7 +104,6 @@ export class DrizzleDailyDebtorsPayablesReader implements DailyDebtorsPayablesRe
         FROM customers cu
         LEFT JOIN movement m ON m.customer_id = cu.id
         WHERE cu.organization_id = ${q.organizationId}
-          AND cu.is_active
           AND (m.customer_id IS NOT NULL OR EXISTS (SELECT 1 FROM bills b WHERE b.customer_id = cu.id))
           ${q.customerId ? sql`AND cu.id = ${q.customerId}` : sql``}
         ORDER BY cu.name, cu.id`),
@@ -139,7 +137,6 @@ export class DrizzleDailyDebtorsPayablesReader implements DailyDebtorsPayablesRe
         FROM suppliers su
         LEFT JOIN movement m ON m.supplier_id = su.id
         WHERE su.organization_id = ${q.organizationId}
-          AND su.is_active
           AND (m.supplier_id IS NOT NULL OR EXISTS (SELECT 1 FROM bills b WHERE b.supplier_id = su.id))
           ${q.supplierId ? sql`AND su.id = ${q.supplierId}` : sql``}
         ORDER BY su.name, su.id`),
