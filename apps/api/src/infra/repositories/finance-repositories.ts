@@ -15,6 +15,7 @@ import type {
 function toExpense(r: typeof schema.expenses.$inferSelect): Expense {
   return {
     id: r.id,
+    documentNumber: r.documentNumber,
     organizationId: r.organizationId,
     stationId: r.stationId,
     entryDate: r.entryDate,
@@ -44,6 +45,7 @@ export class DrizzleExpenseRepository implements ExpenseRepository {
       .insert(schema.expenses)
       .values({
         id: e.id,
+        documentNumber: e.documentNumber,
         organizationId: e.organizationId,
         stationId: e.stationId,
         entryDate: e.entryDate,
@@ -74,6 +76,7 @@ export class DrizzleExpenseRepository implements ExpenseRepository {
 function toIncome(r: typeof schema.otherIncome.$inferSelect): OtherIncome {
   return {
     id: r.id,
+    documentNumber: r.documentNumber,
     organizationId: r.organizationId,
     stationId: r.stationId,
     entryDate: r.entryDate,
@@ -117,6 +120,7 @@ export class DrizzleIncomeRepository implements IncomeRepository {
       .insert(schema.otherIncome)
       .values({
         id: i.id,
+        documentNumber: i.documentNumber,
         organizationId: i.organizationId,
         stationId: i.stationId,
         entryDate: i.entryDate,

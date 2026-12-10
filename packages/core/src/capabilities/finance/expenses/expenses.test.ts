@@ -16,12 +16,15 @@ class ExpenseRepo implements ExpenseRepository {
   }
 }
 
+const docNumbers = { next: async (type: string) => `${type}-000001` };
+
 function record(expenses: ExpenseRepo, input: Record<string, unknown>) {
   const { store, events } = eventBus();
   const result = new RecordExpense({
     references: { exists: async () => true },
     expenses,
     accounts: new AccountRepo(),
+    docNumbers,
     events,
   }).execute(
     { categoryId: 'cat', amount: 250, fundingAccountId: 'petty', ...input } as any,
@@ -43,6 +46,7 @@ describe('RecordExpense (Office Record, ADR 0005)', () => {
       entryDate: '2026-03-15',
       fundingAccountId: 'petty',
       amount: '250',
+      documentNumber: 'EXPENSE-000001',
     });
     expect(r.data).not.toHaveProperty('shiftId');
     expect(r.data).not.toHaveProperty('businessDayId');

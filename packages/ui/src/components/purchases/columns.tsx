@@ -280,6 +280,14 @@ export function buildSupplierColumns(
 
 /** The Payments ledger: entry date, supplier, notes, Funding Account, amount. */
 export const PAYMENT_COLUMNS: TableColumn<SupplierPaymentRow>[] = [
+  {
+    id: 'documentNumber',
+    header: 'Voucher',
+    kind: 'text',
+    value: (r) => r.documentNumber,
+    cell: (r) => <span className="font-mono text-ink-muted">{r.documentNumber || '—'}</span>,
+    width: '12%',
+  },
   { id: 'entryDate', header: 'Entry date', kind: 'date', value: (r) => r.entryDate, width: '14%' },
   {
     id: 'supplier',

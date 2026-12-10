@@ -69,6 +69,7 @@ export class DrizzleSupplierTransactionRepository implements SupplierTransaction
   async save(t: SupplierTransaction): Promise<void> {
     await this.db.insert(schema.supplierTransactions).values({
       id: t.id,
+      documentNumber: t.documentNumber ?? '',
       organizationId: t.organizationId,
       stationId: t.stationId,
       entryDate: t.entryDate,

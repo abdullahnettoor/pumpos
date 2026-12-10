@@ -685,6 +685,7 @@ describe('RecordSupplierPayment (Office Record, ADR 0005)', () => {
       supplierTxns,
       suppliers: new SupplierRepo([supplier()]),
       accounts: new AccountRepo(),
+      docNumbers: { next: async (type: string) => `${type}-000001` },
       events,
     }).execute({ supplierId: 'sup-1', amount: 10000, ...input } as any, officeCtx());
     return { result, supplierTxns, store };
@@ -699,6 +700,7 @@ describe('RecordSupplierPayment (Office Record, ADR 0005)', () => {
       stationId: 'st-1',
       entryDate: '2026-03-15',
       fundingAccountId: 'hdfc',
+      documentNumber: 'SUPPLIER_PAYMENT-000001',
     });
     expect(store.events.map((e) => e.eventType)).toEqual([
       BusinessEvents.SUPPLIER_PAID,

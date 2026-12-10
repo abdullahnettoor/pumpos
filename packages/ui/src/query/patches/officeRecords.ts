@@ -104,6 +104,7 @@ export function collectionRow(answer: AnsweredRecord, labels: RecordLabels): Row
 export function supplierPaymentRow(answer: AnsweredRecord, labels: RecordLabels): Row {
   return {
     id: answer.id,
+    documentNumber: answer.documentNumber ?? null,
     stationId: answer.stationId,
     supplierId: answer.supplierId,
     entryDate: answer.entryDate,

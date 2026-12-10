@@ -10,6 +10,7 @@ import {
   requireTenantReference,
 } from '../../../kernel/index.js';
 import type {
+  DocumentNumberGenerator,
   EventPublisher,
   ExecutionContext,
   Result,
@@ -26,6 +27,7 @@ import { OFFICE_ACCOUNT_TYPES, resolveOfficeEntry } from '../office-entry.js';
  */
 export interface Expense {
   id: string;
+  documentNumber: string;
   organizationId: string;
   stationId: string;
   entryDate: string;
@@ -66,6 +68,7 @@ export interface RecordExpenseDeps {
   references: TenantReferenceReader;
   expenses: ExpenseRepository;
   accounts: FinancialAccountRepository;
+  docNumbers: DocumentNumberGenerator;
   events: EventPublisher;
 }
 
@@ -93,8 +96,10 @@ export class RecordExpense implements UseCase<RecordExpenseCommand, Expense> {
     const { stationId, entryDate, fundingAccount } = entry.data;
 
     const now = ctx.clock.now().toISOString();
+    const documentNumber = await this.deps.docNumbers.next('EXPENSE');
     const expense: Expense = {
       id: ctx.ids.newId(),
+      documentNumber,
       organizationId: ctx.organizationId,
       stationId,
       entryDate,

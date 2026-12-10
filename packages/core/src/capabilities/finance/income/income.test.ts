@@ -26,6 +26,8 @@ class CategoryRepo implements IncomeCategoryRepository {
     return this.rows.find((r) => r.id === id) ?? null;
   }
 }
+const docNumbers = { next: async (type: string) => `${type}-000001` };
+
 function ctx() {
   return officeCtx();
 }
@@ -38,6 +40,7 @@ describe('RecordIncome (Office Record, ADR 0005)', () => {
       references: { exists: async () => true },
       income,
       accounts: new AccountRepo(),
+      docNumbers,
       events,
     }).execute(
       { categoryId: 'cat-1', amount: 1500, fundingAccountId: 'hdfc', payer: 'Tanker Co' },
@@ -50,6 +53,7 @@ describe('RecordIncome (Office Record, ADR 0005)', () => {
       entryDate: '2026-03-15',
       fundingAccountId: 'hdfc',
       terminalId: null,
+      documentNumber: 'INCOME-000001',
     });
     const [event] = store.events;
     expect(event.eventType).toBe(BusinessEvents.INCOME_RECORDED);
@@ -66,6 +70,7 @@ describe('RecordIncome (Office Record, ADR 0005)', () => {
       income,
       accounts: new AccountRepo(),
       terminals: new TerminalLookup([terminal('pos-1')]),
+      docNumbers,
       events,
     }).execute(
       { categoryId: 'cat-1', amount: 800, terminalId: 'pos-1', paymentMethod: 'UPI' },
@@ -85,6 +90,7 @@ describe('RecordIncome (Office Record, ADR 0005)', () => {
       income: new IncomeRepo(),
       accounts: new AccountRepo(),
       terminals: new TerminalLookup([terminal('pos-1', { supportsUpi: false })]),
+      docNumbers,
       events,
     }).execute(
       { categoryId: 'cat-1', amount: 800, terminalId: 'pos-1', paymentMethod: 'UPI' },
@@ -100,6 +106,7 @@ describe('RecordIncome (Office Record, ADR 0005)', () => {
       references: { exists: async () => true },
       income,
       accounts: new AccountRepo(),
+      docNumbers,
       events,
     }).execute({ categoryId: 'cat-1', amount: 100, fundingAccountId: 'cash' }, ctx());
     if (!recorded.success) throw new Error('setup');
@@ -179,6 +186,7 @@ describe('RecordIncome tax capture', () => {
       income,
       accounts: new AccountRepo(),
       incomeCategories: new CategoryRepo([category({ gst_rate: 18 })]),
+      docNumbers,
       events: eventBus().events,
     }).execute(
       {
@@ -204,6 +212,7 @@ describe('RecordIncome tax capture', () => {
       references: { exists: async () => true },
       income,
       accounts: new AccountRepo(),
+      docNumbers,
       events: eventBus().events,
     }).execute(
       { stationId: 'st-1', categoryId: 'cat-1', amount: 500, fundingAccountId: 'hdfc' },

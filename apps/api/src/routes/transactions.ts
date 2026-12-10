@@ -63,7 +63,10 @@ import { authorizeShiftStation, findShiftStation } from '../infra/shift-station.
 import { authorizeRowStation, type BusinessDayAnchoredTable } from '../infra/row-station.js';
 import { lockStationInventory, runInTransaction } from '../infra/transaction.js';
 import { refreshShiftSummaryForShift } from '../infra/shift-summary-projection.js';
-import { TimestampDocumentNumberGenerator } from '../infra/doc-numbers.js';
+import {
+  SequenceDocumentNumberGenerator,
+  TimestampDocumentNumberGenerator,
+} from '../infra/doc-numbers.js';
 import {
   DrizzleCustomerRepository,
   DrizzleCustomerLedgerRepository,
@@ -529,6 +532,7 @@ transactionsRouter.get('/suppliers/:id/ledger', async (c) => {
   const list = await db
     .select({
       id: schema.supplierTransactions.id,
+      documentNumber: schema.supplierTransactions.documentNumber,
       transactionType: schema.supplierTransactions.transactionType,
       amount: schema.supplierTransactions.amount,
       fundingAccountId: schema.supplierTransactions.fundingAccountId,
@@ -1225,6 +1229,7 @@ transactionsRouter.post('/income', writePolicyGuard('POST /transactions/income')
       accounts: new DrizzleFinancialAccountRepository(tx),
       terminals: new DrizzlePaymentTerminalLookup(tx),
       incomeCategories: new DrizzleIncomeCategoryRepository(tx),
+      docNumbers: new SequenceDocumentNumberGenerator(tx, user.organizationId),
       events,
     }).execute(
       { ...body, supplierStateCode: supplierStateCode ?? undefined },
@@ -1282,6 +1287,7 @@ transactionsRouter.get('/income', async (c) => {
   const rows = await db
     .select({
       id: schema.otherIncome.id,
+      documentNumber: schema.otherIncome.documentNumber,
       amount: schema.otherIncome.amount,
       categoryId: schema.otherIncome.categoryId,
       categoryName: schema.incomeCategories.name,
@@ -1397,6 +1403,7 @@ transactionsRouter.post('/expenses', writePolicyGuard('POST /transactions/expens
       references: new DrizzleTenantReferenceReader(tx),
       expenses: new DrizzleExpenseRepository(tx),
       accounts: new DrizzleFinancialAccountRepository(tx),
+      docNumbers: new SequenceDocumentNumberGenerator(tx, user.organizationId),
       events,
     }).execute(body, buildContext(user, { stationId: office.stationId, ...office.clock }));
     if (r.success) await new LedgerPostingService(tx).postExpense(r.data);
@@ -1658,6 +1665,7 @@ transactionsRouter.post(
           supplierTxns: new DrizzleSupplierTransactionRepository(tx),
           suppliers: new DrizzleSupplierRepository(tx),
           accounts: new DrizzleFinancialAccountRepository(tx),
+          docNumbers: new SequenceDocumentNumberGenerator(tx, user.organizationId),
           events,
         }).execute(
           {
@@ -1710,6 +1718,7 @@ transactionsRouter.post(
         supplierTxns: new DrizzleSupplierTransactionRepository(tx),
         suppliers: new DrizzleSupplierRepository(tx),
         accounts: new DrizzleFinancialAccountRepository(tx),
+        docNumbers: new SequenceDocumentNumberGenerator(tx, user.organizationId),
         events,
       }).execute(body, buildContext(user, { stationId: office.stationId, ...office.clock }));
       if (r.success) await new LedgerPostingService(tx).postSupplierPayment(r.data);
@@ -2257,6 +2266,7 @@ transactionsRouter.get('/supplier-payments', async (c) => {
   const rows = await db
     .select({
       id: t.id,
+      documentNumber: t.documentNumber,
       stationId: t.stationId,
       supplierId: t.supplierId,
       entryDate: t.entryDate,
@@ -2433,6 +2443,7 @@ transactionsRouter.get('/money-movements', async (c) => {
     db
       .select({
         id: schema.collections.id,
+        documentNumber: schema.collections.documentNumber,
         amount: schema.collections.amount,
         accountType: schema.financialAccounts.accountType,
         createdAt: schema.collections.createdAt,
@@ -2455,6 +2466,7 @@ transactionsRouter.get('/money-movements', async (c) => {
     db
       .select({
         id: schema.expenses.id,
+        documentNumber: schema.expenses.documentNumber,
         amount: schema.expenses.amount,
         accountType: schema.financialAccounts.accountType,
         description: schema.expenses.description,
@@ -2475,6 +2487,7 @@ transactionsRouter.get('/money-movements', async (c) => {
     db
       .select({
         id: schema.supplierTransactions.id,
+        documentNumber: schema.supplierTransactions.documentNumber,
         amount: schema.supplierTransactions.amount,
         accountType: schema.financialAccounts.accountType,
         notes: schema.supplierTransactions.notes,
@@ -2504,6 +2517,7 @@ transactionsRouter.get('/money-movements', async (c) => {
 
   type Movement = {
     id: string;
+    documentNumber: string;
     date: string;
     createdAt: any;
     account: Bucket;
@@ -2517,6 +2531,7 @@ transactionsRouter.get('/money-movements', async (c) => {
   for (const r of collectionRows) {
     movements.push({
       id: r.id,
+      documentNumber: r.documentNumber,
       date: r.entryDate,
       createdAt: r.createdAt,
       account: bucketOf(r.accountType),
@@ -2529,6 +2544,7 @@ transactionsRouter.get('/money-movements', async (c) => {
   for (const r of expenseRows) {
     movements.push({
       id: r.id,
+      documentNumber: r.documentNumber,
       date: r.entryDate,
       createdAt: r.createdAt,
       account: bucketOf(r.accountType),
@@ -2541,6 +2557,7 @@ transactionsRouter.get('/money-movements', async (c) => {
   for (const r of paymentRows) {
     movements.push({
       id: r.id,
+      documentNumber: r.documentNumber,
       date: r.entryDate,
       createdAt: r.createdAt,
       account: bucketOf(r.accountType),
