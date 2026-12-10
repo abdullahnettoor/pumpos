@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { drawerProductCash, reconcileDrawer } from '@pump/shared';
+import { denominationCountSchema, drawerProductCash, reconcileDrawer } from '@pump/shared';
 import {
   BusinessEvents,
   err,
@@ -24,6 +24,8 @@ export interface RecordHandoverCommand {
   attendantId: string;
   duId: string;
   cashHandedOver: number | string;
+  /** Note and coin counts behind the handed-over cash. */
+  denominationCount?: Record<string, number> | null;
   /** Cash taken from this Drawer mid-shift (e.g. to the safe). Default 0. */
   cashDrops?: number | string;
   cardHandedOver?: number | string;
@@ -79,6 +81,7 @@ const commandSchema = z
     attendantId: z.string().min(1),
     duId: z.string().min(1),
     cashHandedOver: amount,
+    denominationCount: denominationCountSchema.nullable().optional(),
     cashDrops: amount.optional(),
     cardHandedOver: amount.optional(),
     upiHandedOver: amount.optional(),
@@ -354,6 +357,7 @@ export class RecordHandover implements UseCase<RecordHandoverCommand, RecordHand
       cashDrops: String(cashDrops),
       expectedCash: String(expectedCash),
       varianceAmount: String(varianceAmount),
+      denominationCount: cmd.denominationCount ?? null,
       createdAt: now,
     };
     const entries: HandoverTerminalEntry[] = submittedTerminals.map((entry) => ({

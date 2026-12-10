@@ -120,7 +120,13 @@ export const HandoverPanel: React.FC<{
   // Cash denomination counter (bottom sheet): which DU's sheet is open + per-DU
   // counts (parent-held so re-opening preserves them; future backend = drop-in).
   const [sheetDuId, setSheetDuId] = useState<string | null>(null);
-  const [cashBreakdownByDu, setCashBreakdownByDu] = useState<Record<string, CashBreakdown>>({});
+  const [cashBreakdownByDu, setCashBreakdownByDu] = useState<Record<string, CashBreakdown>>(() =>
+    Object.fromEntries(
+      dus
+        .filter((du) => du.handover?.denominationCount)
+        .map((du) => [du.duId, du.handover!.denominationCount!]),
+    ),
+  );
 
   /**
    * The attendant's entry for each DU: what they have typed, falling back to
@@ -298,6 +304,7 @@ export const HandoverPanel: React.FC<{
     attendantId,
     stationId,
     aggregateNonCashAllowed,
+    cashBreakdownByDu,
     merchRows,
     merchNonCash,
     hasErrors: formInvalid,
@@ -345,7 +352,15 @@ export const HandoverPanel: React.FC<{
   };
   const setTesting = (duId: string, nozzleId: string, v: string) =>
     editForm(duId, (f) => ({ ...f, testing: { ...f.testing, [nozzleId]: v } }));
-  const setCash = (duId: string, v: string) => editForm(duId, (f) => ({ ...f, cash: v }));
+  const setCash = (duId: string, v: string) => {
+    setCashBreakdownByDu((prev) => {
+      if (!prev[duId]) return prev;
+      const next = { ...prev };
+      delete next[duId];
+      return next;
+    });
+    editForm(duId, (f) => ({ ...f, cash: v }));
+  };
   const setDrops = (duId: string, v: string) => editForm(duId, (f) => ({ ...f, drops: v }));
   const setAggregate = (duId: string, field: 'aggregateCard' | 'aggregateUpi', v: string) => {
     clearZeroTerminalsConfirmation();

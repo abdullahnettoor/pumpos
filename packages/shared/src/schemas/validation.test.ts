@@ -183,6 +183,16 @@ describe('Validation Schemas Tests', () => {
       expect(attendantHandoverSchema.safeParse(valid).success).toBe(true);
     });
 
+    it('accepts whole non-negative denomination counts', () => {
+      expect(
+        attendantHandoverSchema.safeParse({ ...valid, denominationCount: { '500': 3, '100': 8 } })
+          .success,
+      ).toBe(true);
+      expect(
+        attendantHandoverSchema.safeParse({ ...valid, denominationCount: { '500': 1.5 } }).success,
+      ).toBe(false);
+    });
+
     it.each([
       'expectedSales',
       'varianceAmount',
@@ -196,6 +206,21 @@ describe('Validation Schemas Tests', () => {
   });
 
   describe('shiftCloseSchema', () => {
+    it('accepts whole non-negative denomination counts', () => {
+      const base = {
+        closingCash: 100,
+        nozzleReadings: [
+          { nozzleId: '550e8400-e29b-41d4-a716-446655440003', closingReading: 1300 },
+        ],
+      };
+      expect(shiftCloseSchema.safeParse({ ...base, denominationCount: { '500': 2 } }).success).toBe(
+        true,
+      );
+      expect(
+        shiftCloseSchema.safeParse({ ...base, denominationCount: { '500': -1 } }).success,
+      ).toBe(false);
+    });
+
     it('rejects Tank Dip input because dips are recorded after close as a separate action', () => {
       const result = shiftCloseSchema.safeParse({
         closingCash: 100,

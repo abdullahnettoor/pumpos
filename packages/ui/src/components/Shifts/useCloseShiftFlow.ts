@@ -404,6 +404,8 @@ export function useCloseShiftFlow(input: CloseShiftFlowInput) {
       // refuses an edited retry) rather than closing twice.
       const payload = {
         closingCash: draft.closingCash,
+        denominationCount:
+          Object.keys(draft.cashBreakdown).length > 0 ? draft.cashBreakdown : undefined,
         nozzleReadings,
         ...(closeDropEntries.length > 0 ? { closeCashDrops: closeDropEntries } : {}),
       };

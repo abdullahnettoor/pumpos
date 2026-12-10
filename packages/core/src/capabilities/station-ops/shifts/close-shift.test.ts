@@ -322,7 +322,10 @@ describe('CloseShift', () => {
       stockMovements: new StockWriter(),
       summaries: new SummaryWriter(),
       events: new InProcessEventDispatcher({ store: new InMemoryEventStore() }),
-    }).execute({ shiftId: 'sh-1', closingCash: 9050 }, makeContext());
+    }).execute(
+      { shiftId: 'sh-1', closingCash: 9050, denominationCount: { '500': 18, '50': 1 } },
+      makeContext(),
+    );
     expect(result.success).toBe(true);
     if (!result.success) return;
     // 1750 floats + 9300 cash sales − 2000 dropped = 9050, the Σ of the Drawers.
@@ -336,6 +339,7 @@ describe('CloseShift', () => {
     expect(drawers.reduce((s, d) => s + d.expectedCash, 0)).toBe(9050);
     // The ledger still receives true cash sales, never the floats.
     expect(result.data.cashSales).toBe(9300);
+    expect(result.data.shift.denominationCount).toEqual({ '500': 18, '50': 1 });
   });
 
   it('finalizes readings, records sale movement, reconciles drawer (variance 0)', async () => {

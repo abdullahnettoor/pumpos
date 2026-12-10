@@ -512,7 +512,12 @@ export const CashCountStep: React.FC<CashCountStepProps> = ({
             autoFocus
             invalid={!!errors.closingCash}
             className="flex-1 text-right font-mono"
-            {...register('closingCash')}
+            {...register('closingCash', {
+              onChange: (event) => {
+                onDraftChange({ cashBreakdown: {} });
+                return event;
+              },
+            })}
           />
           <CashCountPopover
             breakdown={draft.cashBreakdown}
