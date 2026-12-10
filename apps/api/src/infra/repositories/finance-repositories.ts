@@ -1,5 +1,5 @@
 import { and, eq, ne, sql } from 'drizzle-orm';
-import { headNatureOf } from '@pump/shared';
+import { categoryKindOf } from '@pump/shared';
 import { schema, type DbClient, type DbExecutor } from '@pump/db';
 import type {
   Expense,
@@ -172,7 +172,8 @@ export class DrizzleIncomeCategoryRepository implements IncomeCategoryRepository
       id: r.id,
       organizationId: r.organizationId,
       name: r.name,
-      nature: headNatureOf(r.nature),
+      nature: categoryKindOf(r.kind ?? r.nature),
+      kind: categoryKindOf(r.kind ?? r.nature),
       taxConfig: (r.taxConfig as Record<string, unknown> | null) ?? null,
       isSystem: r.isSystem,
       isActive: r.isActive,
@@ -194,7 +195,8 @@ export class DrizzleExpenseHeadRepository implements HeadRepository {
       id: r.id,
       organizationId: r.organizationId,
       name: r.name,
-      nature: headNatureOf(r.nature),
+      nature: categoryKindOf(r.kind ?? r.nature),
+      kind: categoryKindOf(r.kind ?? r.nature),
       isSystem: r.isSystem,
     };
   }
@@ -221,12 +223,13 @@ export class DrizzleExpenseHeadRepository implements HeadRepository {
         id: head.id,
         organizationId: head.organizationId,
         name: head.name,
-        nature: head.nature,
+        nature: head.kind,
+        kind: head.kind,
         isSystem: head.isSystem,
       })
       .onConflictDoUpdate({
         target: schema.expenseCategories.id,
-        set: { name: head.name, nature: head.nature },
+        set: { name: head.name, nature: head.kind, kind: head.kind },
       });
   }
 }
@@ -245,7 +248,8 @@ export class DrizzleIncomeHeadRepository implements HeadRepository {
       id: r.id,
       organizationId: r.organizationId,
       name: r.name,
-      nature: headNatureOf(r.nature),
+      nature: categoryKindOf(r.kind ?? r.nature),
+      kind: categoryKindOf(r.kind ?? r.nature),
       isSystem: r.isSystem,
       taxConfig: (r.taxConfig as Record<string, unknown> | null) ?? null,
       isActive: r.isActive,
@@ -270,7 +274,8 @@ export class DrizzleIncomeHeadRepository implements HeadRepository {
   async save(head: Head): Promise<void> {
     const values = {
       name: head.name,
-      nature: head.nature,
+      nature: head.kind,
+      kind: head.kind,
       taxConfig: head.taxConfig ?? null,
       isActive: head.isActive ?? true,
     };

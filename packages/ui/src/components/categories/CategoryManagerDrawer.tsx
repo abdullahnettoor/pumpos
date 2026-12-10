@@ -163,7 +163,7 @@ export const CategoryManagerDrawer: React.FC<CategoryManagerDrawerProps> = ({
     setEditName(c.name);
     setEditGst(gstStr(c));
     setEditHsn(hsnStr(c));
-    setEditNature(headNatureOf(c.nature));
+    setEditNature(headNatureOf(c.kind ?? c.nature));
   };
   const cancelEdit = () => {
     setEditingId(null);
@@ -306,7 +306,7 @@ export const CategoryManagerDrawer: React.FC<CategoryManagerDrawerProps> = ({
                       )}
                     </div>
                     <Chip tone="neutral" size="xs">
-                      {HEAD_NATURE_LABEL[headNatureOf(c.nature)]}
+                      {HEAD_NATURE_LABEL[headNatureOf(c.kind ?? c.nature)]}
                     </Chip>
                     {c.isSystem && (
                       <Chip tone="neutral" size="xs">

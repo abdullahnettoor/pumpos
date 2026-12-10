@@ -118,6 +118,7 @@ const category = (taxConfig: Record<string, unknown> | null): IncomeCategory => 
   organizationId: 'org-1',
   name: 'Tanker Rental',
   nature: 'INDIRECT',
+  kind: 'INDIRECT',
   taxConfig,
   isSystem: false,
   isActive: true,

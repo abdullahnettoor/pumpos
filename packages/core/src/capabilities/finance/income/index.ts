@@ -31,6 +31,7 @@ export interface IncomeCategory {
   organizationId: string;
   name: string;
   nature: HeadNature;
+  kind: HeadNature;
   taxConfig: Record<string, unknown> | null;
   isSystem: boolean;
   isActive: boolean;

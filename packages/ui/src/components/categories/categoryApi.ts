@@ -14,20 +14,38 @@ export interface CategoryWriteOptions {
   taxConfig?: CategoryTax;
   /** The head's Type, Direct or Indirect. Left out, the server keeps / defaults to Indirect. */
   nature?: HeadNature;
+  /** Canonical alias for nature. */
+  kind?: HeadNature;
 }
 
 /** The one create/rename path for expense and income categories. */
 export const CATEGORY_API = {
   expense: {
-    create: (name: string, { nature }: CategoryWriteOptions = {}) =>
-      service.createExpenseCategory({ name, ...(nature && { nature }) }),
-    update: (id: string, name: string, { nature }: CategoryWriteOptions = {}) =>
-      service.updateExpenseCategory(id, { name, ...(nature && { nature }) }),
+    create: (name: string, { nature, kind }: CategoryWriteOptions = {}) => {
+      const type = kind ?? nature;
+      return service.createExpenseCategory({ name, ...(type && { nature: type, kind: type }) });
+    },
+    update: (id: string, name: string, { nature, kind }: CategoryWriteOptions = {}) => {
+      const type = kind ?? nature;
+      return service.updateExpenseCategory(id, { name, ...(type && { nature: type, kind: type }) });
+    },
   },
   income: {
-    create: (name: string, { taxConfig, nature }: CategoryWriteOptions = {}) =>
-      service.createIncomeCategory({ name, taxConfig, ...(nature && { nature }) }),
-    update: (id: string, name: string, { taxConfig, nature }: CategoryWriteOptions = {}) =>
-      service.updateIncomeCategory(id, { name, taxConfig, ...(nature && { nature }) }),
+    create: (name: string, { taxConfig, nature, kind }: CategoryWriteOptions = {}) => {
+      const type = kind ?? nature;
+      return service.createIncomeCategory({
+        name,
+        taxConfig,
+        ...(type && { nature: type, kind: type }),
+      });
+    },
+    update: (id: string, name: string, { taxConfig, nature, kind }: CategoryWriteOptions = {}) => {
+      const type = kind ?? nature;
+      return service.updateIncomeCategory(id, {
+        name,
+        taxConfig,
+        ...(type && { nature: type, kind: type }),
+      });
+    },
   },
 } as const;

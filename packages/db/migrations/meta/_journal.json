@@ -169,6 +169,27 @@
       "when": 1796824724191,
       "tag": "0023_keen_gateway",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796842675495,
+      "tag": "0024_needy_young_avengers",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796842688006,
+      "tag": "0025_734_category_kind_backfill",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796842703965,
+      "tag": "0026_734_category_kind_sync",
+      "breakpoints": true
     }
   ]
 }
