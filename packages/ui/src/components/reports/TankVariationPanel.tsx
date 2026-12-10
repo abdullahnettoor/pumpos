@@ -665,7 +665,7 @@ export const TankVariationPanel: React.FC<TankVariationPanelProps> = ({
                     </Select>
                   ) : null}
                 </div>
-                <Panel flush={chartPoints.length > 0}>
+                <Panel className="p-4">
                   {chartPoints.length > 0 ? (
                     <Suspense
                       fallback={<div className="h-[200px]" aria-label="Loading variance chart" />}

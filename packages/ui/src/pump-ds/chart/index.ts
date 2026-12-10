@@ -4,5 +4,5 @@ export { TrendChart } from './TrendChart.js';
 export type { TrendChartProps, TrendSeries, TrendTone } from './TrendChart.js';
 export { ChartContainer } from './ChartContainer.js';
 export type { ChartContainerProps } from './ChartContainer.js';
-export { ChartTooltipContent } from './ChartTooltip.js';
+export { ChartTooltip, ChartTooltipContent } from './ChartTooltip.js';
 export type { ChartTooltipProps } from './ChartTooltip.js';

@@ -7,12 +7,11 @@ import {
   Line,
   ReferenceArea,
   ResponsiveContainer,
-  Tooltip as RechartsTooltip,
   XAxis,
   YAxis,
 } from 'recharts';
 import { ChartContainer } from './ChartContainer.js';
-import { ChartTooltipContent } from './ChartTooltip.js';
+import { ChartTooltip, ChartTooltipContent } from './ChartTooltip.js';
 
 export interface VariancePoint {
   label: string;
@@ -33,6 +32,10 @@ export function niceCeil(n: number): number {
   const p = 10 ** Math.floor(Math.log10(n));
   const m = n / p;
   return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
+}
+
+export function abnormalBandLabels(points: VariancePoint[]): string[] {
+  return points.filter((point) => point.abnormal).map((point) => point.label);
 }
 
 export function cumulative(values: number[]): number[] {
@@ -57,18 +60,19 @@ export const VarianceChart: React.FC<VarianceChartProps> = ({
     abnormal: point.abnormal,
   }));
   const fmt = (n: number) => `${n > 0 ? '+' : ''}${n}${unit ? ` ${unit}` : ''}`;
+  const bandLabels = new Set(abnormalBandLabels(points));
   const dailyMax = niceCeil(Math.max(...points.map((point) => Math.abs(point.value))));
 
   return (
     <ChartContainer aria-label={ariaLabel} className={className} height={height}>
-      <ResponsiveContainer width="100%" height={height}>
+      <ResponsiveContainer width="100%" height={height} initialDimension={{ width: 800, height }}>
         <ComposedChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
           {data.map((item, index) =>
-            item.abnormal ? (
+            bandLabels.has(item.label) ? (
               <ReferenceArea
                 key={`band-${index}`}
-                x1={data[index - 1]?.label ?? item.label}
-                x2={data[index + 1]?.label ?? item.label}
+                x1={item.label}
+                x2={item.label}
                 yAxisId="daily"
                 y1={-dailyMax}
                 y2={dailyMax}
@@ -91,14 +95,15 @@ export const VarianceChart: React.FC<VarianceChartProps> = ({
             axisLine={false}
             tickLine={false}
             width={72}
+            domain={[-dailyMax, dailyMax]}
           />
           <YAxis yAxisId="cumulative" orientation="right" hide domain={['auto', 'auto']} />
-          <RechartsTooltip
+          <ChartTooltip
             cursor={{ fill: 'var(--color-surface-alt)' }}
             content={({ active, payload, label }) => (
               <ChartTooltipContent
                 active={active}
-                label={String(label)}
+                label={label == null ? undefined : String(label)}
                 payload={payload?.map((item) => ({
                   name: typeof item.name === 'string' ? item.name : String(item.name ?? ''),
                   value: fmt(Number(item.value)),

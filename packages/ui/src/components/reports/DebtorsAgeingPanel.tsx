@@ -10,7 +10,6 @@ import {
   Panel,
   SectionHeader,
   Select,
-  StatusChip,
 } from '../../pump-ds/index.js';
 import type { DebtorAgeingRow, DebtorAgeingBill } from '@pump/shared';
 import { exportCsv, type CsvColumn } from '../../services/exportCsv.js';
@@ -37,16 +36,8 @@ const SUMMARY_COLUMNS: TableColumn<DebtorAgeingRow>[] = [
   {
     id: 'status',
     header: 'Status',
-    kind: 'text',
+    kind: 'status',
     value: (r) => (r.overLimit ? 'over-limit' : r.overdue ? 'overdue' : 'settled'),
-    cell: (r) =>
-      r.overLimit ? (
-        <StatusChip status="over-limit" />
-      ) : r.overdue ? (
-        <StatusChip status="overdue" />
-      ) : (
-        <StatusChip status="settled" />
-      ),
   },
 ];
 

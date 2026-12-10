@@ -5,12 +5,11 @@ import {
   Line,
   LineChart,
   ResponsiveContainer,
-  Tooltip as RechartsTooltip,
   XAxis,
   YAxis,
 } from 'recharts';
 import { ChartContainer } from './ChartContainer.js';
-import { ChartTooltipContent } from './ChartTooltip.js';
+import { ChartTooltip, ChartTooltipContent } from './ChartTooltip.js';
 
 export type TrendTone = 'brand' | 'warning' | 'danger' | 'info' | 'success';
 
@@ -52,7 +51,7 @@ export const TrendChart: React.FC<TrendChartProps> = ({
   }));
   return (
     <ChartContainer aria-label={ariaLabel} className={className} height={height}>
-      <ResponsiveContainer width="100%" height={height}>
+      <ResponsiveContainer width="100%" height={height} initialDimension={{ width: 800, height }}>
         <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
           <CartesianGrid stroke="var(--color-border-soft)" vertical={false} />
           <XAxis
@@ -68,9 +67,9 @@ export const TrendChart: React.FC<TrendChartProps> = ({
             tickLine={false}
             width={64}
           />
-          <RechartsTooltip
+          <ChartTooltip
             cursor={{ stroke: 'var(--color-border-strong)', strokeDasharray: '3 3' }}
-            content={<ChartTooltipContent />}
+            content={<ChartTooltipContent format={format} />}
           />
           <Legend />
           {series.map((item) => (

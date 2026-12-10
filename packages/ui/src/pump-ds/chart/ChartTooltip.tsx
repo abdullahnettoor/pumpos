@@ -16,10 +16,12 @@ export function ChartTooltipContent({
   active,
   payload,
   label,
+  format,
 }: {
   active?: boolean;
   payload?: ReadonlyArray<{ name?: string; value?: number | string; color?: string }>;
   label?: string | number;
+  format?: (value: number) => string;
 }) {
   if (!active || !payload?.length) return null;
   return (
@@ -41,12 +43,18 @@ export function ChartTooltipContent({
                     ? 'h-2 w-2 rounded-chip bg-success-fg'
                     : item.color?.includes('info')
                       ? 'h-2 w-2 rounded-chip bg-info-fg'
-                      : 'h-2 w-2 rounded-chip bg-brand'
+                      : item.color?.includes('warning')
+                        ? 'h-2 w-2 rounded-chip bg-warning-fg'
+                        : item.color?.includes('ink')
+                          ? 'h-2 w-2 rounded-chip bg-ink-default'
+                          : 'h-2 w-2 rounded-chip bg-brand'
               }
             />
             {item.name}
           </span>
-          <span className="font-mono tabular-nums text-ink-strong">{String(item.value)}</span>
+          <span className="font-mono tabular-nums text-ink-strong">
+            {typeof item.value === 'number' && format ? format(item.value) : String(item.value)}
+          </span>
         </div>
       ))}
     </div>

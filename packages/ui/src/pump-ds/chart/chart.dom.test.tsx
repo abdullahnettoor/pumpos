@@ -1,14 +1,67 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { afterEach, describe, expect, it } from 'vite-plus/test';
-import { cleanup, render } from '@testing-library/react';
-import { VarianceChart, cumulative, niceCeil } from './VarianceChart.js';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
+import { cleanup, render, waitFor } from '@testing-library/react';
+import { VarianceChart, abnormalBandLabels, cumulative, niceCeil } from './VarianceChart.js';
 import { TrendChart } from './TrendChart.js';
 import { ChartTooltipContent } from './ChartTooltip.js';
+
+beforeAll(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class ResizeObserver {
+      private callback: ResizeObserverCallback;
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+      }
+      observe(target: Element) {
+        this.callback(
+          [
+            {
+              target,
+              contentRect: { width: 800, height: 240 } as DOMRectReadOnly,
+            } as ResizeObserverEntry,
+          ],
+          this as unknown as globalThis.ResizeObserver,
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => 800);
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => 800);
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => 240);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => 240);
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    () =>
+      ({
+        width: 800,
+        height: 240,
+        top: 0,
+        left: 0,
+        right: 800,
+        bottom: 240,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect,
+  );
+});
 
 describe('chart helpers', () => {
   it('rounds axis tops to 1/2/5 steps', () => {
     expect([0, 0.7, 3, 38, 120, 6_42_448].map(niceCeil)).toEqual([1, 1, 5, 50, 200, 10_00_000]);
+  });
+
+  it('names only abnormal days for chart bands', () => {
+    expect(
+      abnormalBandLabels([
+        { label: '01 Oct', value: -1 },
+        { label: '02 Oct', value: -37, abnormal: true },
+        { label: '03 Oct', value: 2 },
+      ]),
+    ).toEqual(['02 Oct']);
   });
 
   it('keeps a running total to two decimals', () => {
@@ -19,7 +72,7 @@ describe('chart helpers', () => {
 describe('VarianceChart', () => {
   afterEach(cleanup);
 
-  it('renders responsive variance chart content', () => {
+  it('renders responsive variance chart content', async () => {
     const { container, getByLabelText } = render(
       <VarianceChart
         unit="L"
@@ -34,6 +87,13 @@ describe('VarianceChart', () => {
     expect(getByLabelText('Daily stock variance')).toBeTruthy();
     expect(getByLabelText('Daily stock variance').getAttribute('data-chart-height')).toBe('200');
     expect(container.textContent).not.toContain('undefined');
+    await waitFor(() => {
+      expect(container.querySelector('svg.recharts-surface')).toBeTruthy();
+      expect(container.querySelectorAll('.recharts-bar-rectangle').length).toBeGreaterThanOrEqual(
+        3,
+      );
+      expect(container.querySelector('.recharts-line-curve')).toBeTruthy();
+    });
   });
 
   it('renders nothing without points', () => {
@@ -47,19 +107,20 @@ describe('ChartTooltipContent', () => {
       <ChartTooltipContent
         active
         label="01 Oct"
-        payload={[{ name: 'Debtors', value: 1200, color: 'var(--color-danger-fg)' }]}
+        format={(value) => `₹${value}`}
+        payload={[{ name: 'Debtors', value: 1200, color: 'var(--color-warning-fg)' }]}
       />,
     );
     expect(getByText('Debtors')).toBeTruthy();
-    expect(getByText('1200')).toBeTruthy();
-    expect(container.querySelector('.bg-danger-fg')).toBeTruthy();
+    expect(getByText('₹1200')).toBeTruthy();
+    expect(container.querySelector('.bg-warning-fg')).toBeTruthy();
   });
 });
 
 describe('TrendChart', () => {
   afterEach(cleanup);
 
-  it('renders a labelled responsive multi-series chart', () => {
+  it('renders a labelled responsive multi-series chart', async () => {
     const { container, getByLabelText } = render(
       <TrendChart
         labels={['01 Oct', '02 Oct']}
@@ -75,6 +136,11 @@ describe('TrendChart', () => {
     expect(getByLabelText('Party balances')).toBeTruthy();
     expect(getByLabelText('Party balances').getAttribute('data-chart-height')).toBe('240');
     expect(container.textContent).not.toContain('undefined');
+    await waitFor(() => {
+      expect(container.querySelector('svg.recharts-surface')).toBeTruthy();
+      expect(container.querySelectorAll('.recharts-legend-item').length).toBeGreaterThanOrEqual(2);
+      expect(container.querySelector('.recharts-legend-wrapper')).toBeTruthy();
+    });
   });
 
   it('renders nothing without labels or series', () => {

@@ -10,7 +10,6 @@ import {
   Panel,
   SectionHeader,
   Select,
-  StatusChip,
 } from '../../pump-ds/index.js';
 import type {
   CreditorAgeingRow,
@@ -42,16 +41,8 @@ const SUMMARY_COLUMNS: TableColumn<CreditorAgeingRow>[] = [
   {
     id: 'status',
     header: 'Status',
-    kind: 'text',
+    kind: 'status',
     value: (r) => (r.overdue ? 'overdue' : r.advance > 0 ? 'overpaid' : 'settled'),
-    cell: (r) =>
-      r.overdue ? (
-        <StatusChip status="overdue" />
-      ) : r.advance > 0 ? (
-        <StatusChip status="overpaid" />
-      ) : (
-        <StatusChip status="settled" />
-      ),
   },
 ];
 

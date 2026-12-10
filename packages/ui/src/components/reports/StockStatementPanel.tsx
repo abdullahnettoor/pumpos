@@ -670,12 +670,12 @@ export const StockStatementPanel: React.FC<StockStatementPanelProps> = ({
             </section>
 
             {report.variationGraph && variationPoints.length > 0 && (
-              <Panel className="p-4">
+              <section className="flex flex-col gap-2">
                 <SectionHeader
                   title={`Daily stock variation — ${report.variationGraph.label}`}
                   subtitle={`Tolerance: ±${formatPercent(report.variationGraph.tolerancePct, { decimals: 1 })} of daily sales · Red = loss, Green = excess · Highlighted bands mark abnormal days`}
                 />
-                <div className="mt-3">
+                <Panel className="p-4">
                   <Suspense
                     fallback={<div className="h-[200px]" aria-label="Loading variance chart" />}
                   >
@@ -685,8 +685,8 @@ export const StockStatementPanel: React.FC<StockStatementPanelProps> = ({
                       height={200}
                     />
                   </Suspense>
-                </div>
-              </Panel>
+                </Panel>
+              </section>
             )}
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

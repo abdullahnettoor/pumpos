@@ -209,7 +209,8 @@ describe('TankVariationPanel', () => {
     });
   });
 
-  it('renders KPIs, per-tank summary, variation chart, abnormal days, and daily register', () => {
+  it('renders KPIs, per-tank summary, variation chart, abnormal days, and daily register', async () => {
+    vi.useRealTimers();
     render(
       <TooltipProvider>
         <TankVariationPanel selectedStation={STATION} />
@@ -218,7 +219,7 @@ describe('TankVariationPanel', () => {
     expect(screen.getByText('Per-tank summary')).toBeTruthy();
     expect(screen.getByText('Net variance at cost')).toBeTruthy();
     expect(screen.getByText('Daily stock variation — T1 (MS)')).toBeTruthy();
-    expect(screen.getByLabelText('Loading variance chart')).toBeTruthy();
+    expect(await screen.findByLabelText('Daily stock variation chart for T1')).toBeTruthy();
     expect(screen.getByText('Abnormal days over tolerance')).toBeTruthy();
     expect(screen.getByText('Daily register')).toBeTruthy();
     expect(screen.getAllByText('Leakage')).toHaveLength(2);
