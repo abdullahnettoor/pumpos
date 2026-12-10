@@ -62,6 +62,7 @@ import {
   DrizzleDssrDataReader,
   DrizzleDssrSnapshotRepository,
 } from '../infra/repositories/reporting-repositories.js';
+import { DrizzlePartyBalanceSnapshotRepository } from '../infra/repositories/party-balance-snapshot-repositories.js';
 import { LedgerPostingService } from '../infra/ledger-posting.js';
 import { DrizzleStockVarianceRepository } from '../infra/repositories/inventory-repositories.js';
 import { DrizzleShiftSummaryProjector } from '../infra/shift-summary-projection.js';
@@ -1910,6 +1911,7 @@ shiftsRouter.post(
         openShifts: new DrizzleShiftRepository(tx),
         snapshots: new DrizzleDssrSnapshotRepository(tx),
         dssrData: new DrizzleDssrDataReader(tx),
+        partyBalances: new DrizzlePartyBalanceSnapshotRepository(tx),
         events,
       }).execute(
         body,

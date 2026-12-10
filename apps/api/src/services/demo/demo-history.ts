@@ -49,6 +49,7 @@ import {
   DrizzleDssrDataReader,
   DrizzleDssrSnapshotRepository,
 } from '../../infra/repositories/reporting-repositories.js';
+import { DrizzlePartyBalanceSnapshotRepository } from '../../infra/repositories/party-balance-snapshot-repositories.js';
 import { DrizzleSupplierTransactionRepository } from '../../infra/repositories/purchasing-repositories.js';
 import {
   DrizzleCollectionRepository,
@@ -821,6 +822,7 @@ export async function seedDemoHistory(
         openShifts: shifts,
         snapshots: new DrizzleDssrSnapshotRepository(tx),
         dssrData: new DrizzleDssrDataReader(tx),
+        partyBalances: new DrizzlePartyBalanceSnapshotRepository(tx),
         events,
       }).execute(
         { businessDayId: morningShift.businessDay.id, stationId },

@@ -1396,6 +1396,31 @@ export const dssrSnapshots = pgTable(
   }),
 );
 
+export const partyBalanceSnapshots = pgTable(
+  'party_balance_snapshots',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    organizationId: uuid('organization_id')
+      .references(() => organizations.id)
+      .notNull(),
+    stationId: uuid('station_id')
+      .references(() => stations.id)
+      .notNull(),
+    businessDate: varchar('business_date', { length: 10 }).notNull(), // YYYY-MM-DD
+    totalDebtors: numeric('total_debtors', { precision: 14, scale: 2 }).notNull(),
+    totalPayables: numeric('total_payables', { precision: 14, scale: 2 }).notNull(),
+    perParty: jsonb('per_party').notNull(),
+    generatedAt: timestamp('generated_at').defaultNow().notNull(),
+  },
+  (t) => ({
+    orgStationDateUnique: uniqueIndex('party_balance_snapshots_org_station_date_uniq').on(
+      t.organizationId,
+      t.stationId,
+      t.businessDate,
+    ),
+  }),
+);
+
 // Canonical append-only business-event log (Handbook Vol. 4). Mirrors the
 // DomainEvent envelope in @pump/core. Audit log + sync/replay source; business
 // tables remain the query-optimized projections.

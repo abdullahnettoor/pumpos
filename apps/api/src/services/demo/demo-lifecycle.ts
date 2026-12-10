@@ -146,6 +146,7 @@ export async function clearDemoData(
     'other_income',
     'expenses',
     'dssr_snapshots',
+    'party_balance_snapshots',
     'document_sequences',
     'fuel_prices',
     'expense_categories',

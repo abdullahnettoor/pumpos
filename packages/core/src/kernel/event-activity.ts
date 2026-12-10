@@ -529,6 +529,10 @@ export const EventActivityCatalog = {
     BusinessEvents.INCOME_CATEGORY_UPDATED,
     'Income head updated',
   ),
+  [BusinessEvents.PARTY_BALANCE_SNAPSHOT_WRITTEN]: success(
+    BusinessEvents.PARTY_BALANCE_SNAPSHOT_WRITTEN,
+    'Party balance snapshot written',
+  ),
   [BusinessEvents.LEDGER_ENTRY_POSTED]: info(
     BusinessEvents.LEDGER_ENTRY_POSTED,
     'Ledger entry posted',

@@ -211,6 +211,20 @@
       "when": 1796838979373,
       "tag": "0029_733_voucher_numbers_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796839270837,
+      "tag": "0030_futuristic_starhawk",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796839274211,
+      "tag": "0031_party_balance_snapshots_rls",
+      "breakpoints": true
     }
   ]
 }

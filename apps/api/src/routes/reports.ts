@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { z } from 'zod';
 import type { DbClient } from '@pump/db';
 import {
   ATTENDANT_REPORT_CAPABILITY,
@@ -17,14 +18,18 @@ import {
   GetStockStatementReport,
   GetTankVariationReport,
   GetSupplierPayable,
+  WritePartyBalanceSnapshot,
 } from '@pump/core';
 import {
   can,
   redactStockLoss,
   redactStockStatementReport,
   redactTankVariationReport,
+  isValidBusinessDate,
+  resolveBusinessDate,
 } from '@pump/shared';
 import { buildContext } from '../infra/context.js';
+import { validateParams } from '../utils/validator.js';
 import type { AuthenticatedPrincipal } from '../infra/authenticated-principal.js';
 import { requireCapabilityGuard } from '../infra/capability-guard.js';
 import { featureFlagGuard } from '../infra/feature-flag-guard.js';
@@ -46,7 +51,10 @@ import { DrizzleReceivablesReader } from '../infra/repositories/receivables-repo
 import { isUuid } from '../infra/is-uuid.js';
 import { requireStationRead } from '../infra/station-read-guard.js';
 import { sendResult } from '../infra/send-result.js';
+import { writePolicyGuard } from '../infra/write-policy-guard.js';
 import { loadStationClock, stationNotFound } from '../infra/station-clock.js';
+import { DrizzlePartyBalanceSnapshotRepository } from '../infra/repositories/party-balance-snapshot-repositories.js';
+import { runInTransaction } from '../infra/transaction.js';
 
 type Variables = {
   db: DbClient;
@@ -468,6 +476,51 @@ reportsRouter.get('/payables/:supplierId', async (c) => {
   );
   return sendResult(c, result);
 });
+
+const partyBalanceSnapshotParams = z.object({
+  businessDate: z.string().refine(isValidBusinessDate, 'Invalid Business Date'),
+});
+
+/** Lazily creates and returns the station party balance snapshot for a past Business Date. */
+reportsRouter.post(
+  '/party-balance-snapshot/:businessDate',
+  writePolicyGuard('POST /reports/party-balance-snapshot/:businessDate'),
+  validateParams(partyBalanceSnapshotParams),
+  async (c) => {
+    const user = c.var.user;
+    const scope = requireStationRead(c, 'reports.view', 'Insufficient permissions to view reports');
+    if (scope instanceof Response) return scope;
+    const { stationId } = scope;
+    const businessDate = c.req.valid('param').businessDate;
+    const clock = await loadStationClock(c.var.db, user.organizationId, stationId);
+    if (!clock) return stationNotFound(c);
+    const currentBusinessDate = resolveBusinessDate({
+      now: new Date(),
+      timeZone: clock.timeZone,
+      dayStartsAt: clock.businessDayStartsAt,
+    });
+    if (businessDate >= currentBusinessDate) {
+      return c.json(
+        {
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Party balance snapshots may be created only for past dates',
+          },
+        },
+        400,
+      );
+    }
+    const result = await runInTransaction(c.var.db, (tx, events) => {
+      const snapshots = new DrizzlePartyBalanceSnapshotRepository(tx);
+      return new WritePartyBalanceSnapshot({ snapshots, reader: snapshots, events }).execute(
+        { stationId, businessDate },
+        buildContext(user, { stationId, ...clock }),
+      );
+    });
+    return sendResult(c, result);
+  },
+);
 
 /**
  * GET /api/reports/product-sales?stationId=&from=&to=&category=&productId=&shiftId=&nozzleId=&attendantId=

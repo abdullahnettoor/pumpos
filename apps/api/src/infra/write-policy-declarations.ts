@@ -108,6 +108,12 @@ export const WRITE_POLICY_DECLARATIONS: WritePolicyRegistry = declareWritePolici
     rationale: 'Same as any same-day correction: the drawer has to balance.',
   },
   {
+    operation: 'POST /reports/party-balance-snapshot/:businessDate',
+    restricted: 'FINISH_OPEN_WORK',
+    rationale:
+      'A party balance snapshot completes the financial close of an open or closed Station day.',
+  },
+  {
     operation: 'POST /dssr/daily/generate',
     restricted: 'FINISH_OPEN_WORK',
     rationale: 'The DSSR is the closing snapshot of the day being finished.',
