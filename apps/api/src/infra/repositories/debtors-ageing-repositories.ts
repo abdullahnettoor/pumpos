@@ -28,7 +28,6 @@ export class DrizzleDebtorsAgeingReader implements DebtorsAgeingReader {
       FROM customer_transactions ct JOIN business_days bd ON bd.id=ct.business_day_id
       JOIN customers cu ON cu.id=ct.customer_id AND cu.organization_id=${q.organizationId}
       WHERE bd.organization_id=${q.organizationId} AND bd.station_id=${q.stationId}
-        AND ct.organization_id=${q.organizationId}
         AND ct.amount>0 AND ${onCustomerLedger('ct')}
         AND bd.business_date<=${q.asOf}
         ${q.customerId ? sql`AND ct.customer_id=${q.customerId}` : sql``}
