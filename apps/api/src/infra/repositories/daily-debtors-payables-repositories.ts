@@ -44,7 +44,6 @@ export class DrizzleDailyDebtorsPayablesReader implements DailyDebtorsPayablesRe
       JOIN customers cu ON cu.id = ct.customer_id AND cu.organization_id = ${q.organizationId}
       WHERE bd.organization_id = ${q.organizationId}
         AND bd.station_id = ${q.stationId}
-        AND ct.organization_id = ${q.organizationId}
         AND ${onCustomerLedger('ct')}
         AND bd.business_date <= ${q.to}
         ${q.customerId ? sql`AND ct.customer_id = ${q.customerId}` : sql``}
