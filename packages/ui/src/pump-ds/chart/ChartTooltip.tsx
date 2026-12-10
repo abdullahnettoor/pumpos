@@ -4,7 +4,12 @@ import { Tooltip as RechartsTooltip } from 'recharts';
 export type ChartTooltipProps = React.ComponentProps<typeof RechartsTooltip>;
 
 export function ChartTooltip(props: ChartTooltipProps) {
-  return <RechartsTooltip {...props} />;
+  return (
+    <RechartsTooltip
+      cursor={{ stroke: 'var(--color-border-strong)', strokeDasharray: '3 3' }}
+      {...props}
+    />
+  );
 }
 
 export function ChartTooltipContent({
@@ -28,7 +33,17 @@ export function ChartTooltipContent({
           className="flex items-center justify-between gap-4 text-[12px]"
         >
           <span className="flex items-center gap-1.5 text-ink-muted">
-            <span className="h-2 w-2 rounded-chip bg-ink-faint" />
+            <span
+              className={
+                item.color?.includes('danger')
+                  ? 'h-2 w-2 rounded-chip bg-danger-fg'
+                  : item.color?.includes('success')
+                    ? 'h-2 w-2 rounded-chip bg-success-fg'
+                    : item.color?.includes('info')
+                      ? 'h-2 w-2 rounded-chip bg-info-fg'
+                      : 'h-2 w-2 rounded-chip bg-brand'
+              }
+            />
             {item.name}
           </span>
           <span className="font-mono tabular-nums text-ink-strong">{String(item.value)}</span>

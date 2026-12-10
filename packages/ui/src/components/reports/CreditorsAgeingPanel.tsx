@@ -202,90 +202,97 @@ export const CreditorsAgeingPanel: React.FC<{
         placeholderHeight={240}
         shape="bare"
       >
-        <section className="flex flex-col gap-2">
-          <SectionHeader title="Creditor balances" />
-          <Panel flush>
-            <InteractiveTable
-              columns={SUMMARY_COLUMNS}
-              rows={rows}
-              rowKey={(r) => r.supplierId}
-              bare
-              dense
-              emptyMessage="No open creditor balances or advances were found."
-            />
-          </Panel>
-        </section>
-        <section className="flex flex-col gap-2">
-          <SectionHeader title="Falls due" />
-          <Panel flush>
-            <InteractiveTable
-              columns={[
-                { id: 'window', header: 'Falls due', kind: 'text', value: (w) => w.label },
-                {
-                  id: 'bills',
-                  header: 'Bills',
-                  kind: 'text',
-                  value: (w) => String(w.bills),
-                  cell: (w) => String(w.bills),
-                },
-                {
-                  id: 'amount',
-                  header: 'Amount',
-                  kind: 'money',
-                  emphasis: true,
-                  value: (w) => w.amount,
-                },
-              ]}
-              rows={dueRows}
-              rowKey={(w) => w.label}
-              bare
-              dense
-            />
-          </Panel>
-        </section>
-        <section className="flex flex-col gap-2">
-          <SectionHeader title="Movement" />
-          <Panel flush>
-            <InteractiveTable
-              columns={[
-                {
-                  id: 'supplier',
-                  header: 'Supplier',
-                  kind: 'text',
-                  emphasis: true,
-                  value: (m) => m.supplier,
-                },
-                { id: 'opening', header: 'Opening', kind: 'money', value: (m) => m.opening },
-                { id: 'purchases', header: 'Purchases', kind: 'money', value: (m) => m.purchases },
-                { id: 'payments', header: 'Payments', kind: 'money', value: (m) => m.payments },
-                {
-                  id: 'closing',
-                  header: 'Closing',
-                  kind: 'money',
-                  emphasis: true,
-                  value: (m) => m.closing,
-                },
-              ]}
-              rows={movementRows}
-              rowKey={(m) => m.supplier}
-              bare
-              dense
-            />
-          </Panel>
-        </section>
-        <section className="flex flex-col gap-2">
-          <SectionHeader title="Bill-wise detail" />
-          <Panel flush>
-            <InteractiveTable
-              columns={BILL_COLUMNS}
-              rows={billRows}
-              rowKey={(b) => `${b.supplierName}:${b.billId}`}
-              bare
-              dense
-              emptyMessage="No open bills."
-            />
-          </Panel>
-        </section>
+        <div className="flex flex-col gap-4">
+          <section className="flex flex-col gap-2">
+            <SectionHeader title="Creditor balances" />
+            <Panel flush>
+              <InteractiveTable
+                columns={SUMMARY_COLUMNS}
+                rows={rows}
+                rowKey={(r) => r.supplierId}
+                bare
+                dense
+                emptyMessage="No open creditor balances or advances were found."
+              />
+            </Panel>
+          </section>
+          <section className="flex flex-col gap-2">
+            <SectionHeader title="Falls due" />
+            <Panel flush>
+              <InteractiveTable
+                columns={[
+                  { id: 'window', header: 'Falls due', kind: 'text', value: (w) => w.label },
+                  {
+                    id: 'bills',
+                    header: 'Bills',
+                    kind: 'text',
+                    value: (w) => String(w.bills),
+                    cell: (w) => String(w.bills),
+                  },
+                  {
+                    id: 'amount',
+                    header: 'Amount',
+                    kind: 'money',
+                    emphasis: true,
+                    value: (w) => w.amount,
+                  },
+                ]}
+                rows={dueRows}
+                rowKey={(w) => w.label}
+                bare
+                dense
+              />
+            </Panel>
+          </section>
+          <section className="flex flex-col gap-2">
+            <SectionHeader title="Movement" />
+            <Panel flush>
+              <InteractiveTable
+                columns={[
+                  {
+                    id: 'supplier',
+                    header: 'Supplier',
+                    kind: 'text',
+                    emphasis: true,
+                    value: (m) => m.supplier,
+                  },
+                  { id: 'opening', header: 'Opening', kind: 'money', value: (m) => m.opening },
+                  {
+                    id: 'purchases',
+                    header: 'Purchases',
+                    kind: 'money',
+                    value: (m) => m.purchases,
+                  },
+                  { id: 'payments', header: 'Payments', kind: 'money', value: (m) => m.payments },
+                  {
+                    id: 'closing',
+                    header: 'Closing',
+                    kind: 'money',
+                    emphasis: true,
+                    value: (m) => m.closing,
+                  },
+                ]}
+                rows={movementRows}
+                rowKey={(m) => m.supplier}
+                bare
+                dense
+              />
+            </Panel>
+          </section>
+          <section className="flex flex-col gap-2">
+            <SectionHeader title="Bill-wise detail" />
+            <Panel flush>
+              <InteractiveTable
+                columns={BILL_COLUMNS}
+                rows={billRows}
+                rowKey={(b) => `${b.supplierName}:${b.billId}`}
+                bare
+                dense
+                emptyMessage="No open bills."
+              />
+            </Panel>
+          </section>
+        </div>
       </DataSection>
     </div>
   );

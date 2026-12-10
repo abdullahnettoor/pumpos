@@ -227,60 +227,62 @@ export const DebtorsAgeingPanel: React.FC<{
         placeholderHeight={240}
         shape="bare"
       >
-        <section className="flex flex-col gap-2">
-          <SectionHeader title="Debtor balances" />
-          <Panel flush>
-            <InteractiveTable
-              columns={SUMMARY_COLUMNS}
-              rows={rows}
-              rowKey={(r) => r.customerId}
-              bare
-              dense
-              emptyMessage="No open debtor balances were found."
-            />
-          </Panel>
-        </section>
-        <section className="flex flex-col gap-2">
-          <SectionHeader title="Falls due" />
-          <Panel flush>
-            <InteractiveTable
-              columns={[
-                { id: 'window', header: 'Falls due', kind: 'text', value: (w) => w.label },
-                {
-                  id: 'bills',
-                  header: 'Bills',
-                  kind: 'text',
-                  value: (w) => String(w.bills),
-                  cell: (w) => String(w.bills),
-                },
-                {
-                  id: 'amount',
-                  header: 'Amount',
-                  kind: 'money',
-                  emphasis: true,
-                  value: (w) => w.amount,
-                },
-              ]}
-              rows={report?.due ?? []}
-              rowKey={(w) => w.label}
-              bare
-              dense
-            />
-          </Panel>
-        </section>
-        <section className="flex flex-col gap-2">
-          <SectionHeader title="Bill-wise detail" />
-          <Panel flush>
-            <InteractiveTable
-              columns={BILL_COLUMNS}
-              rows={billRows}
-              rowKey={(b) => `${b.customerName}:${b.billId}`}
-              bare
-              dense
-              emptyMessage="No open bills."
-            />
-          </Panel>
-        </section>
+        <div className="flex flex-col gap-4">
+          <section className="flex flex-col gap-2">
+            <SectionHeader title="Debtor balances" />
+            <Panel flush>
+              <InteractiveTable
+                columns={SUMMARY_COLUMNS}
+                rows={rows}
+                rowKey={(r) => r.customerId}
+                bare
+                dense
+                emptyMessage="No open debtor balances were found."
+              />
+            </Panel>
+          </section>
+          <section className="flex flex-col gap-2">
+            <SectionHeader title="Falls due" />
+            <Panel flush>
+              <InteractiveTable
+                columns={[
+                  { id: 'window', header: 'Falls due', kind: 'text', value: (w) => w.label },
+                  {
+                    id: 'bills',
+                    header: 'Bills',
+                    kind: 'text',
+                    value: (w) => String(w.bills),
+                    cell: (w) => String(w.bills),
+                  },
+                  {
+                    id: 'amount',
+                    header: 'Amount',
+                    kind: 'money',
+                    emphasis: true,
+                    value: (w) => w.amount,
+                  },
+                ]}
+                rows={report?.due ?? []}
+                rowKey={(w) => w.label}
+                bare
+                dense
+              />
+            </Panel>
+          </section>
+          <section className="flex flex-col gap-2">
+            <SectionHeader title="Bill-wise detail" />
+            <Panel flush>
+              <InteractiveTable
+                columns={BILL_COLUMNS}
+                rows={billRows}
+                rowKey={(b) => `${b.customerName}:${b.billId}`}
+                bare
+                dense
+                emptyMessage="No open bills."
+              />
+            </Panel>
+          </section>
+        </div>
       </DataSection>
     </div>
   );

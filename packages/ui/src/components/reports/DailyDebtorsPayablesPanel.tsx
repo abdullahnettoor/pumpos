@@ -13,6 +13,7 @@ import {
 } from '@pump/shared';
 import {
   Chip,
+  DataSection,
   SectionHeader,
   EmptyState,
   ExportMenu,
@@ -331,79 +332,86 @@ export const DailyDebtorsPayablesPanel: React.FC<{
         }
       />
 
-      {report && (
-        <div className="flex flex-col gap-4">
-          <KpiStrip>
-            <KpiTile
-              label="Total debtors"
-              value={formatMoney(report.summary.totalDebtors, { decimals: 0 })}
-            />
-            <KpiTile
-              label="Total payables"
-              value={formatMoney(report.summary.totalPayables, { decimals: 0 })}
-            />
-            <KpiTile
-              label="Net position"
-              value={formatSignedMoney(report.summary.netPosition, { decimals: 0 })}
-            />
-            <KpiTile label="Change from yesterday" value={deltaText} />
-          </KpiStrip>
+      <DataSection
+        title="Daily debtors & payables"
+        query={reportQ}
+        placeholderHeight={320}
+        shape="bare"
+      >
+        {report && (
+          <div className="flex flex-col gap-4">
+            <KpiStrip>
+              <KpiTile
+                label="Total debtors"
+                value={formatMoney(report.summary.totalDebtors, { decimals: 0 })}
+              />
+              <KpiTile
+                label="Total payables"
+                value={formatMoney(report.summary.totalPayables, { decimals: 0 })}
+              />
+              <KpiTile
+                label="Net position"
+                value={formatSignedMoney(report.summary.netPosition, { decimals: 0 })}
+              />
+              <KpiTile label="Change from yesterday" value={deltaText} />
+            </KpiStrip>
 
-          <section className="flex flex-col gap-2">
-            <SectionHeader title="Daily trend" />
-            <Panel className="p-4">
-              <Suspense fallback={<div className="h-[200px]" aria-label="Loading trend chart" />}>
-                <TrendChart
-                  labels={trendLabels}
-                  series={trendSeries}
-                  format={(n) => formatMoney(Math.round(n), { decimals: 0 })}
-                  aria-label="Daily debtors versus payables trend"
-                />
-              </Suspense>
-            </Panel>
-          </section>
+            <section className="flex flex-col gap-2">
+              <SectionHeader title="Daily trend" />
+              <Panel className="p-4">
+                <Suspense fallback={<div className="h-[200px]" aria-label="Loading trend chart" />}>
+                  <TrendChart
+                    labels={trendLabels}
+                    series={trendSeries}
+                    format={(n) => formatMoney(Math.round(n), { decimals: 0 })}
+                    aria-label="Daily debtors versus payables trend"
+                  />
+                </Suspense>
+              </Panel>
+            </section>
 
-          <section className="flex flex-col gap-2">
-            <SectionHeader title={`Debtors (${report.debtors.length})`} />
-            <Panel flush>
-              {report.debtors.length > 0 ? (
-                <InteractiveTable
-                  columns={DEBTOR_COLUMNS}
-                  rows={report.debtors}
-                  rowKey={(r) => r.customerId}
-                  bare
-                  dense
-                />
-              ) : (
-                <EmptyState
-                  title="No debtor activity"
-                  description="No customer balances or movements in this period."
-                />
-              )}
-            </Panel>
-          </section>
+            <section className="flex flex-col gap-2">
+              <SectionHeader title={`Debtors (${report.debtors.length})`} />
+              <Panel flush>
+                {report.debtors.length > 0 ? (
+                  <InteractiveTable
+                    columns={DEBTOR_COLUMNS}
+                    rows={report.debtors}
+                    rowKey={(r) => r.customerId}
+                    bare
+                    dense
+                  />
+                ) : (
+                  <EmptyState
+                    title="No debtor activity"
+                    description="No customer balances or movements in this period."
+                  />
+                )}
+              </Panel>
+            </section>
 
-          <section className="flex flex-col gap-2">
-            <SectionHeader title={`Payables (${report.payables.length})`} />
-            <Panel flush>
-              {report.payables.length > 0 ? (
-                <InteractiveTable
-                  columns={PAYABLE_COLUMNS}
-                  rows={report.payables}
-                  rowKey={(r) => r.supplierId}
-                  bare
-                  dense
-                />
-              ) : (
-                <EmptyState
-                  title="No payable activity"
-                  description="No supplier balances or movements in this period."
-                />
-              )}
-            </Panel>
-          </section>
-        </div>
-      )}
+            <section className="flex flex-col gap-2">
+              <SectionHeader title={`Payables (${report.payables.length})`} />
+              <Panel flush>
+                {report.payables.length > 0 ? (
+                  <InteractiveTable
+                    columns={PAYABLE_COLUMNS}
+                    rows={report.payables}
+                    rowKey={(r) => r.supplierId}
+                    bare
+                    dense
+                  />
+                ) : (
+                  <EmptyState
+                    title="No payable activity"
+                    description="No supplier balances or movements in this period."
+                  />
+                )}
+              </Panel>
+            </section>
+          </div>
+        )}
+      </DataSection>
     </div>
   );
 };

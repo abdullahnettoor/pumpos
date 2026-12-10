@@ -627,20 +627,22 @@ export const TankVariationPanel: React.FC<TankVariationPanelProps> = ({
               />
             </KpiStrip>
 
-            <Panel className="p-4">
+            <section className="flex flex-col gap-2">
               <SectionHeader
                 title="Per-tank summary"
                 subtitle={`${report.tanks.length} tank${report.tanks.length === 1 ? '' : 's'}`}
               />
-              <div className="mt-3">
+              <Panel flush>
                 <InteractiveTable
+                  bare
+                  dense
                   columns={SUMMARY_COLUMNS}
                   rows={report.tanks}
                   rowKey={(t) => t.tankId}
                   onRowClick={(t) => setSelectedChartTankId(t.tankId)}
                 />
-              </div>
-            </Panel>
+              </Panel>
+            </section>
 
             {activeChartTank ? (
               <section className="flex flex-col gap-2">
@@ -663,7 +665,7 @@ export const TankVariationPanel: React.FC<TankVariationPanelProps> = ({
                     </Select>
                   ) : null}
                 </div>
-                <Panel flush>
+                <Panel flush={chartPoints.length > 0}>
                   {chartPoints.length > 0 ? (
                     <Suspense
                       fallback={<div className="h-[200px]" aria-label="Loading variance chart" />}
@@ -675,9 +677,11 @@ export const TankVariationPanel: React.FC<TankVariationPanelProps> = ({
                       />
                     </Suspense>
                   ) : (
-                    <p className="m-0 text-[12px] text-ink-muted">
-                      No recorded tank dips for {activeChartTank.tankName} in this period.
-                    </p>
+                    <div className="p-4">
+                      <p className="m-0 text-[12px] text-ink-muted">
+                        No recorded tank dips for {activeChartTank.tankName} in this period.
+                      </p>
+                    </div>
                   )}
                 </Panel>
               </section>
@@ -697,6 +701,8 @@ export const TankVariationPanel: React.FC<TankVariationPanelProps> = ({
                   />
                 ) : (
                   <InteractiveTable
+                    bare
+                    dense
                     columns={REGISTER_COLUMNS}
                     rows={report.abnormalRows}
                     rowKey={(d) => `ab:${d.date}:${d.tankId}`}
@@ -719,6 +725,8 @@ export const TankVariationPanel: React.FC<TankVariationPanelProps> = ({
                   />
                 ) : (
                   <InteractiveTable
+                    bare
+                    dense
                     columns={REGISTER_COLUMNS}
                     rows={report.days}
                     rowKey={(d) => `${d.date}:${d.tankId}`}

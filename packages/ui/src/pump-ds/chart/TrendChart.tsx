@@ -1,6 +1,16 @@
 import React from 'react';
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, XAxis, YAxis } from 'recharts';
-import { ChartTooltip, ChartTooltipContent } from './ChartTooltip.js';
+import {
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip as RechartsTooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { ChartContainer } from './ChartContainer.js';
+import { ChartTooltipContent } from './ChartTooltip.js';
 
 export type TrendTone = 'brand' | 'warning' | 'danger' | 'info' | 'success';
 
@@ -31,8 +41,8 @@ export const TrendChart: React.FC<TrendChartProps> = ({
   labels,
   series,
   format = String,
-  height: _height = 200,
-  className: _className,
+  height = 200,
+  className,
   'aria-label': ariaLabel = 'Trend',
 }) => {
   if (labels.length === 0 || series.length === 0) return null;
@@ -41,8 +51,8 @@ export const TrendChart: React.FC<TrendChartProps> = ({
     ...Object.fromEntries(series.map((item) => [item.name, item.values[index] ?? 0])),
   }));
   return (
-    <div role="img" aria-label={ariaLabel} className="w-full">
-      <ResponsiveContainer width="100%" height="100%">
+    <ChartContainer aria-label={ariaLabel} className={className} height={height}>
+      <ResponsiveContainer width="100%" height={height}>
         <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
           <CartesianGrid stroke="var(--color-border-soft)" vertical={false} />
           <XAxis
@@ -58,10 +68,11 @@ export const TrendChart: React.FC<TrendChartProps> = ({
             tickLine={false}
             width={64}
           />
-          <ChartTooltip
+          <RechartsTooltip
             cursor={{ stroke: 'var(--color-border-strong)', strokeDasharray: '3 3' }}
             content={<ChartTooltipContent />}
           />
+          <Legend />
           {series.map((item) => (
             <Line
               key={item.name}
@@ -76,6 +87,6 @@ export const TrendChart: React.FC<TrendChartProps> = ({
           ))}
         </LineChart>
       </ResponsiveContainer>
-    </div>
+    </ChartContainer>
   );
 };

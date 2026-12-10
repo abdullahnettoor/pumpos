@@ -7,10 +7,12 @@ import {
   Line,
   ReferenceArea,
   ResponsiveContainer,
+  Tooltip as RechartsTooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import { ChartTooltip, ChartTooltipContent } from './ChartTooltip.js';
+import { ChartContainer } from './ChartContainer.js';
+import { ChartTooltipContent } from './ChartTooltip.js';
 
 export interface VariancePoint {
   label: string;
@@ -42,8 +44,8 @@ export function cumulative(values: number[]): number[] {
 export const VarianceChart: React.FC<VarianceChartProps> = ({
   points,
   unit = '',
-  height: _height = 200,
-  className: _className,
+  height = 200,
+  className,
   'aria-label': ariaLabel = 'Daily variance with cumulative trend',
 }) => {
   if (points.length === 0) return null;
@@ -55,19 +57,21 @@ export const VarianceChart: React.FC<VarianceChartProps> = ({
     abnormal: point.abnormal,
   }));
   const fmt = (n: number) => `${n > 0 ? '+' : ''}${n}${unit ? ` ${unit}` : ''}`;
+  const dailyMax = niceCeil(Math.max(...points.map((point) => Math.abs(point.value))));
 
   return (
-    <div role="img" aria-label={ariaLabel} className="w-full">
-      <ResponsiveContainer width="100%" height="100%">
+    <ChartContainer aria-label={ariaLabel} className={className} height={height}>
+      <ResponsiveContainer width="100%" height={height}>
         <ComposedChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
           {data.map((item, index) =>
             item.abnormal ? (
               <ReferenceArea
                 key={`band-${index}`}
-                x1={item.label}
-                x2={item.label}
-                y1="dataMin"
-                y2="dataMax"
+                x1={data[index - 1]?.label ?? item.label}
+                x2={data[index + 1]?.label ?? item.label}
+                yAxisId="daily"
+                y1={-dailyMax}
+                y2={dailyMax}
                 fill="var(--color-danger-bg)"
                 fillOpacity={0.45}
               />
@@ -89,7 +93,7 @@ export const VarianceChart: React.FC<VarianceChartProps> = ({
             width={72}
           />
           <YAxis yAxisId="cumulative" orientation="right" hide domain={['auto', 'auto']} />
-          <ChartTooltip
+          <RechartsTooltip
             cursor={{ fill: 'var(--color-surface-alt)' }}
             content={({ active, payload, label }) => (
               <ChartTooltipContent
@@ -143,6 +147,6 @@ export const VarianceChart: React.FC<VarianceChartProps> = ({
           />
         </ComposedChart>
       </ResponsiveContainer>
-    </div>
+    </ChartContainer>
   );
 };
