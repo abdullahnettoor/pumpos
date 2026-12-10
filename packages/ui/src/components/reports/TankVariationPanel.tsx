@@ -1,4 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
+
+const VarianceChart = lazy(() =>
+  import('../../pump-ds/chart/VarianceChart.js').then((module) => ({
+    default: module.VarianceChart,
+  })),
+);
 import {
   formatCalendarDate,
   type StockRemark,
@@ -21,7 +27,6 @@ import {
   SectionHeader,
   Select,
   StatusChip,
-  VarianceChart,
   computeRange,
   type ChipTone,
   type DateRange,
@@ -419,10 +424,18 @@ export const TankVariationPanel: React.FC<TankVariationPanelProps> = ({
   const { data: setupTanks = [] } = useTanks(stationId ?? undefined);
   const avail = report?.availableFilters;
 
+  interface TankOptionSource {
+    id: string;
+    name: string;
+    productId?: string;
+    productName?: string;
+    productCode?: string;
+  }
+
   const tankOptions = useMemo(() => {
     const list =
       avail?.tanks ??
-      setupTanks.map((t: any) => ({
+      (setupTanks as TankOptionSource[]).map((t) => ({
         id: t.id,
         name: t.name,
         productId: t.productId,
@@ -630,8 +643,8 @@ export const TankVariationPanel: React.FC<TankVariationPanelProps> = ({
             </Panel>
 
             {activeChartTank ? (
-              <Panel className="p-4">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <section className="flex flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <SectionHeader
                     title={`Daily stock variation — ${activeChartTank.tankName} (${activeChartTank.productCode})`}
                   />
@@ -650,26 +663,32 @@ export const TankVariationPanel: React.FC<TankVariationPanelProps> = ({
                     </Select>
                   ) : null}
                 </div>
-                {chartPoints.length > 0 ? (
-                  <VarianceChart
-                    points={chartPoints}
-                    unit="L"
-                    aria-label={`Daily stock variation chart for ${activeChartTank.tankName}`}
-                  />
-                ) : (
-                  <p className="m-0 text-[12px] text-ink-muted">
-                    No recorded tank dips for {activeChartTank.tankName} in this period.
-                  </p>
-                )}
-              </Panel>
+                <Panel flush>
+                  {chartPoints.length > 0 ? (
+                    <Suspense
+                      fallback={<div className="h-[200px]" aria-label="Loading variance chart" />}
+                    >
+                      <VarianceChart
+                        points={chartPoints}
+                        unit="L"
+                        aria-label={`Daily stock variation chart for ${activeChartTank.tankName}`}
+                      />
+                    </Suspense>
+                  ) : (
+                    <p className="m-0 text-[12px] text-ink-muted">
+                      No recorded tank dips for {activeChartTank.tankName} in this period.
+                    </p>
+                  )}
+                </Panel>
+              </section>
             ) : null}
 
-            <Panel className="p-4">
+            <section className="flex flex-col gap-2">
               <SectionHeader
                 title="Abnormal days over tolerance"
                 subtitle={`${report.abnormalRows.length} day${report.abnormalRows.length === 1 ? '' : 's'}`}
               />
-              <div className="mt-3">
+              <Panel flush>
                 {report.abnormalRows.length === 0 ? (
                   <EmptyState
                     compact
@@ -683,15 +702,15 @@ export const TankVariationPanel: React.FC<TankVariationPanelProps> = ({
                     rowKey={(d) => `ab:${d.date}:${d.tankId}`}
                   />
                 )}
-              </div>
-            </Panel>
+              </Panel>
+            </section>
 
-            <Panel className="p-4">
+            <section className="flex flex-col gap-2">
               <SectionHeader
                 title="Daily register"
                 subtitle={`${report.days.length} row${report.days.length === 1 ? '' : 's'}`}
               />
-              <div className="mt-3">
+              <Panel flush>
                 {report.days.length === 0 ? (
                   <EmptyState
                     compact
@@ -705,8 +724,8 @@ export const TankVariationPanel: React.FC<TankVariationPanelProps> = ({
                     rowKey={(d) => `${d.date}:${d.tankId}`}
                   />
                 )}
-              </div>
-            </Panel>
+              </Panel>
+            </section>
           </div>
         )}
       </DataSection>

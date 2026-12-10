@@ -1,4 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
+
+const VarianceChart = lazy(() =>
+  import('../../pump-ds/chart/VarianceChart.js').then((module) => ({
+    default: module.VarianceChart,
+  })),
+);
 import {
   formatCalendarDate,
   groupStockStatementLines,
@@ -25,7 +31,6 @@ import {
   Panel,
   SectionHeader,
   Select,
-  VarianceChart,
   computeRange,
   type DateRange,
   type TableColumn,
@@ -671,11 +676,15 @@ export const StockStatementPanel: React.FC<StockStatementPanelProps> = ({
                   subtitle={`Tolerance: ±${formatPercent(report.variationGraph.tolerancePct, { decimals: 1 })} of daily sales · Red = loss, Green = excess · Highlighted bands mark abnormal days`}
                 />
                 <div className="mt-3">
-                  <VarianceChart
-                    points={variationPoints}
-                    unit={report.variationGraph.unit}
-                    height={200}
-                  />
+                  <Suspense
+                    fallback={<div className="h-[200px]" aria-label="Loading variance chart" />}
+                  >
+                    <VarianceChart
+                      points={variationPoints}
+                      unit={report.variationGraph.unit}
+                      height={200}
+                    />
+                  </Suspense>
                 </div>
               </Panel>
             )}

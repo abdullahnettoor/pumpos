@@ -3,11 +3,14 @@ import type { TableColumn } from '../../pump-ds/index.js';
 import {
   ControlBar,
   DataSection,
+  DatePickerButton,
   ExportMenu,
   Input,
+  InteractiveTable,
   Panel,
+  SectionHeader,
   Select,
-  StatementTable,
+  StatusChip,
 } from '../../pump-ds/index.js';
 import type { DebtorAgeingRow, DebtorAgeingBill } from '@pump/shared';
 import { exportCsv, type CsvColumn } from '../../services/exportCsv.js';
@@ -35,8 +38,15 @@ const SUMMARY_COLUMNS: TableColumn<DebtorAgeingRow>[] = [
     id: 'status',
     header: 'Status',
     kind: 'text',
-    value: (r) => (r.overLimit ? 'Over limit' : r.overdue ? 'Overdue' : 'OK'),
-    cell: (r) => (r.overLimit ? 'Over limit' : r.overdue ? 'Overdue' : 'OK'),
+    value: (r) => (r.overLimit ? 'over-limit' : r.overdue ? 'overdue' : 'settled'),
+    cell: (r) =>
+      r.overLimit ? (
+        <StatusChip status="over-limit" />
+      ) : r.overdue ? (
+        <StatusChip status="overdue" />
+      ) : (
+        <StatusChip status="settled" />
+      ),
   },
 ];
 
@@ -73,7 +83,7 @@ const BILL_COLUMNS: TableColumn<DebtorAgeingBill & { customerName: string }>[] =
   {
     id: 'overdue',
     header: 'Overdue',
-    kind: 'qty',
+    kind: 'text',
     value: (b) => b.overdueDays,
     cell: (b) => (b.overdueDays ? `${b.overdueDays} d` : '—'),
   },
@@ -153,13 +163,17 @@ export const DebtorsAgeingPanel: React.FC<{
   };
 
   return (
-    <Panel title="Sundry debtors with ageing">
+    <div className="flex flex-col gap-4">
       <ControlBar
         filters={
           <div className="flex flex-wrap items-end gap-3">
             <label className="flex flex-col gap-1 text-[12px] text-ink-muted">
               As of
-              <Input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+              <DatePickerButton
+                value={asOf}
+                onChange={setAsOf}
+                aria-label="Debtors ageing as of date"
+              />
             </label>
             <label className="flex flex-col gap-1 text-[12px] text-ink-muted">
               Customer
@@ -207,42 +221,67 @@ export const DebtorsAgeingPanel: React.FC<{
           />
         }
       />
-      <DataSection title="Debtor balances" query={reportQ} shape="cards" placeholderHeight={90}>
-        <StatementTable
-          label="Debtor ageing summary"
-          columns={SUMMARY_COLUMNS}
-          rows={rows}
-          rowKey={(r) => r.customerId}
-          emptyMessage="No open debtor balances were found."
-        />
+      <DataSection
+        title="Sundry debtors with ageing"
+        query={reportQ}
+        placeholderHeight={240}
+        shape="bare"
+      >
+        <section className="flex flex-col gap-2">
+          <SectionHeader title="Debtor balances" />
+          <Panel flush>
+            <InteractiveTable
+              columns={SUMMARY_COLUMNS}
+              rows={rows}
+              rowKey={(r) => r.customerId}
+              bare
+              dense
+              emptyMessage="No open debtor balances were found."
+            />
+          </Panel>
+        </section>
+        <section className="flex flex-col gap-2">
+          <SectionHeader title="Falls due" />
+          <Panel flush>
+            <InteractiveTable
+              columns={[
+                { id: 'window', header: 'Falls due', kind: 'text', value: (w) => w.label },
+                {
+                  id: 'bills',
+                  header: 'Bills',
+                  kind: 'text',
+                  value: (w) => String(w.bills),
+                  cell: (w) => String(w.bills),
+                },
+                {
+                  id: 'amount',
+                  header: 'Amount',
+                  kind: 'money',
+                  emphasis: true,
+                  value: (w) => w.amount,
+                },
+              ]}
+              rows={report?.due ?? []}
+              rowKey={(w) => w.label}
+              bare
+              dense
+            />
+          </Panel>
+        </section>
+        <section className="flex flex-col gap-2">
+          <SectionHeader title="Bill-wise detail" />
+          <Panel flush>
+            <InteractiveTable
+              columns={BILL_COLUMNS}
+              rows={billRows}
+              rowKey={(b) => `${b.customerName}:${b.billId}`}
+              bare
+              dense
+              emptyMessage="No open bills."
+            />
+          </Panel>
+        </section>
       </DataSection>
-      <DataSection title="Falls due" query={reportQ} placeholderHeight={120}>
-        <StatementTable
-          label="Falls due"
-          columns={[
-            { id: 'window', header: 'Falls due', kind: 'text', value: (w) => w.label },
-            { id: 'bills', header: 'Bills', kind: 'qty', value: (w) => w.bills },
-            {
-              id: 'amount',
-              header: 'Amount',
-              kind: 'money',
-              emphasis: true,
-              value: (w) => w.amount,
-            },
-          ]}
-          rows={report?.due ?? []}
-          rowKey={(w) => w.label}
-        />
-      </DataSection>
-      <DataSection title="Bill-wise detail" query={reportQ} placeholderHeight={160}>
-        <StatementTable
-          label="Open debtor bills"
-          columns={BILL_COLUMNS}
-          rows={billRows}
-          rowKey={(b) => `${b.customerName}:${b.billId}`}
-          emptyMessage="No open bills."
-        />
-      </DataSection>
-    </Panel>
+    </div>
   );
 };

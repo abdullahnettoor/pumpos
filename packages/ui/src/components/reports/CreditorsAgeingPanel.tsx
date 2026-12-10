@@ -3,11 +3,14 @@ import type { TableColumn } from '../../pump-ds/index.js';
 import {
   ControlBar,
   DataSection,
+  DatePickerButton,
   ExportMenu,
   Input,
+  InteractiveTable,
   Panel,
+  SectionHeader,
   Select,
-  StatementTable,
+  StatusChip,
 } from '../../pump-ds/index.js';
 import type {
   CreditorAgeingRow,
@@ -40,8 +43,15 @@ const SUMMARY_COLUMNS: TableColumn<CreditorAgeingRow>[] = [
     id: 'status',
     header: 'Status',
     kind: 'text',
-    value: (r) => (r.overdue ? 'Overdue' : r.advance > 0 ? 'Adv' : 'OK'),
-    cell: (r) => (r.overdue ? 'Overdue' : r.advance > 0 ? 'Adv' : 'OK'),
+    value: (r) => (r.overdue ? 'overdue' : r.advance > 0 ? 'overpaid' : 'settled'),
+    cell: (r) =>
+      r.overdue ? (
+        <StatusChip status="overdue" />
+      ) : r.advance > 0 ? (
+        <StatusChip status="overpaid" />
+      ) : (
+        <StatusChip status="settled" />
+      ),
   },
 ];
 
@@ -78,7 +88,7 @@ const BILL_COLUMNS: TableColumn<CreditorAgeingBill & { supplierName: string }>[]
   {
     id: 'overdue',
     header: 'Overdue',
-    kind: 'qty',
+    kind: 'text',
     value: (b) => b.overdueDays,
     cell: (b) => (b.overdueDays ? `${b.overdueDays} d` : '—'),
   },
@@ -145,13 +155,17 @@ export const CreditorsAgeingPanel: React.FC<{
   };
 
   return (
-    <Panel title="Sundry creditors with ageing">
+    <div className="flex flex-col gap-4">
       <ControlBar
         filters={
           <div className="flex flex-wrap items-end gap-3">
             <label className="flex flex-col gap-1 text-[12px] text-ink-muted">
               As of
-              <Input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+              <DatePickerButton
+                value={asOf}
+                onChange={setAsOf}
+                aria-label="Creditors ageing as of date"
+              />
             </label>
             <label className="flex flex-col gap-1 text-[12px] text-ink-muted">
               Supplier
@@ -182,68 +196,97 @@ export const CreditorsAgeingPanel: React.FC<{
           />
         }
       />
-      <DataSection title="Creditor balances" query={reportQ} shape="cards" placeholderHeight={90}>
-        <StatementTable
-          label="Creditor ageing summary"
-          columns={SUMMARY_COLUMNS}
-          rows={rows}
-          rowKey={(r) => r.supplierId}
-          emptyMessage="No open creditor balances or advances were found."
-        />
+      <DataSection
+        title="Sundry creditors with ageing"
+        query={reportQ}
+        placeholderHeight={240}
+        shape="bare"
+      >
+        <section className="flex flex-col gap-2">
+          <SectionHeader title="Creditor balances" />
+          <Panel flush>
+            <InteractiveTable
+              columns={SUMMARY_COLUMNS}
+              rows={rows}
+              rowKey={(r) => r.supplierId}
+              bare
+              dense
+              emptyMessage="No open creditor balances or advances were found."
+            />
+          </Panel>
+        </section>
+        <section className="flex flex-col gap-2">
+          <SectionHeader title="Falls due" />
+          <Panel flush>
+            <InteractiveTable
+              columns={[
+                { id: 'window', header: 'Falls due', kind: 'text', value: (w) => w.label },
+                {
+                  id: 'bills',
+                  header: 'Bills',
+                  kind: 'text',
+                  value: (w) => String(w.bills),
+                  cell: (w) => String(w.bills),
+                },
+                {
+                  id: 'amount',
+                  header: 'Amount',
+                  kind: 'money',
+                  emphasis: true,
+                  value: (w) => w.amount,
+                },
+              ]}
+              rows={dueRows}
+              rowKey={(w) => w.label}
+              bare
+              dense
+            />
+          </Panel>
+        </section>
+        <section className="flex flex-col gap-2">
+          <SectionHeader title="Movement" />
+          <Panel flush>
+            <InteractiveTable
+              columns={[
+                {
+                  id: 'supplier',
+                  header: 'Supplier',
+                  kind: 'text',
+                  emphasis: true,
+                  value: (m) => m.supplier,
+                },
+                { id: 'opening', header: 'Opening', kind: 'money', value: (m) => m.opening },
+                { id: 'purchases', header: 'Purchases', kind: 'money', value: (m) => m.purchases },
+                { id: 'payments', header: 'Payments', kind: 'money', value: (m) => m.payments },
+                {
+                  id: 'closing',
+                  header: 'Closing',
+                  kind: 'money',
+                  emphasis: true,
+                  value: (m) => m.closing,
+                },
+              ]}
+              rows={movementRows}
+              rowKey={(m) => m.supplier}
+              bare
+              dense
+            />
+          </Panel>
+        </section>
+        <section className="flex flex-col gap-2">
+          <SectionHeader title="Bill-wise detail" />
+          <Panel flush>
+            <InteractiveTable
+              columns={BILL_COLUMNS}
+              rows={billRows}
+              rowKey={(b) => `${b.supplierName}:${b.billId}`}
+              bare
+              dense
+              emptyMessage="No open bills."
+            />
+          </Panel>
+        </section>
       </DataSection>
-      <DataSection title="Falls due" query={reportQ} placeholderHeight={120}>
-        <StatementTable
-          label="Falls due"
-          columns={[
-            { id: 'window', header: 'Falls due', kind: 'text', value: (w) => w.label },
-            { id: 'bills', header: 'Bills', kind: 'qty', value: (w) => w.bills },
-            {
-              id: 'amount',
-              header: 'Amount',
-              kind: 'money',
-              emphasis: true,
-              value: (w) => w.amount,
-            },
-          ]}
-          rows={dueRows}
-          rowKey={(w) => w.label}
-        />
-      </DataSection>
-      <DataSection title="Movement" query={reportQ} placeholderHeight={120}>
-        <StatementTable
-          label="Creditor movement"
-          columns={[
-            {
-              id: 'supplier',
-              header: 'Supplier',
-              kind: 'text',
-              emphasis: true,
-              value: (m) => m.supplier,
-            },
-            { id: 'opening', header: 'Opening', kind: 'money', value: (m) => m.opening },
-            { id: 'purchases', header: 'Purchases', kind: 'money', value: (m) => m.purchases },
-            { id: 'payments', header: 'Payments', kind: 'money', value: (m) => m.payments },
-            {
-              id: 'closing',
-              header: 'Closing',
-              kind: 'money',
-              emphasis: true,
-              value: (m) => m.closing,
-            },
-          ]}
-          rows={movementRows}
-          rowKey={(m) => m.supplier}
-        />
-      </DataSection>
-      <DataSection title="Bill-wise detail" query={reportQ} placeholderHeight={160}>
-        <StatementTable
-          label="Open creditor bills"
-          columns={BILL_COLUMNS}
-          rows={billRows}
-          rowKey={(b) => `${b.supplierName}:${b.billId}`}
-          emptyMessage="No open bills."
-        />
-      </DataSection>
-    </Panel>
+    </div>
   );
 };

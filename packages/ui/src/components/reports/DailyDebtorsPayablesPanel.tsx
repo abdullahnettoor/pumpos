@@ -1,4 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
+
+const TrendChart = lazy(() =>
+  import('../../pump-ds/chart/TrendChart.js').then((module) => ({ default: module.TrendChart })),
+);
 import {
   debtorStatusLabel,
   formatCalendarDate,
@@ -9,16 +13,15 @@ import {
 } from '@pump/shared';
 import {
   Chip,
-  DataSection,
+  SectionHeader,
   EmptyState,
   ExportMenu,
   KpiStrip,
   KpiTile,
   Panel,
   Select,
-  StatementTable,
+  InteractiveTable,
   StatusChip,
-  TrendChart,
   computeRange,
   type DateRange,
   type TableColumn,
@@ -282,7 +285,7 @@ export const DailyDebtorsPayablesPanel: React.FC<{
   );
 
   return (
-    <Panel title="Daily debtors & payables">
+    <div className="flex flex-col gap-4">
       <ReportRangeBar
         value={range}
         onChange={setRange}
@@ -291,6 +294,7 @@ export const DailyDebtorsPayablesPanel: React.FC<{
         filters={
           <>
             <Select
+              inputSize="sm"
               aria-label="Customer filter"
               value={customerId}
               onChange={(e) => setCustomerId(e.target.value)}
@@ -303,6 +307,7 @@ export const DailyDebtorsPayablesPanel: React.FC<{
               ))}
             </Select>
             <Select
+              inputSize="sm"
               aria-label="Supplier filter"
               value={supplierId}
               onChange={(e) => setSupplierId(e.target.value)}
@@ -326,44 +331,48 @@ export const DailyDebtorsPayablesPanel: React.FC<{
         }
       />
 
-      <DataSection
-        title="Daily debtors & payables"
-        query={reportQ}
-        placeholderHeight={320}
-        shape="bare"
-        className="mt-4"
-      >
-        {report && (
-          <div className="flex flex-col gap-4">
-            <KpiStrip>
-              <KpiTile
-                label="Total debtors"
-                value={formatMoney(report.summary.totalDebtors, { decimals: 0 })}
-              />
-              <KpiTile
-                label="Total payables"
-                value={formatMoney(report.summary.totalPayables, { decimals: 0 })}
-              />
-              <KpiTile
-                label="Net position"
-                value={formatSignedMoney(report.summary.netPosition, { decimals: 0 })}
-              />
-              <KpiTile label="Change from yesterday" value={deltaText} />
-            </KpiStrip>
-
-            <TrendChart
-              labels={trendLabels}
-              series={trendSeries}
-              format={(n) => formatMoney(Math.round(n), { decimals: 0 })}
-              aria-label="Daily debtors versus payables trend"
+      {report && (
+        <div className="flex flex-col gap-4">
+          <KpiStrip>
+            <KpiTile
+              label="Total debtors"
+              value={formatMoney(report.summary.totalDebtors, { decimals: 0 })}
             />
+            <KpiTile
+              label="Total payables"
+              value={formatMoney(report.summary.totalPayables, { decimals: 0 })}
+            />
+            <KpiTile
+              label="Net position"
+              value={formatSignedMoney(report.summary.netPosition, { decimals: 0 })}
+            />
+            <KpiTile label="Change from yesterday" value={deltaText} />
+          </KpiStrip>
 
-            <DataSection title={`Debtors (${report.debtors.length})`} placeholderHeight={160}>
+          <section className="flex flex-col gap-2">
+            <SectionHeader title="Daily trend" />
+            <Panel className="p-4">
+              <Suspense fallback={<div className="h-[200px]" aria-label="Loading trend chart" />}>
+                <TrendChart
+                  labels={trendLabels}
+                  series={trendSeries}
+                  format={(n) => formatMoney(Math.round(n), { decimals: 0 })}
+                  aria-label="Daily debtors versus payables trend"
+                />
+              </Suspense>
+            </Panel>
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <SectionHeader title={`Debtors (${report.debtors.length})`} />
+            <Panel flush>
               {report.debtors.length > 0 ? (
-                <StatementTable
+                <InteractiveTable
                   columns={DEBTOR_COLUMNS}
                   rows={report.debtors}
                   rowKey={(r) => r.customerId}
+                  bare
+                  dense
                 />
               ) : (
                 <EmptyState
@@ -371,14 +380,19 @@ export const DailyDebtorsPayablesPanel: React.FC<{
                   description="No customer balances or movements in this period."
                 />
               )}
-            </DataSection>
+            </Panel>
+          </section>
 
-            <DataSection title={`Payables (${report.payables.length})`} placeholderHeight={160}>
+          <section className="flex flex-col gap-2">
+            <SectionHeader title={`Payables (${report.payables.length})`} />
+            <Panel flush>
               {report.payables.length > 0 ? (
-                <StatementTable
+                <InteractiveTable
                   columns={PAYABLE_COLUMNS}
                   rows={report.payables}
                   rowKey={(r) => r.supplierId}
+                  bare
+                  dense
                 />
               ) : (
                 <EmptyState
@@ -386,10 +400,10 @@ export const DailyDebtorsPayablesPanel: React.FC<{
                   description="No supplier balances or movements in this period."
                 />
               )}
-            </DataSection>
-          </div>
-        )}
-      </DataSection>
-    </Panel>
+            </Panel>
+          </section>
+        </div>
+      )}
+    </div>
   );
 };

@@ -526,6 +526,7 @@ and loading states, honours `prefers-reduced-motion`, and is keyboard-reachable.
 - **`StatementView`** — every ledger (customer, supplier, cash, bank, cash
   book account), screen and PDF from the same `buildLedgerStatement` rows.
 - **`Panel`** — the bordered card for a group of content; collapsible.
+  - Report tabs do not wrap in an outer `Panel`. A range/control bar sits outside the card, followed by `gap-4`; each table is a `<section className="flex flex-col gap-2">` with `SectionHeader`, then `<Panel flush><InteractiveTable bare dense /></Panel>` (or `GroupedTable`). Reserve `StatementTable` for print-like statements/DSR. Single-day filters use `DatePickerButton`, never `<Input type="date">`. Integer counts use `kind: 'text'` or an explicit `cell` formatter, never `kind: 'qty'`.
 - **KPI** — `KpiTile` in a `KpiStrip` / `TileSection`; at most four tiles,
   plain figures, period named once (see Page Patterns).
 - **Status** — `StatusChip` (words, icons and tones from `STATUS_MAP`),
