@@ -13,6 +13,7 @@ import {
   GetInsightsCreditHealth,
   GetInsightsSales,
   GetPayables,
+  GetPosReconciliation,
   GetInsightsStockLoss,
   GetProductSalesReport,
   GetReceivables,
@@ -36,6 +37,7 @@ import type { AuthenticatedPrincipal } from '../infra/authenticated-principal.js
 import { requireCapabilityGuard } from '../infra/capability-guard.js';
 import { featureFlagGuard } from '../infra/feature-flag-guard.js';
 import { DrizzleAttendantHandoverReportReader } from '../infra/repositories/attendant-report-repositories.js';
+import { DrizzlePosReconciliationReader } from '../infra/repositories/pos-reconciliation-repositories.js';
 import { DrizzleShiftCashVarianceReader } from '../infra/repositories/shift-cash-variance-repositories.js';
 import { DrizzleDecantationReportReader } from '../infra/repositories/decantation-report-repositories.js';
 import { DrizzleDebtorsAgeingReader } from '../infra/repositories/debtors-ageing-repositories.js';
@@ -711,6 +713,44 @@ reportsRouter.get('/shift-cash-variance', featureFlagGuard('reports.wave4'), asy
     reader: new DrizzleShiftCashVarianceReader(c.var.db),
   }).execute(
     { stationId, from, to, shiftId, attendantId, duId, varianceOnly },
+    buildContext(user, { stationId }),
+  );
+
+  return sendResult(c, result);
+});
+
+/**
+ * GET /api/reports/pos-reconciliation?stationId=&from=&to=&settledTo=&mode=&terminalId=
+ *
+ * POS Collection & Reconciliation Report (R08, #743). Behind the `reports.wave4`
+ * Feature Flag (404 when off). Read-only; roles: Owner, Manager, Accountant (`reports.view`).
+ */
+reportsRouter.get('/pos-reconciliation', featureFlagGuard('reports.wave4'), async (c) => {
+  const user = c.var.user;
+  const scope = requireStationRead(
+    c,
+    'reports.view',
+    'Insufficient permissions to view POS Collection & Reconciliation Report',
+  );
+  if (scope instanceof Response) return scope;
+  const { stationId } = scope;
+
+  const from = c.req.query('from') ?? '';
+  const to = c.req.query('to') ?? '';
+  const settledTo = c.req.query('settledTo') || undefined;
+  const mode = (c.req.query('mode') || undefined) as
+    | 'Cash'
+    | 'Card'
+    | 'UPI'
+    | 'Credit'
+    | 'OMC card'
+    | undefined;
+  const terminalId = c.req.query('terminalId') || undefined;
+
+  const result = await new GetPosReconciliation({
+    reader: new DrizzlePosReconciliationReader(c.var.db),
+  }).execute(
+    { stationId, from, to, settledTo, mode, terminalId },
     buildContext(user, { stationId }),
   );
 

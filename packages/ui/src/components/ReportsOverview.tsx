@@ -8,11 +8,13 @@ import { principalFor } from '../access/effectivePrincipal.js';
 import { PageFrame } from './page-frame/index.js';
 import {
   ROUTES,
+  POS_RECONCILIATION_ROUTE,
   PRODUCT_SALES_ROUTE,
   SHIFT_CASH_VARIANCE_ROUTE,
   STOCK_STATEMENT_ROUTE,
   TANK_VARIATION_ROUTE,
   isReportsSubRoute,
+  parsePosReconciliationRoute,
   parseProductSalesRoute,
   parseShiftCashVarianceRoute,
   parseStockStatementRoute,
@@ -28,6 +30,7 @@ import { GstReport } from './reports/gst/GstReport.js';
 import { ReportsNav, type ReportsNavGroup, type ReportsNavItem } from './reports/ReportsNav.js';
 import { ProfitLossView } from './reports/ProfitLossView.js';
 import { AttendantHandoverReportPanel } from './reports/AttendantHandoverReportPanel.js';
+import { PosReconciliationPanel } from './reports/PosReconciliationPanel.js';
 import { ShiftCashVariancePanel } from './reports/ShiftCashVariancePanel.js';
 import { DecantationReportPanel } from './reports/DecantationReportPanel.js';
 import { ProductSalesPanel } from './reports/ProductSalesPanel.js';
@@ -72,6 +75,7 @@ type ReportsTab =
   | 'tank-variation'
   | 'attendant-handovers'
   | 'shift-cash-variance'
+  | 'pos-reconciliation'
   | 'decantations'
   | 'pnl'
   | 'ledger'
@@ -104,6 +108,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const showStockStatement = isFeatureEnabled('reports.wave2') && canViewReports;
   const showTankVariation = isFeatureEnabled('reports.wave2') && canViewReports;
   const showShiftCashVariance = isFeatureEnabled('reports.wave4') && canViewReports;
+  const showPosReconciliation = isFeatureEnabled('reports.wave4') && canViewReports;
   /*
    * Two axes, as the server checks them. The Role must allow it, or the tab
    * would 403 on click. A locked report still shows, with a lock (#605): the
@@ -118,13 +123,15 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const routeStockStatement = !!route && parseStockStatementRoute(route) !== null;
   const routeTankVariation = !!route && parseTankVariationRoute(route) !== null;
   const routeShiftCashVariance = !!route && parseShiftCashVarianceRoute(route) !== null;
+  const routePosReconciliation = !!route && parsePosReconciliationRoute(route) !== null;
   const routeHiddenReport =
     !!route &&
     isReportsSubRoute(route) &&
     !(routeProductSales && showProductSales) &&
     !(routeStockStatement && showStockStatement) &&
     !(routeTankVariation && showTankVariation) &&
-    !(routeShiftCashVariance && showShiftCashVariance);
+    !(routeShiftCashVariance && showShiftCashVariance) &&
+    !(routePosReconciliation && showPosReconciliation);
 
   useEffect(() => {
     if (routeHiddenReport && onRouteChange) {
@@ -144,12 +151,15 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
             ? 'tank-variation'
             : routeShiftCashVariance && showShiftCashVariance
               ? 'shift-cash-variance'
-              : (selectedTab === 'product-sales' && !showProductSales) ||
-                  (selectedTab === 'stock-statement' && !showStockStatement) ||
-                  (selectedTab === 'tank-variation' && !showTankVariation) ||
-                  (selectedTab === 'shift-cash-variance' && !showShiftCashVariance)
-                ? 'daily-dssr'
-                : selectedTab;
+              : routePosReconciliation && showPosReconciliation
+                ? 'pos-reconciliation'
+                : (selectedTab === 'product-sales' && !showProductSales) ||
+                    (selectedTab === 'stock-statement' && !showStockStatement) ||
+                    (selectedTab === 'tank-variation' && !showTankVariation) ||
+                    (selectedTab === 'shift-cash-variance' && !showShiftCashVariance) ||
+                    (selectedTab === 'pos-reconciliation' && !showPosReconciliation)
+                  ? 'daily-dssr'
+                  : selectedTab;
   const setActiveTab = (tab: ReportsTab) => {
     clearNavIntent();
     setSelectedTab(tab);
@@ -162,6 +172,8 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
         onRouteChange(TANK_VARIATION_ROUTE);
       } else if (tab === 'shift-cash-variance' && showShiftCashVariance) {
         onRouteChange(SHIFT_CASH_VARIANCE_ROUTE);
+      } else if (tab === 'pos-reconciliation' && showPosReconciliation) {
+        onRouteChange(POS_RECONCILIATION_ROUTE);
       } else if (route && isReportsSubRoute(route)) {
         onRouteChange(ROUTES.reports);
       }
@@ -285,6 +297,15 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
                 id: 'shift-cash-variance',
                 label: 'Shift cash variance',
                 concept: 'attendant-handovers',
+              } satisfies ReportsNavItem<ReportsTab>,
+            ]
+          : []),
+        ...(showPosReconciliation
+          ? [
+              {
+                id: 'pos-reconciliation',
+                label: 'POS reconciliation',
+                concept: 'payment-terminals',
               } satisfies ReportsNavItem<ReportsTab>,
             ]
           : []),
@@ -465,6 +486,14 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
 
           {activeTab === 'shift-cash-variance' && showShiftCashVariance && (
             <ShiftCashVariancePanel
+              selectedStation={selectedStation}
+              route={route}
+              onRouteChange={onRouteChange}
+            />
+          )}
+
+          {activeTab === 'pos-reconciliation' && showPosReconciliation && (
+            <PosReconciliationPanel
               selectedStation={selectedStation}
               route={route}
               onRouteChange={onRouteChange}
