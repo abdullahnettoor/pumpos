@@ -36,9 +36,7 @@ export class DrizzleDayBookReportReader implements DayBookReader {
         AND s.station_id = ${query.stationId}::uuid
       LEFT JOIN customers c ON c.id = sales.customer_id
         AND c.organization_id = ${query.organizationId}::uuid
-      WHERE sales.organization_id = ${query.organizationId}::uuid
-        AND sales.station_id = ${query.stationId}::uuid
-        AND bd.business_date = ${query.date}
+      WHERE bd.business_date = ${query.date}
         AND sales.sale_type <> 'Fuel'
         AND sales.payment_method <> 'Credit'
       ORDER BY sales.created_at, sales.id
