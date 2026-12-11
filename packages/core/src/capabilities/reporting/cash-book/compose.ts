@@ -1,4 +1,5 @@
 import {
+  round2,
   shiftBusinessDate,
   type CashBookReport,
   type CashBookReportFilters,
@@ -7,15 +8,15 @@ import {
 } from '@pump/shared';
 import type { CashBookReportSource } from './ports.js';
 
-const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-
 export function composeCashBookReport(
   source: CashBookReportSource,
   meta: { stationId: string; from: string; to: string; generatedAt: string },
   filters: CashBookReportFilters = {},
 ): CashBookReport {
-  const account = source.accounts.find((a) => a.id === filters.accountId) ?? null;
-  const selectedAccounts = filters.accountId ? (account ? [account] : []) : source.accounts;
+  const account = filters.accountId
+    ? (source.accounts.find((a) => a.id === filters.accountId) ?? null)
+    : (source.accounts.find((a) => a.accountType === 'CASH_IN_HAND') ?? null);
+  const selectedAccounts = account ? [account] : [];
   const allEntries = [...source.entries].sort((a, b) => a.date.localeCompare(b.date));
   const matchesFilters = (e: (typeof allEntries)[number]) =>
     (!filters.accountId || e.accountId === filters.accountId) &&

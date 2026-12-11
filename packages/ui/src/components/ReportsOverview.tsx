@@ -139,13 +139,11 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
     !(routeShiftCashVariance && showShiftCashVariance) &&
     !(routePosReconciliation && showPosReconciliation) &&
     !(routeCashBook && showCashBook);
-  const hiddenCashBook = !!routeCashBook && !showCashBook;
-
   useEffect(() => {
-    if ((routeHiddenReport || hiddenCashBook) && onRouteChange) {
+    if (routeHiddenReport && onRouteChange) {
       onRouteChange(ROUTES.reports, { replace: true });
     }
-  }, [routeHiddenReport, hiddenCashBook, onRouteChange]);
+  }, [routeHiddenReport, onRouteChange]);
 
   const activeTab: ReportsTab = intent?.openDssrDate
     ? 'daily-dssr'

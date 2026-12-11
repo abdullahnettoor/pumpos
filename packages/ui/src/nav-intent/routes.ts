@@ -1,4 +1,6 @@
 import {
+  CASH_BOOK_ENTRY_TYPES,
+  CASH_BOOK_VOUCHER_TYPES,
   POS_MODES,
   type PermissionId,
   type PosMode,
@@ -6,6 +8,7 @@ import {
   type ShiftCashVarianceFilters,
   type CashBookReportFilters,
   type CashBookEntryType,
+  type CashBookVoucherType,
 } from '@pump/shared';
 import type { IconName } from '../pump-ds/icon/registry.js';
 import { CONCEPT_ICON } from '../pump-ds/icon/concepts.js';
@@ -334,15 +337,6 @@ export interface CashBookReportRouteFilters extends CashBookReportFilters {
   to?: string;
 }
 export const CASH_BOOK_REPORT_ROUTE = `${ROUTES.reports}/cash-book`;
-const CASH_BOOK_ENTRY_TYPES: readonly CashBookEntryType[] = [
-  'Shift close',
-  'Collection',
-  'Expense',
-  'Income',
-  'Supplier payment',
-  'Transfer',
-  'Other',
-];
 export function cashBookReportRoute(filters?: CashBookReportRouteFilters): string {
   if (!filters) return CASH_BOOK_REPORT_ROUTE;
   const params = new URLSearchParams();
@@ -375,7 +369,11 @@ export function parseCashBookReportRoute(path: string): CashBookReportRouteFilte
     entryType: (CASH_BOOK_ENTRY_TYPES as readonly string[]).includes(entryType)
       ? (entryType as CashBookEntryType)
       : undefined,
-    voucherType: params.get('voucherType') || undefined,
+    voucherType: (CASH_BOOK_VOUCHER_TYPES as readonly string[]).includes(
+      params.get('voucherType') ?? '',
+    )
+      ? (params.get('voucherType') as CashBookVoucherType)
+      : undefined,
   };
 }
 

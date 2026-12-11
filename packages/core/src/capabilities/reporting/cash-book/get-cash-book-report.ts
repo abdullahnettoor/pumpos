@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { isValidBusinessDate, type CashBookReport, type CashBookReportFilters } from '@pump/shared';
+import {
+  CASH_BOOK_ENTRY_TYPES,
+  CASH_BOOK_VOUCHER_TYPES,
+  isValidBusinessDate,
+  type CashBookReport,
+  type CashBookReportFilters,
+} from '@pump/shared';
 import { err, forbiddenError, ok, validationError } from '../../../kernel/index.js';
 import type { ExecutionContext, Result, UseCase } from '../../../kernel/index.js';
 import { composeCashBookReport } from './compose.js';
@@ -17,18 +23,8 @@ const schema = z
     from: date,
     to: date,
     accountId: z.string().uuid().optional(),
-    entryType: z
-      .enum([
-        'Shift close',
-        'Collection',
-        'Expense',
-        'Income',
-        'Supplier payment',
-        'Transfer',
-        'Other',
-      ])
-      .optional(),
-    voucherType: z.string().max(30).optional(),
+    entryType: z.enum(CASH_BOOK_ENTRY_TYPES).optional(),
+    voucherType: z.enum(CASH_BOOK_VOUCHER_TYPES).optional(),
   })
   .refine((v) => v.from <= v.to, { path: ['from'], message: '`from` must not be after `to`' });
 

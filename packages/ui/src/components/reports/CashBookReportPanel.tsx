@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import type {
-  CashBookEntryType,
-  CashBookReport,
-  CashBookReportDay,
-  CashBookReportEntry,
+import {
+  CASH_BOOK_VOUCHER_TYPES,
+  type CashBookEntryType,
+  type CashBookReport,
+  type CashBookReportDay,
+  type CashBookReportEntry,
+  type CashBookVoucherType,
 } from '@pump/shared';
 import { useCashBookReport } from '../../query/hooks.js';
 import {
@@ -52,7 +54,25 @@ const DETAIL_COLUMNS: TableColumn<CashBookReportEntry>[] = [
   { id: 'date', header: 'Date', kind: 'date', value: (row) => row.date },
   { id: 'voucher', header: 'Voucher no', kind: 'text', value: (row) => row.voucher },
   { id: 'type', header: 'Entry type', kind: 'text', value: (row) => row.type },
-  { id: 'particulars', header: 'Particulars', kind: 'text', value: (row) => row.particulars },
+  {
+    id: 'particulars',
+    header: 'Particulars',
+    kind: 'text',
+    value: (row) => row.particulars,
+    cell: (row) => (
+      <div className="min-w-0">
+        <div>{row.particulars}</div>
+        {row.shiftCash ? (
+          <div className="text-xs text-ink-muted">
+            Counted {formatMoney(row.shiftCash.counted)} + drops {formatMoney(row.shiftCash.drops)}{' '}
+            − floats {formatMoney(row.shiftCash.openingFloats)}
+          </div>
+        ) : row.detail ? (
+          <div className="text-xs text-ink-muted">{row.detail}</div>
+        ) : null}
+      </div>
+    ),
+  },
   { id: 'receipt', header: 'Receipt', kind: 'money', value: (row) => row.receipt },
   { id: 'payment', header: 'Payment', kind: 'money', value: (row) => row.payment },
   { id: 'balance', header: 'Balance', kind: 'money', value: (row) => row.balance },
@@ -94,7 +114,11 @@ export const CashBookReportPanel: React.FC<CashBookReportPanelProps> = ({
       ? { from: parsedRoute.from, to: parsedRoute.to }
       : computeRange('this-month', clock),
   );
-  const [filters, setFilters] = useState({
+  const [filters, setFilters] = useState<{
+    accountId: string;
+    entryType: string;
+    voucherType: CashBookVoucherType | '';
+  }>({
     accountId: parsedRoute?.accountId ?? '',
     entryType: parsedRoute?.entryType ?? '',
     voucherType: parsedRoute?.voucherType ?? '',
@@ -173,7 +197,7 @@ export const CashBookReportPanel: React.FC<CashBookReportPanelProps> = ({
               value={filters.accountId}
               onChange={(e) => updateFilters({ accountId: e.target.value })}
             >
-              <option value="">All cash accounts</option>
+              <option value="">Cash in Hand (default)</option>
               {report?.accounts.map((account) => (
                 <option key={account.id} value={account.id}>
                   {account.name}
@@ -199,10 +223,12 @@ export const CashBookReportPanel: React.FC<CashBookReportPanelProps> = ({
               className="min-w-[130px]"
               aria-label="Voucher type"
               value={filters.voucherType}
-              onChange={(e) => updateFilters({ voucherType: e.target.value })}
+              onChange={(e) =>
+                updateFilters({ voucherType: (e.target.value || '') as CashBookVoucherType | '' })
+              }
             >
               <option value="">All voucher types</option>
-              {['SHIFT', 'COL', 'EXP', 'INC', 'SPY', 'TRF', 'OPENING'].map((type) => (
+              {CASH_BOOK_VOUCHER_TYPES.map((type) => (
                 <option key={type} value={type}>
                   {type}
                 </option>

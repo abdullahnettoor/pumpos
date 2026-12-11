@@ -98,7 +98,9 @@ describe('GET /reports/cash-book R05 read budget', () => {
       undefined,
       { FEATURE_FLAGS: 'reports.wave5' },
     );
-    expect(response.status).not.toBe(200);
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { error: { code: string } };
+    expect(body.error.code).toBe('VALIDATION_ERROR');
     expect(calls.reads).toBe(0);
   });
 });

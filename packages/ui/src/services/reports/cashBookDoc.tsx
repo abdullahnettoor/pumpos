@@ -2,10 +2,12 @@ import React from 'react';
 import type { CashBookReport } from '@pump/shared';
 import { formatBusinessDate } from '../../utils/format.js';
 import {
+  C,
   amt,
   KpiStrip,
   PTable,
   ReportDoc,
+  rs0,
   SectionTitle,
   type PCol,
   type PRow,
@@ -29,19 +31,43 @@ const summaryCols: PCol[] = [
   { header: 'Closing (₹)', flex: 1.2, align: 'right', mono: true, strong: true },
 ];
 
+const weekdayDate = (date: string) => {
+  const [year, month, day] = date.split('-').map(Number);
+  const weekday = new Intl.DateTimeFormat('en-IN', { weekday: 'short', timeZone: 'UTC' }).format(
+    new Date(Date.UTC(year, month - 1, day)),
+  );
+  return `${formatBusinessDate(date)} · ${weekday}`;
+};
+
 export const CashBookDoc = ({ report, ctx }: { report: CashBookReport; ctx: ReportDocContext }) => {
   const detail: PRow[] = report.days.flatMap((day): PRow[] => [
-    { kind: 'group', label: formatBusinessDate(day.date) },
-    { cells: ['Opening balance', '', '', '', '', '', amt(day.opening)] },
+    { kind: 'group', label: weekdayDate(day.date) },
+    {
+      kind: 'lead',
+      cells: [
+        'Opening balance',
+        '',
+        '',
+        '',
+        '',
+        '',
+        { text: amt(day.opening), color: day.opening < 0 ? C.danger : C.ink },
+      ],
+    },
     ...day.entries.map((entry): PRow => ({
       cells: [
-        formatBusinessDate(entry.date),
+        weekdayDate(entry.date),
         entry.voucher,
         entry.type,
-        entry.particulars,
+        {
+          text: entry.particulars,
+          detail: entry.shiftCash
+            ? `Counted ${amt(entry.shiftCash.counted)} + drops ${amt(entry.shiftCash.drops)} − floats ${amt(entry.shiftCash.openingFloats)} = cash received ${amt(entry.shiftCash.cashReceived)}`
+            : (entry.detail ?? undefined),
+        },
         entry.receipt ? amt(entry.receipt) : '',
         entry.payment ? amt(entry.payment) : '',
-        amt(entry.balance),
+        { text: amt(entry.balance), color: entry.balance < 0 ? C.danger : C.ink },
       ],
     })),
     {
@@ -53,27 +79,27 @@ export const CashBookDoc = ({ report, ctx }: { report: CashBookReport; ctx: Repo
         '',
         amt(day.receipts),
         amt(day.payments),
-        amt(day.closing),
+        { text: amt(day.closing), color: day.closing < 0 ? C.danger : C.ink },
       ],
     },
   ]);
   const summary: PRow[] = report.days.map((day) => ({
     cells: [
-      formatBusinessDate(day.date),
+      weekdayDate(day.date),
       amt(day.opening),
       amt(day.receipts),
       amt(day.payments),
-      amt(day.closing),
+      { text: amt(day.closing), color: day.closing < 0 ? C.danger : C.ink },
     ],
   }));
   summary.push({
     kind: 'total',
     cells: [
       'Period',
-      amt(report.opening),
+      { text: amt(report.opening), color: report.opening < 0 ? C.danger : C.ink },
       amt(report.receipts),
       amt(report.payments),
-      amt(report.closing),
+      { text: amt(report.closing), color: report.closing < 0 ? C.danger : C.ink },
     ],
   });
   return (
@@ -102,10 +128,18 @@ export const CashBookDoc = ({ report, ctx }: { report: CashBookReport; ctx: Repo
         <React.Fragment key="detail">
           <KpiStrip
             items={[
-              { l: 'Opening balance', v: amt(report.opening) },
-              { l: 'Receipts', v: amt(report.receipts) },
-              { l: 'Payments', v: amt(report.payments) },
-              { l: 'Closing balance', v: amt(report.closing) },
+              {
+                l: `Opening · ${formatBusinessDate(report.from)}`,
+                v: rs0(report.opening),
+                c: report.opening < 0 ? C.danger : C.ink,
+              },
+              { l: 'Receipts', v: rs0(report.receipts), c: C.success },
+              { l: 'Payments', v: rs0(report.payments) },
+              {
+                l: `Closing · ${formatBusinessDate(report.to)}`,
+                v: rs0(report.closing),
+                c: report.closing < 0 ? C.danger : C.ink,
+              },
             ]}
           />
           <SectionTitle>Daily entries</SectionTitle>

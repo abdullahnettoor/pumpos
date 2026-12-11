@@ -770,16 +770,10 @@ reportsRouter.get('/cash-book', featureFlagGuard('reports.wave5'), async (c) => 
       from: c.req.query('from') ?? '',
       to: c.req.query('to') ?? '',
       accountId: c.req.query('accountId') || undefined,
-      entryType: (c.req.query('entryType') || undefined) as
-        | 'Shift close'
-        | 'Collection'
-        | 'Expense'
-        | 'Income'
-        | 'Supplier payment'
-        | 'Transfer'
-        | 'Other'
+      entryType: c.req.query('entryType') as import('@pump/shared').CashBookEntryType | undefined,
+      voucherType: c.req.query('voucherType') as
+        | import('@pump/shared').CashBookVoucherType
         | undefined,
-      voucherType: c.req.query('voucherType') || undefined,
     },
     buildContext(user, { stationId: scope.stationId }),
   );
