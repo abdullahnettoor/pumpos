@@ -122,7 +122,9 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const showCashBook = isFeatureEnabled('reports.wave5') && canViewReports;
   const showDayBook = isFeatureEnabled('reports.wave5') && canViewReports;
   const showLedgerReport = isFeatureEnabled('reports.wave5') && canViewReports;
-  const showExpenseReport = isFeatureEnabled('reports.wave6') && canViewReports;
+  const expenseReportWaveEnabled = isFeatureEnabled('reports.wave6');
+  const showExpenseReport = expenseReportWaveEnabled && canViewReports;
+  const showExpenseRegister = !expenseReportWaveEnabled || canViewReports;
   /*
    * Two axes, as the server checks them. The Role must allow it, or the tab
    * would 403 on click. A locked report still shows, with a lock (#605): the
@@ -185,6 +187,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
                           (selectedTab === 'pos-reconciliation' && !showPosReconciliation) ||
                           (selectedTab === 'cash-book' && !showCashBook) ||
                           (selectedTab === 'day-book' && !showDayBook) ||
+                          (selectedTab === 'expense-register' && !showExpenseRegister) ||
                           (selectedTab === 'ledger-report' && !showLedgerReport)
                         ? 'daily-dssr'
                         : selectedTab;
@@ -447,11 +450,15 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
       heading: 'Tax & registers',
       items: [
         { id: 'gst', label: 'GST', concept: 'gst' },
-        {
-          id: 'expense-register',
-          label: showExpenseReport ? 'Expense Report' : 'Expense register',
-          concept: 'expense-register',
-        },
+        ...(showExpenseRegister
+          ? [
+              {
+                id: 'expense-register',
+                label: showExpenseReport ? 'Expense Report' : 'Expense register',
+                concept: 'expense-register',
+              } satisfies ReportsNavItem<ReportsTab>,
+            ]
+          : []),
       ],
     },
   ];
@@ -541,8 +548,8 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
             />
           )}
 
-          {activeTab === 'expense-register' && (
-            <ExpenseRegister selectedStation={selectedStation} />
+          {activeTab === 'expense-register' && showExpenseRegister && (
+            <ExpenseRegister selectedStation={selectedStation} canViewReports={canViewReports} />
           )}
 
           {activeTab === 'attendant-handovers' && showAttendantReport && (

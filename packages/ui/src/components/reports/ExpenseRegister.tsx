@@ -1,5 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { HEAD_NATURE_LABEL, type ExpenseReportEntry, type HeadNature } from '@pump/shared';
+import {
+  HEAD_NATURE_LABEL,
+  type ExpenseReportAccountTotal,
+  type ExpenseReportEntry,
+  type ExpenseReportHeadTotal,
+  type HeadNature,
+} from '@pump/shared';
 import {
   DataSection,
   EmptyState,
@@ -9,6 +15,7 @@ import {
   KpiStrip,
   KpiTile,
   Panel,
+  SectionHeader,
   Select,
   computeRange,
   type DateRange,
@@ -18,7 +25,10 @@ import {
 import { ReportRangeBar } from './ReportRangeBar.js';
 import { useExpenseCategories, useExpenseReport, useFundingAccounts } from '../../query/hooks.js';
 import { exportCsv, type CsvColumn } from '../../services/exportCsv.js';
-import { generateExpenseReportPdf } from '../../services/reports/expenseReportPdf.js';
+import {
+  expenseReportFileName,
+  generateExpenseReportPdf,
+} from '../../services/reports/expenseReportPdf.js';
 import { CategoryAnalytics } from '../expenses/CategoryAnalytics.js';
 import { useRunTask } from '../../utils/runTask.js';
 import { formatMoney, formatPercent } from '../../utils/format.js';
@@ -26,6 +36,8 @@ import { isFeatureEnabled } from '../../utils/featureFlags.js';
 
 export interface ExpenseRegisterProps {
   selectedStation: { id: string; name?: string; settings?: Record<string, unknown> } | null;
+  /** R12 requires `reports.view`; flag-off legacy rendering keeps its existing behavior. */
+  canViewReports?: boolean;
 }
 
 type TypeFilter = '' | HeadNature;
@@ -58,14 +70,14 @@ const CSV_COLUMNS: CsvColumn<ExpenseReportEntry>[] = [
   { header: 'Amount', value: (entry) => entry.amount },
 ];
 
-const ACCOUNT_COLUMNS: TableColumn<{
-  accountId: string;
-  account: string;
-  entries: number;
-  amount: number;
-  share: number;
-}>[] = [
-  { id: 'account', header: 'Funding account', kind: 'text', value: (row) => row.account },
+const HEAD_SUMMARY_COLUMNS: TableColumn<ExpenseReportHeadTotal>[] = [
+  { id: 'head', header: 'Head', kind: 'text', value: (row) => row.head },
+  {
+    id: 'type',
+    header: 'Type',
+    kind: 'text',
+    value: (row) => HEAD_NATURE_LABEL[row.type],
+  },
   { id: 'entries', header: 'Entries', kind: 'text', value: (row) => row.entries },
   { id: 'amount', header: 'Amount', kind: 'money', value: (row) => row.amount },
   {
@@ -77,7 +89,18 @@ const ACCOUNT_COLUMNS: TableColumn<{
   },
 ];
 
-const fileStem = (from: string, to: string): string => `Expense_Report_${from}_${to}`;
+const ACCOUNT_COLUMNS: TableColumn<ExpenseReportAccountTotal>[] = [
+  { id: 'account', header: 'Funding account', kind: 'text', value: (row) => row.account },
+  { id: 'entries', header: 'Entries', kind: 'text', value: (row) => row.entries },
+  { id: 'amount', header: 'Amount', kind: 'money', value: (row) => row.amount },
+  {
+    id: 'share',
+    header: 'Share',
+    kind: 'text',
+    value: (row) => row.share,
+    cell: (row) => formatPercent(row.share),
+  },
+];
 
 /** R12 Expense Report (#747); the shared legacy view stays in place until `reports.wave6`. */
 const ExpenseReportRegister: React.FC<ExpenseRegisterProps> = ({ selectedStation }) => {
@@ -148,7 +171,7 @@ const ExpenseReportRegister: React.FC<ExpenseRegisterProps> = ({ selectedStation
   const onCsv = (): void => {
     if (!report) return;
     runExport(
-      exportCsv(CSV_COLUMNS, report.entries, fileStem(range.from, range.to)),
+      exportCsv(CSV_COLUMNS, report.entries, expenseReportFileName(range)),
       'Could not export Expense Report CSV.',
     );
   };
@@ -226,6 +249,7 @@ const ExpenseReportRegister: React.FC<ExpenseRegisterProps> = ({ selectedStation
         query={expenseQ}
         placeholderHeight={260}
         flush
+        shape="cards"
         isEmpty={!report || report.entries.length === 0}
         empty={
           <div className="p-3">
@@ -243,11 +267,11 @@ const ExpenseReportRegister: React.FC<ExpenseRegisterProps> = ({ selectedStation
               <KpiTile label="Direct expenses" value={formatMoney(report.totals.direct)} />
               <KpiTile label="Indirect expenses" value={formatMoney(report.totals.indirect)} />
               <KpiTile label="Grand total" value={formatMoney(report.totals.grand)} />
-              <KpiTile label="Entries" value={String(report.totals.entries)} />
+              <KpiTile label="Direct share" value={formatPercent(report.totals.directShare)} />
             </KpiStrip>
 
             <section className="flex flex-col gap-2">
-              <h3 className="m-0 text-[13px] font-semibold text-ink-strong">Expenses by head</h3>
+              <SectionHeader title="Expenses by head" />
               <Panel flush>
                 <GroupedTable
                   columns={REGISTER_COLUMNS}
@@ -264,7 +288,28 @@ const ExpenseReportRegister: React.FC<ExpenseRegisterProps> = ({ selectedStation
             </section>
 
             <section className="flex flex-col gap-2">
-              <h3 className="m-0 text-[13px] font-semibold text-ink-strong">By Funding Account</h3>
+              <SectionHeader title="Summary by head" />
+              <Panel flush>
+                <InteractiveTable
+                  bare
+                  dense
+                  columns={HEAD_SUMMARY_COLUMNS}
+                  rows={report.byHead}
+                  rowKey={(row) => row.headId}
+                  totalRow={{
+                    label: 'Total',
+                    values: { amount: report.totals.grand },
+                    cells: { entries: String(report.totals.entries) },
+                    texts: { entries: String(report.totals.entries) },
+                    derive: false,
+                  }}
+                  title="Summary by head"
+                />
+              </Panel>
+            </section>
+
+            <section className="flex flex-col gap-2">
+              <SectionHeader title="By Funding Account" />
               <Panel flush>
                 <InteractiveTable
                   bare
@@ -288,10 +333,13 @@ const ExpenseReportRegister: React.FC<ExpenseRegisterProps> = ({ selectedStation
   );
 };
 
-/** Existing Expense register until Wave 6; R12 Expense Report once `reports.wave6` is on. */
-export const ExpenseRegister: React.FC<ExpenseRegisterProps> = ({ selectedStation }) =>
-  isFeatureEnabled('reports.wave6') ? (
-    <ExpenseReportRegister selectedStation={selectedStation} />
-  ) : (
-    <CategoryAnalytics selectedStation={selectedStation} />
-  );
+/** Existing Expense register until Wave 6; R12 Expense Report once `reports.wave6` + `reports.view`. */
+export const ExpenseRegister: React.FC<ExpenseRegisterProps> = ({
+  selectedStation,
+  canViewReports = true,
+}) => {
+  const expenseReportWaveEnabled = isFeatureEnabled('reports.wave6');
+  if (!expenseReportWaveEnabled) return <CategoryAnalytics selectedStation={selectedStation} />;
+  if (!canViewReports) return null;
+  return <ExpenseReportRegister selectedStation={selectedStation} />;
+};

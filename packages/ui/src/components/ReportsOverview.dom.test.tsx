@@ -568,6 +568,7 @@ describe('Reports → Expense Report & feature flag (R12, #747)', () => {
     __setFeatureFlagOverridesForTests('reports.wave6');
     renderWithProviders(<ReportsOverview selectedStation={station} userRole="Staff" />);
     expect(item(/Expense Report/)).toBeNull();
+    expect(item(/Expense register/i)).toBeNull();
   });
 
   it('opens Expense Report directly from a bookmarked route when reports.wave6 is enabled', () => {

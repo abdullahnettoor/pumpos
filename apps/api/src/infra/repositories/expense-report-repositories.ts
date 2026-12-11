@@ -1,15 +1,10 @@
 import { and, asc, eq, gte, isNull, lte, ne, or } from 'drizzle-orm';
 import { schema, type DbClient } from '@pump/db';
 import type { ExpenseReportReader, ExpenseReportSource, ExpenseReportSourceLine } from '@pump/core';
-import { categoryKindOf } from '@pump/shared';
+import { categoryKindOf, num } from '@pump/shared';
 
 const FALLBACK_HEAD = 'General';
 const FALLBACK_ACCOUNT = 'Funding account';
-
-function num(value: unknown): number {
-  const parsed = typeof value === 'number' ? value : Number(value ?? 0);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
 
 function text(value: unknown, fallback = ''): string {
   return typeof value === 'string' && value.trim() ? value : fallback;

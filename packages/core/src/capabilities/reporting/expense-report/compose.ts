@@ -166,6 +166,7 @@ export function composeExpenseReport(
       grand,
       entries: filteredSorted.length,
       directShare: share(direct, grand),
+      indirectShare: share(indirect, grand),
     },
   };
 }

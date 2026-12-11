@@ -63,6 +63,8 @@ export interface ExpenseReportTotals {
   entries: number;
   /** Direct expenses as a percentage of Grand total. */
   directShare: number;
+  /** Indirect expenses as a percentage of Grand total. */
+  indirectShare: number;
 }
 
 export interface ExpenseReportFilters {

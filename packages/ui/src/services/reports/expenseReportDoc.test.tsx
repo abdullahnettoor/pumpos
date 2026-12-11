@@ -13,6 +13,18 @@ async function streamToBuffer(stream: any): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
+async function pdfText(buf: Buffer): Promise<string> {
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const document = await getDocument({ data: new Uint8Array(buf) }).promise;
+  const pages: string[] = [];
+  for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
+    const page = await document.getPage(pageNumber);
+    const content = await page.getTextContent();
+    pages.push(content.items.map((item) => ('str' in item ? item.str : '')).join(' '));
+  }
+  return pages.join(' ');
+}
+
 const E1: ExpenseReportEntry = {
   id: 'e1',
   date: '2026-12-01',
@@ -81,7 +93,14 @@ const SAMPLE_REPORT: ExpenseReport = {
     { accountId: 'a1', account: 'Cash in Hand', entries: 2, amount: 1500, share: 88.24 },
     { accountId: 'a2', account: 'Bank', entries: 1, amount: 200, share: 11.76 },
   ],
-  totals: { direct: 1500, indirect: 200, grand: 1700, entries: 3, directShare: 88.24 },
+  totals: {
+    direct: 1500,
+    indirect: 200,
+    grand: 1700,
+    entries: 3,
+    directShare: 88.24,
+    indirectShare: 11.76,
+  },
 };
 
 describe('ExpenseReportDoc', () => {
@@ -135,5 +154,59 @@ describe('ExpenseReportDoc', () => {
     const buf = await streamToBuffer(await pdf(doc).toBuffer());
     expect(buf.length).toBeGreaterThan(1000);
     expect(buf.subarray(0, 4).toString()).toBe('%PDF');
+  });
+
+  it('prints Direct share, Indirect share, Summary by head, and Funding Account totals', async () => {
+    const doc = (
+      <ExpenseReportDoc
+        data={SAMPLE_REPORT}
+        ctx={{
+          stationName: 'Sree Lakshmi Fuels',
+          generatedAt: SAMPLE_REPORT.generatedAt,
+          showLogo: false,
+        }}
+      />
+    );
+    const buf = await streamToBuffer(await pdf(doc).toBuffer());
+    const text = (await pdfText(buf)).toUpperCase();
+    expect(text).toContain('DIRECT SHARE');
+    expect(text).toContain('88.2%');
+    expect(text).toContain('INDIRECT');
+    expect(text).toContain('11.8%');
+    expect(text).toContain('SUMMARY BY HEAD');
+    expect(text).toContain('SUMMARY BY FUNDING ACCOUNT');
+    expect(text).toContain('CASH IN HAND');
+    expect(text).toContain('BANK');
+  });
+
+  it('prints zero total shares, not 100%, when Grand total is empty', async () => {
+    const empty: ExpenseReport = {
+      ...SAMPLE_REPORT,
+      entries: [],
+      registerGroups: [],
+      byHead: [],
+      byAccount: [],
+      totals: {
+        direct: 0,
+        indirect: 0,
+        grand: 0,
+        entries: 0,
+        directShare: 0,
+        indirectShare: 0,
+      },
+    };
+    const doc = (
+      <ExpenseReportDoc
+        data={empty}
+        ctx={{
+          stationName: 'Sree Lakshmi Fuels',
+          generatedAt: SAMPLE_REPORT.generatedAt,
+          showLogo: false,
+        }}
+      />
+    );
+    const buf = await streamToBuffer(await pdf(doc).toBuffer());
+    const text = await pdfText(buf);
+    expect(text).not.toContain('100.0%');
   });
 });

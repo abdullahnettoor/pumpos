@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import type { ExpenseReport } from '@pump/shared';
 import { renderWithProviders } from '../../test/renderWithProviders.js';
-import { formatMoney } from '../../utils/format.js';
+import { formatMoney, formatPercent } from '../../utils/format.js';
 import { __setFeatureFlagOverridesForTests } from '../../utils/featureFlags.js';
 
 const mocks = vi.hoisted(() => ({
@@ -94,7 +94,14 @@ const REPORT: ExpenseReport = {
     { accountId: A1, account: 'Cash in Hand', entries: 2, amount: 1500, share: 88.24 },
     { accountId: A2, account: 'Bank', entries: 1, amount: 200, share: 11.76 },
   ],
-  totals: { direct: 1500, indirect: 200, grand: 1700, entries: 3, directShare: 88.24 },
+  totals: {
+    direct: 1500,
+    indirect: 200,
+    grand: 1700,
+    entries: 3,
+    directShare: 88.24,
+    indirectShare: 11.76,
+  },
 };
 
 function queryResult(overrides: Record<string, unknown> = {}) {
@@ -109,6 +116,8 @@ function queryResult(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-11T10:00:00.000Z'));
   __setFeatureFlagOverridesForTests('reports.wave6');
   mocks.expenseReport.mockReturnValue(queryResult());
   mocks.expenseCategories.mockReturnValue({
@@ -128,6 +137,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.useRealTimers();
   __setFeatureFlagOverridesForTests(undefined);
 });
 
@@ -144,6 +154,9 @@ describe('ExpenseRegister', () => {
     expect(screen.getAllByText('Direct expenses').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Indirect expenses').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Grand total').length).toBeGreaterThan(0);
+    expect(screen.getByText('Direct share')).toBeTruthy();
+    expect(screen.getAllByText(formatPercent(88.24)).length).toBeGreaterThan(0);
+    expect(screen.getByText('Summary by head')).toBeTruthy();
     expect(screen.getAllByText(formatMoney(1500)).length).toBeGreaterThan(0);
     expect(screen.getAllByText(formatMoney(200)).length).toBeGreaterThan(0);
     expect(screen.getAllByText(formatMoney(1700)).length).toBeGreaterThan(0);
@@ -192,7 +205,14 @@ describe('ExpenseRegister', () => {
           registerGroups: [],
           byHead: [],
           byAccount: [],
-          totals: { direct: 0, indirect: 0, grand: 0, entries: 0, directShare: 0 },
+          totals: {
+            direct: 0,
+            indirect: 0,
+            grand: 0,
+            entries: 0,
+            directShare: 0,
+            indirectShare: 0,
+          },
         },
       }),
     );
@@ -213,9 +233,21 @@ describe('ExpenseRegister', () => {
 
   it('keeps the existing Expense register unchanged until reports.wave6 is enabled', () => {
     __setFeatureFlagOverridesForTests(undefined);
-    renderWithProviders(<ExpenseRegister selectedStation={{ id: 'st-1' }} />);
+    renderWithProviders(
+      <ExpenseRegister selectedStation={{ id: 'st-1' }} canViewReports={false} />,
+    );
     expect(screen.getByText('Existing expense register')).toBeTruthy();
     expect(screen.queryByLabelText('Head')).toBeNull();
+    expect(mocks.expenseReport).not.toHaveBeenCalled();
+  });
+
+  it('renders nothing for users without reports.view when reports.wave6 is enabled', () => {
+    renderWithProviders(
+      <ExpenseRegister selectedStation={{ id: 'st-1' }} canViewReports={false} />,
+    );
+    expect(screen.queryByText('Existing expense register')).toBeNull();
+    expect(screen.queryByLabelText('Head')).toBeNull();
+    expect(screen.queryByText('Expense Report')).toBeNull();
     expect(mocks.expenseReport).not.toHaveBeenCalled();
   });
 });

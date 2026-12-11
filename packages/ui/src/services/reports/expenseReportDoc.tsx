@@ -82,6 +82,7 @@ export function expenseRows(data: ExpenseReport): PRow[] {
 
 export const ExpenseReportDoc = ({ data, ctx }: { data: ExpenseReport; ctx: ReportDocContext }) => {
   const filters = data.filters;
+  const totalShare = data.totals.grand > 0 ? 100 : 0;
   return (
     <ReportDoc
       frame={{
@@ -117,7 +118,7 @@ export const ExpenseReportDoc = ({ data, ctx }: { data: ExpenseReport; ctx: Repo
               { l: 'Total expenses', v: rs0(data.totals.grand) },
               { l: 'Direct', v: rs0(data.totals.direct) },
               { l: 'Indirect', v: rs0(data.totals.indirect) },
-              { l: 'Entries', v: String(data.totals.entries) },
+              { l: 'Direct share', v: pct(data.totals.directShare) },
             ]}
           />
           <SectionTitle>Head-wise register</SectionTitle>
@@ -149,7 +150,13 @@ export const ExpenseReportDoc = ({ data, ctx }: { data: ExpenseReport; ctx: Repo
                   },
                   {
                     kind: 'subtotal' as const,
-                    cells: ['Indirect', '', '', amt(data.totals.indirect), ''],
+                    cells: [
+                      'Indirect',
+                      '',
+                      '',
+                      amt(data.totals.indirect),
+                      pct(data.totals.indirectShare),
+                    ],
                   },
                   {
                     kind: 'total' as const,
@@ -158,7 +165,7 @@ export const ExpenseReportDoc = ({ data, ctx }: { data: ExpenseReport; ctx: Repo
                       '',
                       String(data.totals.entries),
                       amt(data.totals.grand),
-                      pct(100),
+                      pct(totalShare),
                     ],
                   },
                 ]}
@@ -179,7 +186,12 @@ export const ExpenseReportDoc = ({ data, ctx }: { data: ExpenseReport; ctx: Repo
                   })),
                   {
                     kind: 'total' as const,
-                    cells: ['Total', String(data.totals.entries), amt(data.totals.grand), pct(100)],
+                    cells: [
+                      'Total',
+                      String(data.totals.entries),
+                      amt(data.totals.grand),
+                      pct(totalShare),
+                    ],
                   },
                 ]}
               />

@@ -88,6 +88,7 @@ describe('composeExpenseReport', () => {
       grand: 2250,
       entries: 5,
       directShare: 66.67,
+      indirectShare: 33.33,
     });
     expect(report.byHead).toEqual([
       {
@@ -162,7 +163,14 @@ describe('composeExpenseReport', () => {
     expect(report.registerGroups).toEqual([]);
     expect(report.byHead).toEqual([]);
     expect(report.byAccount).toEqual([]);
-    expect(report.totals).toEqual({ direct: 0, indirect: 0, grand: 0, entries: 0, directShare: 0 });
+    expect(report.totals).toEqual({
+      direct: 0,
+      indirect: 0,
+      grand: 0,
+      entries: 0,
+      directShare: 0,
+      indirectShare: 0,
+    });
     expect(report.filters).toEqual({
       period: '1 Dec 2026 – 31 Dec 2026',
       head: 'Office Stationery',
