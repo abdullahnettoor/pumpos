@@ -122,7 +122,7 @@ export const AttendantVarianceDoc: React.FC<{
         '',
         rs(attendant.visibleExpected),
         rs(attendant.visibleDeclared),
-        rs(attendant.visibleExpected - attendant.visibleDeclared),
+        rs(attendant.net),
       ],
     });
   }

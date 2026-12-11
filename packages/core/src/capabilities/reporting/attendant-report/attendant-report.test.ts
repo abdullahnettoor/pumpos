@@ -232,9 +232,9 @@ describe('GetAttendantHandoverReport', () => {
       visibleDeclared: 2000,
     });
     expect(
-      res.data.variance.attendants[0].visibleExpected -
-        res.data.variance.attendants[0].visibleDeclared,
-    ).toBe(100);
+      res.data.variance.attendants[0].visibleDeclared -
+        res.data.variance.attendants[0].visibleExpected,
+    ).toBe(-100);
   });
 
   it('passes the attendant, DU, and non-zero filters through to the reader', async () => {
