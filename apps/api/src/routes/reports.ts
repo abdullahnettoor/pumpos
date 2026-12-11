@@ -74,6 +74,7 @@ export const reportsRouter = new Hono<{ Variables: Variables }>();
  */
 reportsRouter.get(
   '/attendant-handovers',
+  featureFlagGuard('reports.wave4'),
   requireCapabilityGuard(ATTENDANT_REPORT_CAPABILITY),
   async (c) => {
     const user = c.var.user;
@@ -88,11 +89,16 @@ reportsRouter.get(
     const from = c.req.query('from') ?? '';
     const to = c.req.query('to') ?? '';
     const attendantId = c.req.query('attendantId') || undefined;
+    const duId = c.req.query('duId') || undefined;
+    const nonZeroOnly = c.req.query('nonZeroOnly') === 'true';
     // The date range is the use case's to validate: it owns the rule that
     // `from` may not follow `to`.
     const result = await new GetAttendantHandoverReport({
       reader: new DrizzleAttendantHandoverReportReader(c.var.db),
-    }).execute({ stationId, from, to, attendantId }, buildContext(user, { stationId }));
+    }).execute(
+      { stationId, from, to, attendantId, duId, nonZeroOnly },
+      buildContext(user, { stationId }),
+    );
 
     return sendResult(c, result);
   },

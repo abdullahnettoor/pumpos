@@ -60,6 +60,9 @@ export interface AttendantReportDispenser {
   duId: string;
   duName: string;
   cashHandedOver: number;
+  openingFloat: number;
+  cashDrops: number;
+  expectedCash: number;
   cardHandedOver: number;
   upiHandedOver: number;
   creditHandedOver: number;
@@ -153,4 +156,8 @@ export interface AttendantReportFilters {
   to: string;
   /** Narrow to a single Attendant. Omitted = every Attendant at the Station. */
   attendantId?: string;
+  /** Narrow to a single Dispenser Unit. Omitted = every DU at the Station. */
+  duId?: string;
+  /** Hide balanced Handover drawers from the report detail. */
+  nonZeroOnly?: boolean;
 }

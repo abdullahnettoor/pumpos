@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { Hono } from 'hono';
 import { reportsRouter } from './reports.js';
 
@@ -88,6 +88,9 @@ function makeApp(db: unknown, role = 'Owner') {
 
 const URL = '/reports/attendant-handovers?stationId=st-1&from=2026-03-01&to=2026-03-31';
 
+beforeAll(() => vi.stubEnv('FEATURE_FLAGS', 'reports.wave4'));
+afterAll(() => vi.unstubAllEnvs());
+
 describe('GET /reports/attendant-handovers', () => {
   it('refuses an Organization that was never granted the capability', async () => {
     const res = await makeApp(fakeDb([])).request(URL);
@@ -111,6 +114,15 @@ describe('GET /reports/attendant-handovers', () => {
     });
     expect(body.data.attendants[0].totals.cashHandedOver).toBe(1000);
     expect(body.data.attendants[0].totals.varianceAmount).toBe(-50);
+  });
+
+  it('passes DU and non-zero filters through the report route', async () => {
+    const res = await makeApp(fakeDb(['reports.attendant'], [HANDOVER_ROW])).request(
+      `${URL}&duId=du-1&nonZeroOnly=true`,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.success).toBe(true);
   });
 
   it('reports the sales components separately for an attendant', async () => {

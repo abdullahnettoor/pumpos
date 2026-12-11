@@ -48,6 +48,9 @@ const report: AttendantHandoverReport = {
               duId: 'du-1',
               duName: 'DU 1',
               cashHandedOver: 1000,
+              openingFloat: 200,
+              cashDrops: 100,
+              expectedCash: 1050,
               cardHandedOver: 200,
               upiHandedOver: 300,
               creditHandedOver: 100,
@@ -308,7 +311,7 @@ describe('AttendantHandoverReportPanel list', () => {
   it('lists attendants in a table whose total says it leaves variance out', () => {
     renderPanel();
 
-    const table = screen.getByRole('table');
+    const table = screen.getAllByRole('table')[0];
     const total = within(table).getByRole('rowheader');
     expect(total.textContent).toBe('Total excl. variance');
     // The variance reads in the shared vocabulary, not a hand-coloured figure.
@@ -317,12 +320,30 @@ describe('AttendantHandoverReportPanel list', () => {
     expect(chip?.textContent).toBe(inr(-50));
   });
 
+  it('shows the DU and non-zero-only filters', () => {
+    renderPanel();
+
+    expect(screen.getByLabelText('Filter by DU')).toBeTruthy();
+    const nonZero = screen.getByRole('checkbox', { name: 'Non-zero only' });
+    expect((nonZero as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(nonZero);
+    expect((nonZero as HTMLInputElement).checked).toBe(false);
+  });
+
   it('opens the statement from the keyboard', () => {
     renderPanel();
 
     const row = screen.getByRole('row', { name: 'Ravi handovers' });
     fireEvent.keyDown(row, { key: 'Enter' });
     expect(document.querySelector('.drawer-container')).not.toBeNull();
+  });
+
+  it('shows R07 short/excess totals and Drawer variance detail', () => {
+    renderPanel();
+
+    expect(screen.getByText('Total short')).toBeTruthy();
+    expect(screen.getByText('Total excess')).toBeTruthy();
+    expect(screen.getAllByRole('table')[1]).toBeTruthy();
   });
 
   it('keeps the tiles to the range, flags the shortage, and shows no raw ISO dates', () => {

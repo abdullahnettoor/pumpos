@@ -64,6 +64,7 @@ const ENTITLED = accessDoc({
 
 beforeEach(() => {
   access.doc = ENTITLED;
+  __setFeatureFlagOverridesForTests('reports.wave4');
 });
 
 afterEach(() => {

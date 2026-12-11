@@ -39,6 +39,9 @@ function row(over: Partial<AttendantHandoverSourceRow> = {}): AttendantHandoverS
     duId: 'du-1',
     duName: 'DU 1',
     cashHandedOver: 1000,
+    openingFloat: 200,
+    cashDrops: 100,
+    expectedCash: 1050,
     cardHandedOver: 200,
     upiHandedOver: 300,
     creditHandedOver: 100,
@@ -181,10 +184,18 @@ describe('GetAttendantHandoverReport', () => {
     });
   });
 
-  it('passes the attendant filter through to the reader', async () => {
-    const { reader, result } = run([row()], { attendantId: 'att-1' });
+  it('passes the attendant, DU, and non-zero filters through to the reader', async () => {
+    const { reader, result } = run([row()], {
+      attendantId: 'att-1',
+      duId: 'du-2',
+      nonZeroOnly: true,
+    });
     await result;
-    expect(reader.lastQuery?.attendantId).toBe('att-1');
+    expect(reader.lastQuery).toMatchObject({
+      attendantId: 'att-1',
+      duId: 'du-2',
+      nonZeroOnly: true,
+    });
   });
 
   it('rejects a station the execution context is not scoped to', async () => {
