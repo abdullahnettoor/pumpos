@@ -1,6 +1,8 @@
 import {
   INDIAN_CASH_DENOMINATIONS,
   isTwoLevelVarianceSnapshot,
+  num,
+  round2,
   shiftDisplayLabel,
   type ShiftCashVarianceDay,
   type ShiftCashVarianceDenominationLine,
@@ -13,20 +15,17 @@ import {
 import type { ShiftCashVarianceSourceRow } from './ports.js';
 
 const VARIANCE_EPSILON = 0.005;
-const round2 = (n: number) => Math.round(n * 100) / 100;
-const num = (v: unknown): number => {
-  const n = Number(v ?? 0);
-  return Number.isFinite(n) ? n : 0;
-};
 
 function isNonZero(n: number): boolean {
   return Math.abs(n) >= VARIANCE_EPSILON;
 }
 
 function buildDenominations(
-  shift: Pick<ShiftCashVarianceShift, 'shiftId' | 'shiftLabel' | 'date' | 'denominationCount'>,
+  shiftId: string,
+  shiftLabel: string,
+  date: string,
+  counts: Record<string, number> | null | undefined,
 ): ShiftCashVarianceDenominations | null {
-  const counts = shift.denominationCount;
   if (!counts) return null;
   const lines: ShiftCashVarianceDenominationLine[] = [];
   let counted = 0;
@@ -44,9 +43,9 @@ function buildDenominations(
   }
   if (lines.length === 0) return null;
   return {
-    shiftId: shift.shiftId,
-    shiftLabel: shift.shiftLabel,
-    date: shift.date,
+    shiftId,
+    shiftLabel,
+    date,
     counted,
     lines,
   };
@@ -154,7 +153,12 @@ export function composeShiftCashVarianceReport(
       officeCounted,
       officeVariance,
       attendantVariance,
-      denominationCount: row.denominationCount ?? null,
+      denominations: buildDenominations(
+        row.shiftId,
+        shiftLabel,
+        row.businessDate,
+        row.denominationCount,
+      ),
     });
   }
 
@@ -213,9 +217,8 @@ export function composeShiftCashVarianceReport(
 
   let denominations: ShiftCashVarianceDenominations | null = null;
   for (let i = visibleShifts.length - 1; i >= 0; i -= 1) {
-    const built = buildDenominations(visibleShifts[i]);
-    if (built) {
-      denominations = built;
+    if (visibleShifts[i].denominations) {
+      denominations = visibleShifts[i].denominations;
       break;
     }
   }

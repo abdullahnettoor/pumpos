@@ -1,10 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import {
-  INDIAN_CASH_DENOMINATIONS,
-  type ShiftCashVarianceDay,
-  type ShiftCashVarianceDenominationLine,
-  type ShiftCashVarianceReport,
-  type ShiftCashVarianceShift,
+import type {
+  ShiftCashVarianceDay,
+  ShiftCashVarianceDenominationLine,
+  ShiftCashVarianceReport,
+  ShiftCashVarianceShift,
 } from '@pump/shared';
 import { useShiftCashVarianceReport } from '../../query/hooks.js';
 import {
@@ -78,8 +77,6 @@ interface DetailRow {
   remark: string;
 }
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
-
 function formatSignedMoney(n: number): string {
   if (n > 0.005) return `+${formatMoney(n)}`;
   return formatMoney(n);
@@ -134,23 +131,6 @@ function buildDetailRows(shifts: ShiftCashVarianceShift[]): DetailRow[] {
     });
   }
   return rows;
-}
-
-function buildDenomLines(counts: Record<string, number> | null): {
-  counted: number;
-  lines: ShiftCashVarianceDenominationLine[];
-} {
-  if (!counts) return { counted: 0, lines: [] };
-  const lines: ShiftCashVarianceDenominationLine[] = [];
-  let counted = 0;
-  for (const denom of INDIAN_CASH_DENOMINATIONS) {
-    const count = Number(counts[String(denom)] ?? 0);
-    if (!Number.isFinite(count) || count <= 0) continue;
-    const value = round2(denom * count);
-    counted = round2(counted + value);
-    lines.push({ denomination: denom, label: `₹${denom}`, count, value });
-  }
-  return { counted, lines };
 }
 
 const DETAIL_COLUMNS: TableColumn<DetailRow>[] = [
@@ -379,25 +359,14 @@ export const ShiftCashVariancePanel: React.FC<ShiftCashVariancePanelProps> = ({
   const days = report?.days ?? [];
 
   const shiftsWithDenoms = useMemo(
-    () =>
-      (report?.shifts ?? []).filter(
-        (s) => s.denominationCount && buildDenomLines(s.denominationCount).lines.length > 0,
-      ),
+    () => (report?.shifts ?? []).filter((s) => s.denominations && s.denominations.lines.length > 0),
     [report],
   );
 
   const activeDenom = useMemo(() => {
     if (selectedDenomShiftId) {
       const match = shiftsWithDenoms.find((s) => s.shiftId === selectedDenomShiftId);
-      if (match) {
-        const built = buildDenomLines(match.denominationCount);
-        return {
-          shiftId: match.shiftId,
-          shiftLabel: match.shiftLabel,
-          date: match.date,
-          ...built,
-        };
-      }
+      if (match?.denominations) return match.denominations;
     }
     return report?.denominations ?? null;
   }, [selectedDenomShiftId, shiftsWithDenoms, report]);

@@ -35,7 +35,7 @@ export interface ShiftCashVarianceShift {
   /** Sum of drawer variances in this shift (0 for legacy single-level). */
   attendantVariance: number;
   /** Office count denomination breakdown (from B6), if recorded. */
-  denominationCount: Record<string, number> | null;
+  denominations: ShiftCashVarianceDenominations | null;
 }
 
 export interface ShiftCashVarianceDay {

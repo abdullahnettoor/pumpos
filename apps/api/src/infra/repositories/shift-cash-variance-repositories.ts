@@ -37,9 +37,22 @@ export class DrizzleShiftCashVarianceReader implements ShiftCashVarianceReader {
         snapshotData: schema.shiftSummaries.snapshotData,
       })
       .from(schema.shifts)
-      .innerJoin(schema.businessDays, eq(schema.shifts.businessDayId, schema.businessDays.id))
+      .innerJoin(
+        schema.businessDays,
+        and(
+          eq(schema.shifts.businessDayId, schema.businessDays.id),
+          eq(schema.businessDays.organizationId, query.organizationId),
+          eq(schema.businessDays.stationId, query.stationId),
+        ),
+      )
       .innerJoin(schema.shiftSummaries, eq(schema.shiftSummaries.shiftId, schema.shifts.id))
-      .leftJoin(schema.shiftTemplates, eq(schema.shifts.shiftTemplateId, schema.shiftTemplates.id))
+      .leftJoin(
+        schema.shiftTemplates,
+        and(
+          eq(schema.shifts.shiftTemplateId, schema.shiftTemplates.id),
+          eq(schema.shiftTemplates.organizationId, query.organizationId),
+        ),
+      )
       .where(and(...filters));
 
     return rows.map((r) => ({

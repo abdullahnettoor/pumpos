@@ -1,8 +1,9 @@
 import React from 'react';
-import type {
-  ShiftCashVarianceDay,
-  ShiftCashVarianceReport,
-  ShiftCashVarianceShift,
+import {
+  round2,
+  type ShiftCashVarianceDay,
+  type ShiftCashVarianceReport,
+  type ShiftCashVarianceShift,
 } from '@pump/shared';
 import {
   C,
@@ -56,9 +57,8 @@ const DENOM_COLS: PCol[] = [
   { header: 'Value (₹)', flex: 1.3, align: 'right', mono: true },
 ];
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
 const sum = <T,>(items: T[], fn: (item: T) => number) =>
-  r2(items.reduce((acc, item) => acc + fn(item), 0));
+  round2(items.reduce((acc, item) => acc + fn(item), 0));
 
 const varTone = (n: number) => (n < -0.005 ? C.danger : n > 0.005 ? C.amber : C.muted);
 const amtSigned = (n: number) => (n > 0.005 ? `+${amt(n)}` : amt(n));
@@ -107,10 +107,14 @@ function shiftVarianceRows(s: ShiftCashVarianceShift): PRow[] {
   return rows;
 }
 
-function shiftVarianceDayRows(day: ShiftCashVarianceShift[]): PRow[] {
+function shiftVarianceDayRows(
+  day: ShiftCashVarianceShift[],
+  daySummary?: ShiftCashVarianceDay,
+): PRow[] {
   const drawers = day.flatMap((s) => s.drawers);
-  const attendant = sum(day, (s) => s.attendantVariance);
-  const office = sum(day, (s) => s.officeVariance);
+  const attendant = daySummary?.attendantVariance ?? sum(day, (s) => s.attendantVariance);
+  const office = daySummary?.officeVariance ?? sum(day, (s) => s.officeVariance);
+  const total = daySummary?.totalVariance ?? round2(attendant + office);
   return [
     ...day.flatMap(shiftVarianceRows),
     {
@@ -124,7 +128,7 @@ function shiftVarianceDayRows(day: ShiftCashVarianceShift[]): PRow[] {
         amt(sum(drawers, (d) => d.cashDrops)),
         amt(sum(drawers, (d) => d.expected)),
         amt(sum(drawers, (d) => d.declared)),
-        varianceCell(r2(attendant + office), true),
+        varianceCell(total, true),
         `Attendant ${amtSigned(attendant)} · Office ${amtSigned(office)}`,
       ],
     },
@@ -152,10 +156,28 @@ export const ShiftCashVarianceDoc: React.FC<{
   const dates = [...new Set(shifts.map((s) => s.date))];
   const half = Math.ceil(days.length / 2);
 
+  const dayByDate = new Map(days.map((d) => [d.date, d]));
+
   const detailRows: PRow[] =
     dates.length > 0
-      ? dates.flatMap((d) => shiftVarianceDayRows(shifts.filter((s) => s.date === d)))
+      ? dates.flatMap((d) =>
+          shiftVarianceDayRows(
+            shifts.filter((s) => s.date === d),
+            dayByDate.get(d),
+          ),
+        )
       : [{ kind: 'row', highlight: 'muted', cells: ['No shifts match the selected filters.'] }];
+
+  const periodTotalRow: PRow = {
+    kind: 'total',
+    cells: [
+      'Period',
+      String(summary.shiftCount),
+      varianceCell(summary.attendantVariance),
+      varianceCell(summary.officeVariance),
+      varianceCell(summary.netVariance, true),
+    ],
+  };
 
   const largestShortLabel = summary.largestShort
     ? `Largest short · ${summary.largestShort.attendantName}`
@@ -232,31 +254,18 @@ export const ShiftCashVarianceDoc: React.FC<{
               <PTable
                 cols={MONTH_COLS}
                 rows={
-                  days.length > 0
-                    ? monthRows(days.slice(0, half))
-                    : [{ kind: 'row', highlight: 'muted', cells: ['No closed shifts in period.'] }]
+                  days.length === 0
+                    ? [{ kind: 'row', highlight: 'muted', cells: ['No closed shifts in period.'] }]
+                    : days.length <= half
+                      ? [...monthRows(days.slice(0, half)), periodTotalRow]
+                      : monthRows(days.slice(0, half))
                 }
               />
             </Column>
             {days.length > half && (
               <Column>
                 <SectionTitle> </SectionTitle>
-                <PTable
-                  cols={MONTH_COLS}
-                  rows={[
-                    ...monthRows(days.slice(half)),
-                    {
-                      kind: 'total',
-                      cells: [
-                        'Period',
-                        String(summary.shiftCount),
-                        varianceCell(summary.attendantVariance),
-                        varianceCell(summary.officeVariance),
-                        varianceCell(summary.netVariance, true),
-                      ],
-                    },
-                  ]}
-                />
+                <PTable cols={MONTH_COLS} rows={[...monthRows(days.slice(half)), periodTotalRow]} />
               </Column>
             )}
             {denominations && (

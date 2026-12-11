@@ -63,7 +63,16 @@ function makeReport(overrides: Partial<ShiftCashVarianceReport> = {}): ShiftCash
         officeCounted: 8550,
         officeVariance: -50,
         attendantVariance: -400,
-        denominationCount: { '500': 17, '50': 1 },
+        denominations: {
+          shiftId: 'sh-1',
+          shiftLabel: '20260401-1',
+          date: '2026-04-01',
+          counted: 8550,
+          lines: [
+            { denomination: 500, label: '₹500', count: 17, value: 8500 },
+            { denomination: 50, label: '₹50', count: 1, value: 50 },
+          ],
+        },
       },
     ],
     days: [
