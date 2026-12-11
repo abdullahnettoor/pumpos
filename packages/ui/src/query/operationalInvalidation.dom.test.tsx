@@ -58,6 +58,10 @@ describe('useInvalidateOperational', () => {
     );
   });
 
+  it('refreshes the Expense Report', () => {
+    expect(invalidatedKeysAfterOperationalWrite()).toContain(queryKeys.expenseReportPrefix()[0]);
+  });
+
   it('refreshes the Stock Statement Report', () => {
     expect(invalidatedKeysAfterOperationalWrite()).toContain(
       queryKeys.stockStatementReport('station-1', '2026-03-01', '2026-03-31')[0],

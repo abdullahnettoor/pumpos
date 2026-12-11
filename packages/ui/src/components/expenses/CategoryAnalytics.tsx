@@ -125,7 +125,8 @@ const COLUMNS: TableColumn<CategoryRow>[] = [
  * AGGREGATED per category (one row each: entries, total, share of spend). This
  * is deliberately NOT the per-entry ledger (that lives in the Expenses → Expenses
  * tab); it answers "where is the money going". Shared by the Expenses screen
- * "By category" tab and the Reports "Expense register". The Income screen's
+ * "By category" tab; Reports uses it for Expense register until `reports.wave6`.
+ * The R12 Expense Report has its own core read model. The Income screen's
  * "By category" tab reads the same view with `kind="income"`. VOIDED excluded.
  *
  * Layout A (#567): one control bar with the range menu drives the tiles and

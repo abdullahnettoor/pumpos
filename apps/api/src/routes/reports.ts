@@ -8,6 +8,7 @@ import {
   GetDebtorsAgeing,
   GetCreditorsAgeing,
   GetDailyDebtorsPayables,
+  GetExpenseReport,
   GetCustomerReceivable,
   GetInsightsAttendantVariance,
   GetInsightsCreditHealth,
@@ -36,6 +37,7 @@ import {
   isValidBusinessDate,
   resolveBusinessDate,
   redactDayBookReport,
+  type HeadNature,
   type PosMode,
 } from '@pump/shared';
 import { buildContext } from '../infra/context.js';
@@ -47,6 +49,7 @@ import { DrizzleAttendantHandoverReportReader } from '../infra/repositories/atte
 import { DrizzlePosReconciliationReader } from '../infra/repositories/pos-reconciliation-repositories.js';
 import { DrizzleCashBookReportReader } from '../infra/repositories/cash-book-report-repositories.js';
 import { DrizzleDayBookReportReader } from '../infra/repositories/day-book-report-repositories.js';
+import { DrizzleExpenseReportReader } from '../infra/repositories/expense-report-repositories.js';
 import { DrizzleShiftCashVarianceReader } from '../infra/repositories/shift-cash-variance-repositories.js';
 import { DrizzleDecantationReportReader } from '../infra/repositories/decantation-report-repositories.js';
 import { DrizzleDebtorsAgeingReader } from '../infra/repositories/debtors-ageing-repositories.js';
@@ -627,6 +630,42 @@ reportsRouter.get('/product-sales', featureFlagGuard('reports.wave1'), async (c)
     reader: new DrizzleProductSalesReportReader(c.var.db),
   }).execute(
     { stationId, from, to, category, productId, shiftId, nozzleId, attendantId },
+    buildContext(user, { stationId }),
+  );
+
+  return sendResult(c, result);
+});
+
+/**
+ * GET /api/reports/expense?stationId=&from=&to=&headId=&type=&fundingAccountId=
+ *
+ * Expense Report (R12, #747): Expenses by head with per-head subtotals,
+ * Direct / Indirect / Grand totals, Funding Account totals, and filters.
+ * Office Records are scoped by inclusive Entry Date. Behind `reports.wave6`.
+ * Read-only; roles: Owner, Manager, Accountant (`reports.view`).
+ */
+reportsRouter.get('/expense', featureFlagGuard('reports.wave6'), async (c) => {
+  const user = c.var.user;
+  const scope = requireStationRead(
+    c,
+    'reports.view',
+    'Insufficient permissions to view Expense Report',
+  );
+  if (scope instanceof Response) return scope;
+  const { stationId } = scope;
+
+  const type = c.req.query('type') || undefined;
+  const result = await new GetExpenseReport({
+    reader: new DrizzleExpenseReportReader(c.var.db),
+  }).execute(
+    {
+      stationId,
+      from: c.req.query('from') ?? '',
+      to: c.req.query('to') ?? '',
+      headId: c.req.query('headId') || undefined,
+      type: type as HeadNature | undefined,
+      fundingAccountId: c.req.query('fundingAccountId') || undefined,
+    },
     buildContext(user, { stationId }),
   );
 

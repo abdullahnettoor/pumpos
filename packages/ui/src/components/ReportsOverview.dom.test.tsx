@@ -537,3 +537,49 @@ describe('Reports → Tank variation & feature flag (R04, #736)', () => {
     expect(screen.getByLabelText('Filter by tank')).toBeTruthy();
   });
 });
+
+describe('Reports → Expense Report & feature flag (R12, #747)', () => {
+  it('hides Expense Report from nav and redirects bookmarked routes when reports.wave6 is off', () => {
+    const onRouteChange = vi.fn();
+    renderWithProviders(
+      <ReportsOverview
+        selectedStation={station}
+        userRole="Owner"
+        route="/reports/expense"
+        onRouteChange={onRouteChange}
+      />,
+    );
+    expect(item(/Expense Report/)).toBeNull();
+    expect(item(/Expense register/i)).toBeTruthy();
+    expect(item('DSR')!.getAttribute('aria-current')).toBe('page');
+    expect(onRouteChange).toHaveBeenCalledWith('/reports', { replace: true });
+  });
+
+  it.each(['Owner', 'Manager', 'Accountant'] as const)(
+    'shows Expense Report to %s when reports.wave6 is enabled',
+    (role) => {
+      __setFeatureFlagOverridesForTests('reports.wave6');
+      renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
+      expect(item(/Expense Report/)).toBeTruthy();
+    },
+  );
+
+  it('keeps Expense Report hidden from Staff even when reports.wave6 is enabled', () => {
+    __setFeatureFlagOverridesForTests('reports.wave6');
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Staff" />);
+    expect(item(/Expense Report/)).toBeNull();
+    expect(item(/Expense register/i)).toBeNull();
+  });
+
+  it('opens Expense Report directly from a bookmarked route when reports.wave6 is enabled', () => {
+    __setFeatureFlagOverridesForTests('reports.wave6');
+    renderWithProviders(
+      <ReportsOverview selectedStation={station} userRole="Owner" route="/reports/expense" />,
+    );
+    expect(item(/Expense Report/)!.getAttribute('aria-current')).toBe('page');
+    expect(screen.getByLabelText('Head')).toBeTruthy();
+    expect(screen.getByLabelText('Type')).toBeTruthy();
+    expect(screen.getByLabelText('Funding account')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Report period/ })).toBeTruthy();
+  });
+});
