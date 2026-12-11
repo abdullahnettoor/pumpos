@@ -34,6 +34,9 @@ export class DrizzleAttendantHandoverReportReader implements AttendantHandoverRe
     if (query.attendantId) {
       filters.push(eq(schema.attendantHandovers.userId, query.attendantId));
     }
+    if (query.duId) {
+      filters.push(eq(schema.attendantHandovers.duId, query.duId));
+    }
 
     const rows = await this.db
       .select({
@@ -48,6 +51,9 @@ export class DrizzleAttendantHandoverReportReader implements AttendantHandoverRe
         duId: schema.attendantHandovers.duId,
         duName: schema.dispenserUnits.name,
         cashHandedOver: schema.attendantHandovers.cashHandedOver,
+        openingFloat: schema.attendantHandovers.openingFloat,
+        cashDrops: schema.attendantHandovers.cashDrops,
+        expectedCash: schema.attendantHandovers.expectedCash,
         cardHandedOver: schema.attendantHandovers.cardHandedOver,
         upiHandedOver: schema.attendantHandovers.upiHandedOver,
         creditHandedOver: schema.attendantHandovers.creditHandedOver,
@@ -78,6 +84,9 @@ export class DrizzleAttendantHandoverReportReader implements AttendantHandoverRe
       duId: r.duId,
       duName: r.duName,
       cashHandedOver: num(r.cashHandedOver),
+      openingFloat: num(r.openingFloat),
+      cashDrops: num(r.cashDrops),
+      expectedCash: num(r.expectedCash),
       cardHandedOver: num(r.cardHandedOver),
       upiHandedOver: num(r.upiHandedOver),
       creditHandedOver: num(r.creditHandedOver),

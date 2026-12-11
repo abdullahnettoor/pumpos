@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
+
+const DU1 = '33333333-3333-4333-8333-333333333301';
 import { Hono } from 'hono';
 import { reportsRouter } from './reports.js';
 
@@ -19,7 +21,7 @@ const HANDOVER_ROW = {
   closedAt: new Date('2026-03-01T14:00:00Z'),
   attendantId: 'att-1',
   attendantName: 'Ravi',
-  duId: 'du-1',
+  duId: DU1,
   duName: 'DU 1',
   cashHandedOver: '1000.00',
   cardHandedOver: '200.00',
@@ -89,6 +91,26 @@ function makeApp(db: unknown, role = 'Owner') {
 const URL = '/reports/attendant-handovers?stationId=st-1&from=2026-03-01&to=2026-03-31';
 
 describe('GET /reports/attendant-handovers', () => {
+  it('keeps the existing report available with reports.wave4 off', async () => {
+    const res = await makeApp(fakeDb(['reports.attendant'])).request(URL);
+    expect(res.status).toBe(200);
+  });
+
+  it('gates GET /reports/attendant-variance on reports.wave4', async () => {
+    const db = fakeDb(['reports.attendant']);
+    const hidden = await makeApp(db).request(
+      '/reports/attendant-variance?stationId=st-1&from=2026-03-01&to=2026-03-31',
+    );
+    expect(hidden.status).toBe(404);
+
+    const visible = await makeApp(fakeDb(['reports.attendant'])).request(
+      '/reports/attendant-variance?stationId=st-1&from=2026-03-01&to=2026-03-31',
+      undefined,
+      { FEATURE_FLAGS: 'reports.wave4' },
+    );
+    expect(visible.status).toBe(200);
+  });
+
   it('refuses an Organization that was never granted the capability', async () => {
     const res = await makeApp(fakeDb([])).request(URL);
     expect(res.status).toBe(403);
@@ -111,6 +133,44 @@ describe('GET /reports/attendant-handovers', () => {
     });
     expect(body.data.attendants[0].totals.cashHandedOver).toBe(1000);
     expect(body.data.attendants[0].totals.varianceAmount).toBe(-50);
+  });
+
+  it('rejects a malformed DU filter instead of sending it to Postgres', async () => {
+    const res = await makeApp(fakeDb(['reports.attendant'], [HANDOVER_ROW])).request(
+      `${URL}&duId=not-a-uuid&nonZeroOnly=true`,
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as any;
+    expect(body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('filters R07 detail by DU/non-zero while keeping balanced drawers in the denominator', async () => {
+    const balanced = {
+      ...HANDOVER_ROW,
+      handoverId: 'h-0',
+      varianceAmount: '0.00',
+    };
+    const DU2 = '44444444-4444-4444-8444-444444444401';
+    const otherDU = {
+      ...HANDOVER_ROW,
+      handoverId: 'h-2',
+      duId: DU2,
+      duName: 'DU 2',
+      varianceAmount: '-40.00',
+    };
+    const res = await makeApp(
+      fakeDb(['reports.attendant'], [HANDOVER_ROW, balanced, otherDU]),
+    ).request(`${URL}&duId=${DU1}&nonZeroOnly=true`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.data.variance).toMatchObject({
+      drawerCount: 2,
+      shortDrawerCount: 1,
+      short: -50,
+      net: -50,
+    });
+    expect(body.data.variance.lines).toHaveLength(1);
+    expect(body.data.variance.lines[0]).toMatchObject({ du: 'DU 1', variance: -50 });
   });
 
   it('reports the sales components separately for an attendant', async () => {
@@ -150,7 +210,7 @@ describe('GET /reports/attendant-handovers', () => {
             transactionId: 'ct-1',
             shiftId: 'sh-1',
             attendantId: 'att-1',
-            duId: 'du-1',
+            duId: DU1,
             customerId: 'cust-1',
             customerName: 'Kerala Roadways',
             vehicleRegistration: 'KL-07-AB-1234',

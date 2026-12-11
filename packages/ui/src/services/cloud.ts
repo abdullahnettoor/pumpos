@@ -1125,6 +1125,8 @@ export class CloudShiftService {
       to: filters.to,
     });
     if (filters.attendantId) query.set('attendantId', filters.attendantId);
+    if (filters.duId) query.set('duId', filters.duId);
+    if (filters.nonZeroOnly) query.set('nonZeroOnly', 'true');
     return request<AttendantHandoverReport>(`/reports/attendant-handovers?${query.toString()}`);
   }
 

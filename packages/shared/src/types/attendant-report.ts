@@ -60,6 +60,9 @@ export interface AttendantReportDispenser {
   duId: string;
   duName: string;
   cashHandedOver: number;
+  openingFloat: number;
+  cashDrops: number;
+  expectedCash: number;
   cardHandedOver: number;
   upiHandedOver: number;
   creditHandedOver: number;
@@ -136,12 +139,54 @@ export interface AttendantReportEntry {
   shifts: AttendantReportShift[];
 }
 
+export interface AttendantVarianceLine {
+  attendantId: string;
+  attendantName: string;
+  date: string;
+  shift: string;
+  du: string;
+  expected: number;
+  declared: number;
+  variance: number;
+}
+
+export interface AttendantVarianceAttendantSummary {
+  attendantId: string;
+  attendantName: string;
+  shiftCount: number;
+  drawerCount: number;
+  expected: number;
+  declared: number;
+  visibleExpected: number;
+  visibleDeclared: number;
+  short: number;
+  excess: number;
+  net: number;
+  largestShort: number;
+  shortDrawerCount: number;
+}
+
+export interface AttendantVarianceSummary {
+  shiftCount: number;
+  drawerCount: number;
+  expected: number;
+  declared: number;
+  shortDrawerCount: number;
+  short: number;
+  excess: number;
+  net: number;
+  largestShort: number;
+  attendants: AttendantVarianceAttendantSummary[];
+  lines: AttendantVarianceLine[];
+}
+
 export interface AttendantHandoverReport {
   stationId: string;
   from: string;
   to: string;
   generatedAt: string;
   attendants: AttendantReportEntry[];
+  variance: AttendantVarianceSummary;
 }
 
 /** The filters that select one report. */
@@ -153,4 +198,8 @@ export interface AttendantReportFilters {
   to: string;
   /** Narrow to a single Attendant. Omitted = every Attendant at the Station. */
   attendantId?: string;
+  /** Narrow to a single Dispenser Unit. Omitted = every DU at the Station. */
+  duId?: string;
+  /** Hide balanced Handover drawers from the report detail. */
+  nonZeroOnly?: boolean;
 }

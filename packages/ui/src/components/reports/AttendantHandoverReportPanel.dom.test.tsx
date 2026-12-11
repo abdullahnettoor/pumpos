@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import type { AttendantHandoverReport } from '@pump/shared';
 import { renderWithProviders } from '../../test/renderWithProviders.js';
+import { __setFeatureFlagOverridesForTests } from '../../utils/featureFlags.js';
 import { inr } from '../../utils/format.js';
 
 /**
@@ -19,6 +20,46 @@ const report: AttendantHandoverReport = {
   from: '2026-03-01',
   to: '2026-03-02',
   generatedAt: '2026-03-03T06:00:00.000Z',
+  variance: {
+    shiftCount: 2,
+    drawerCount: 1,
+    expected: 1050,
+    declared: 1000,
+    shortDrawerCount: 1,
+    short: -50,
+    excess: 0,
+    net: -50,
+    largestShort: -50,
+    attendants: [
+      {
+        attendantId: 'att-1',
+        attendantName: 'Ravi',
+        shiftCount: 2,
+        drawerCount: 1,
+        expected: 1050,
+        declared: 1000,
+        visibleExpected: 1050,
+        visibleDeclared: 1000,
+        short: -50,
+        excess: 0,
+        net: -50,
+        largestShort: -50,
+        shortDrawerCount: 1,
+      },
+    ],
+    lines: [
+      {
+        attendantId: 'att-1',
+        attendantName: 'Ravi',
+        date: '2026-03-01',
+        shift: '20260301-1',
+        du: 'DU 1',
+        expected: 1050,
+        declared: 1000,
+        variance: -50,
+      },
+    ],
+  },
   attendants: [
     {
       attendantId: 'att-1',
@@ -48,6 +89,9 @@ const report: AttendantHandoverReport = {
               duId: 'du-1',
               duName: 'DU 1',
               cashHandedOver: 1000,
+              openingFloat: 200,
+              cashDrops: 100,
+              expectedCash: 1050,
               cardHandedOver: 200,
               upiHandedOver: 300,
               creditHandedOver: 100,
@@ -166,11 +210,13 @@ function openDrawer() {
   renderWithProviders(
     <AttendantHandoverReportPanel selectedStation={{ id: 'st-1', name: 'Apex Station' }} />,
   );
-  // The attendant's row in the summary table, not the option in the filter.
-  fireEvent.click(screen.getAllByRole('cell', { name: 'Ravi' })[0]);
+  // The attendant handover row opens the statement; the R07 summary is above it.
+  fireEvent.click(screen.getByRole('row', { name: 'Ravi handovers' }));
 }
 
 describe('AttendantHandoverReportPanel drawer', () => {
+  beforeEach(() => __setFeatureFlagOverridesForTests('reports.wave4'));
+  afterEach(() => __setFeatureFlagOverridesForTests(undefined));
   afterEach(() => {
     cleanup();
     currentReport = report;
@@ -295,7 +341,9 @@ describe('AttendantHandoverReportPanel drawer', () => {
 });
 
 describe('AttendantHandoverReportPanel list', () => {
+  beforeEach(() => __setFeatureFlagOverridesForTests('reports.wave4'));
   afterEach(() => {
+    __setFeatureFlagOverridesForTests(undefined);
     cleanup();
     currentReport = report;
   });
@@ -308,7 +356,7 @@ describe('AttendantHandoverReportPanel list', () => {
   it('lists attendants in a table whose total says it leaves variance out', () => {
     renderPanel();
 
-    const table = screen.getByRole('table');
+    const table = screen.getAllByRole('table')[1];
     const total = within(table).getByRole('rowheader');
     expect(total.textContent).toBe('Total excl. variance');
     // The variance reads in the shared vocabulary, not a hand-coloured figure.
@@ -317,12 +365,40 @@ describe('AttendantHandoverReportPanel list', () => {
     expect(chip?.textContent).toBe(inr(-50));
   });
 
+  it('shows the DU and non-zero-only filters only when Wave 4 is enabled', () => {
+    __setFeatureFlagOverridesForTests(undefined);
+    renderPanel();
+    expect(screen.getByLabelText('Filter by DU')).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: 'Non-zero only' })).toBeNull();
+
+    cleanup();
+    __setFeatureFlagOverridesForTests('reports.wave4');
+    renderPanel();
+    expect(screen.getByLabelText('Filter by DU')).toBeTruthy();
+    const nonZero = screen.getByRole('checkbox', { name: 'Non-zero only' });
+    expect((nonZero as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(nonZero);
+    expect((nonZero as HTMLInputElement).checked).toBe(false);
+  });
+
   it('opens the statement from the keyboard', () => {
     renderPanel();
 
     const row = screen.getByRole('row', { name: 'Ravi handovers' });
     fireEvent.keyDown(row, { key: 'Enter' });
     expect(document.querySelector('.drawer-container')).not.toBeNull();
+  });
+
+  it('shows R07 short/excess totals and Drawer variance detail', () => {
+    renderPanel();
+
+    expect(screen.getAllByText('Total short')).toHaveLength(2);
+    expect(screen.getAllByText('Total excess')).toHaveLength(2);
+    expect(screen.getAllByRole('columnheader', { name: 'Shifts' })).toHaveLength(2);
+    expect(screen.getAllByRole('columnheader', { name: 'Drawers' })).toHaveLength(1);
+    expect(screen.getByRole('columnheader', { name: 'Largest single short' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Short drawers' })).toBeTruthy();
+    expect(screen.getAllByRole('table')).toHaveLength(3);
   });
 
   it('keeps the tiles to the range, flags the shortage, and shows no raw ISO dates', () => {

@@ -215,8 +215,21 @@ export const queryKeys = {
   dssrRangePrefix: () => ['dssr-range'] as const,
   dssrRange: (stationId: string, from: string, to: string) =>
     ['dssr-range', stationId, from, to] as const,
-  attendantHandoverReport: (stationId: string, from: string, to: string) =>
-    ['attendant-handover-report', stationId, from, to] as const,
+  attendantHandoverReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: { attendantId?: string; duId?: string; nonZeroOnly?: boolean },
+  ) =>
+    [
+      'attendant-handover-report',
+      stationId,
+      from,
+      to,
+      filters?.attendantId ?? '',
+      filters?.duId ?? '',
+      filters?.nonZeroOnly ?? false,
+    ] as const,
   decantationReport: (stationId: string, from: string, to: string) =>
     ['decantation-report', stationId, from, to] as const,
   productSalesReport: (
@@ -1599,12 +1612,24 @@ export function useAttendantHandoverReport(
   filters: Partial<AttendantReportFilters> & { stationId: string | null | undefined },
   options?: Options<AttendantHandoverReport>,
 ) {
-  // The period is fetched whole; callers filter by attendant in memory. The
-  // endpoint's own `attendantId` is for consumers that want the narrow read.
-  const { stationId, from = '', to = '' } = filters;
+  // The query key and request both include the selected report filters so cache
+  // variants never reuse another period/Attendant/DU/non-zero view.
+  const { stationId, from = '', to = '', attendantId, duId, nonZeroOnly } = filters;
   return useQuery({
-    queryKey: queryKeys.attendantHandoverReport(stationId ?? '', from, to),
-    queryFn: () => shiftService.getAttendantHandoverReport({ stationId: stationId!, from, to }),
+    queryKey: queryKeys.attendantHandoverReport(stationId ?? '', from, to, {
+      attendantId,
+      duId,
+      nonZeroOnly,
+    }),
+    queryFn: () =>
+      shiftService.getAttendantHandoverReport({
+        stationId: stationId!,
+        from,
+        to,
+        attendantId,
+        duId,
+        nonZeroOnly,
+      }),
     enabled: !!stationId && !!from && !!to,
     ...TIER.operational,
     ...options,
