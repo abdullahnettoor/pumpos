@@ -97,6 +97,7 @@ export interface ProductSalesRouteFilters {
 }
 
 export const PRODUCT_SALES_ROUTE = `${ROUTES.reports}/product-sales`;
+export const LEDGER_REPORT_ROUTE = `${ROUTES.reports}/ledger`;
 
 /** Product-wise Sales sub-route with optional filter query parameters (#735). */
 export function productSalesRoute(filters?: ProductSalesRouteFilters): string {
