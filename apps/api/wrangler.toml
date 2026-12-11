@@ -82,7 +82,7 @@ SUPABASE_URL = "https://gpfqiesflrpmndhkfvhg.supabase.co"
 PLATFORM_ADMIN_EMAILS = "abdullahnettoor@gmail.com"
 INVITE_REDIRECT_URL = "https://console.pumpos.abdullahnettoor.com/accept-invite"
 ALLOW_DEMO_ORGS = "true"
-FEATURE_FLAGS = "reports.wave1,reports.wave2,reports.wave3"
+FEATURE_FLAGS = "reports.wave1,reports.wave2,reports.wave3,reports.wave4,reports.wave5"
 
 [[env.preview.routes]]
 pattern = "api.pumpos.abdullahnettoor.com"
