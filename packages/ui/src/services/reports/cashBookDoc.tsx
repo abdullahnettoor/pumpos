@@ -1,6 +1,6 @@
 import React from 'react';
 import type { CashBookReport } from '@pump/shared';
-import { formatBusinessDate } from '../../utils/format.js';
+import { formatShortDay } from '../../utils/format.js';
 import {
   C,
   amt,
@@ -31,17 +31,9 @@ const summaryCols: PCol[] = [
   { header: 'Closing (₹)', flex: 1.2, align: 'right', mono: true, strong: true },
 ];
 
-const weekdayDate = (date: string) => {
-  const [year, month, day] = date.split('-').map(Number);
-  const weekday = new Intl.DateTimeFormat('en-IN', { weekday: 'short', timeZone: 'UTC' }).format(
-    new Date(Date.UTC(year, month - 1, day)),
-  );
-  return `${formatBusinessDate(date)} · ${weekday}`;
-};
-
 export const CashBookDoc = ({ report, ctx }: { report: CashBookReport; ctx: ReportDocContext }) => {
   const detail: PRow[] = report.days.flatMap((day): PRow[] => [
-    { kind: 'group', label: weekdayDate(day.date) },
+    { kind: 'group', label: formatShortDay(day.date) },
     {
       kind: 'lead',
       cells: [
@@ -56,7 +48,7 @@ export const CashBookDoc = ({ report, ctx }: { report: CashBookReport; ctx: Repo
     },
     ...day.entries.map((entry): PRow => ({
       cells: [
-        weekdayDate(entry.date),
+        formatShortDay(entry.date),
         entry.voucher,
         entry.type,
         {
@@ -85,7 +77,7 @@ export const CashBookDoc = ({ report, ctx }: { report: CashBookReport; ctx: Repo
   ]);
   const summary: PRow[] = report.days.map((day) => ({
     cells: [
-      weekdayDate(day.date),
+      formatShortDay(day.date),
       amt(day.opening),
       amt(day.receipts),
       amt(day.payments),
@@ -129,14 +121,14 @@ export const CashBookDoc = ({ report, ctx }: { report: CashBookReport; ctx: Repo
           <KpiStrip
             items={[
               {
-                l: `Opening · ${formatBusinessDate(report.from)}`,
+                l: `Opening · ${formatShortDay(report.from)}`,
                 v: rs0(report.opening),
                 c: report.opening < 0 ? C.danger : C.ink,
               },
               { l: 'Receipts', v: rs0(report.receipts), c: C.success },
               { l: 'Payments', v: rs0(report.payments) },
               {
-                l: `Closing · ${formatBusinessDate(report.to)}`,
+                l: `Closing · ${formatShortDay(report.to)}`,
                 v: rs0(report.closing),
                 c: report.closing < 0 ? C.danger : C.ink,
               },

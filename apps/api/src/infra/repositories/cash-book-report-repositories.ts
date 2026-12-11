@@ -1,13 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { DbClient } from '@pump/db';
 import type { CashBookReportReader, CashBookReportSource } from '@pump/core';
-import {
-  CASH_BOOK_SOURCE_CLASSIFICATION,
-  formatShiftLabel,
-  round2,
-  type CashBookEntryType,
-  type CashBookVoucherType,
-} from '@pump/shared';
+import { CASH_BOOK_SOURCE_CLASSIFICATION, formatShiftLabel, round2 } from '@pump/shared';
 import { shiftSequenceSql } from '../shift-sequence-sql.js';
 
 const sourceClassifications = Object.entries(CASH_BOOK_SOURCE_CLASSIFICATION);
