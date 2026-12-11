@@ -1,4 +1,4 @@
-import type { PermissionId } from '@pump/shared';
+import type { PermissionId, ShiftCashVarianceFilters } from '@pump/shared';
 import type { IconName } from '../pump-ds/icon/registry.js';
 import { CONCEPT_ICON } from '../pump-ds/icon/concepts.js';
 import type { NavIntent } from './store.js';
@@ -185,6 +185,53 @@ export interface TankVariationRouteFilters {
 }
 
 export const TANK_VARIATION_ROUTE = `${ROUTES.reports}/tank-variation`;
+
+export interface ShiftCashVarianceRouteFilters extends ShiftCashVarianceFilters {
+  from?: string;
+  to?: string;
+}
+
+export const SHIFT_CASH_VARIANCE_ROUTE = `${ROUTES.reports}/shift-cash-variance`;
+
+/** Shift cash variance sub-route with optional filters (#742). */
+export function shiftCashVarianceRoute(filters?: ShiftCashVarianceRouteFilters): string {
+  if (!filters) return SHIFT_CASH_VARIANCE_ROUTE;
+  const params = new URLSearchParams();
+  if (
+    filters.from &&
+    filters.to &&
+    isCalendarDate(filters.from) &&
+    isCalendarDate(filters.to) &&
+    filters.from <= filters.to
+  ) {
+    params.set('from', filters.from);
+    params.set('to', filters.to);
+  }
+  if (filters.shiftId) params.set('shiftId', filters.shiftId);
+  if (filters.attendantId) params.set('attendantId', filters.attendantId);
+  if (filters.duId) params.set('duId', filters.duId);
+  if (filters.varianceOnly) params.set('varianceOnly', 'true');
+  const qs = params.toString();
+  return qs ? `${SHIFT_CASH_VARIANCE_ROUTE}?${qs}` : SHIFT_CASH_VARIANCE_ROUTE;
+}
+
+/** Parse a shift cash variance path into validated filters, or null for another path. */
+export function parseShiftCashVarianceRoute(path: string): ShiftCashVarianceRouteFilters | null {
+  const [bare, query = ''] = path.split('?');
+  if (bare !== SHIFT_CASH_VARIANCE_ROUTE) return null;
+  const params = new URLSearchParams(query);
+  const from = params.get('from') ?? '';
+  const to = params.get('to') ?? '';
+  const hasRange = isCalendarDate(from) && isCalendarDate(to) && from <= to;
+  return {
+    from: hasRange ? from : undefined,
+    to: hasRange ? to : undefined,
+    shiftId: params.get('shiftId') || undefined,
+    attendantId: params.get('attendantId') || undefined,
+    duId: params.get('duId') || undefined,
+    varianceOnly: params.get('varianceOnly') === 'true' ? true : undefined,
+  };
+}
 
 /** Tank variation sub-route with optional filters (#736). */
 export function tankVariationRoute(filters?: TankVariationRouteFilters): string {

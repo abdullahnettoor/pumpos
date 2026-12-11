@@ -16,6 +16,7 @@ import {
   GetInsightsStockLoss,
   GetProductSalesReport,
   GetReceivables,
+  GetShiftCashVariance,
   GetStockStatementReport,
   GetTankVariationReport,
   GetSupplierPayable,
@@ -35,6 +36,7 @@ import type { AuthenticatedPrincipal } from '../infra/authenticated-principal.js
 import { requireCapabilityGuard } from '../infra/capability-guard.js';
 import { featureFlagGuard } from '../infra/feature-flag-guard.js';
 import { DrizzleAttendantHandoverReportReader } from '../infra/repositories/attendant-report-repositories.js';
+import { DrizzleShiftCashVarianceReader } from '../infra/repositories/shift-cash-variance-repositories.js';
 import { DrizzleDecantationReportReader } from '../infra/repositories/decantation-report-repositories.js';
 import { DrizzleDebtorsAgeingReader } from '../infra/repositories/debtors-ageing-repositories.js';
 import { DrizzleCreditorsAgeingReader } from '../infra/repositories/creditors-ageing-repositories.js';
@@ -679,4 +681,38 @@ reportsRouter.get('/tank-variation', featureFlagGuard('reports.wave2'), async (c
     c,
     result.success ? { ...result, data: redactTankVariationReport(result.data, user) } : result,
   );
+});
+
+/**
+ * GET /api/reports/shift-cash-variance?stationId=&from=&to=&shiftId=&attendantId=&duId=&varianceOnly=
+ *
+ * Shift Cash Variance Report (R06, #742). Behind the `reports.wave4` Feature
+ * Flag (404 when off). Read-only; roles: Owner, Manager, Accountant (`reports.view`).
+ */
+reportsRouter.get('/shift-cash-variance', featureFlagGuard('reports.wave4'), async (c) => {
+  const user = c.var.user;
+  const scope = requireStationRead(
+    c,
+    'reports.view',
+    'Insufficient permissions to view Shift Cash Variance Report',
+  );
+  if (scope instanceof Response) return scope;
+  const { stationId } = scope;
+
+  const from = c.req.query('from') ?? '';
+  const to = c.req.query('to') ?? '';
+  const shiftId = c.req.query('shiftId') || undefined;
+  const attendantId = c.req.query('attendantId') || undefined;
+  const duId = c.req.query('duId') || undefined;
+  const varianceOnlyParam = c.req.query('varianceOnly');
+  const varianceOnly = varianceOnlyParam === 'true' || varianceOnlyParam === '1' ? true : undefined;
+
+  const result = await new GetShiftCashVariance({
+    reader: new DrizzleShiftCashVarianceReader(c.var.db),
+  }).execute(
+    { stationId, from, to, shiftId, attendantId, duId, varianceOnly },
+    buildContext(user, { stationId }),
+  );
+
+  return sendResult(c, result);
 });

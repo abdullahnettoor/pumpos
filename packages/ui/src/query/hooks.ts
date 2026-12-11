@@ -70,6 +70,8 @@ import type {
   AccessDocument,
   DesktopDownloads,
   AttendantHandoverReport,
+  ShiftCashVarianceFilters,
+  ShiftCashVarianceReport,
   AttendantReportFilters,
   DecantationReport,
   DecantationReportFilters,
@@ -229,6 +231,22 @@ export const queryKeys = {
       filters?.attendantId ?? '',
       filters?.duId ?? '',
       filters?.nonZeroOnly ?? false,
+    ] as const,
+  shiftCashVarianceReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: ShiftCashVarianceFilters,
+  ) =>
+    [
+      'shift-cash-variance-report',
+      stationId,
+      from,
+      to,
+      filters?.shiftId ?? '',
+      filters?.attendantId ?? '',
+      filters?.duId ?? '',
+      filters?.varianceOnly ?? false,
     ] as const,
   decantationReport: (stationId: string, from: string, to: string) =>
     ['decantation-report', stationId, from, to] as const,
@@ -1636,6 +1654,38 @@ export function useAttendantHandoverReport(
   });
 }
 
+export function useShiftCashVarianceReport(
+  filters: ShiftCashVarianceFilters & {
+    stationId: string | null | undefined;
+    from?: string;
+    to?: string;
+  },
+  options?: Options<ShiftCashVarianceReport>,
+) {
+  const { stationId, from = '', to = '', shiftId, attendantId, duId, varianceOnly } = filters;
+  return useQuery({
+    queryKey: queryKeys.shiftCashVarianceReport(stationId ?? '', from, to, {
+      shiftId,
+      attendantId,
+      duId,
+      varianceOnly,
+    }),
+    queryFn: () =>
+      shiftService.getShiftCashVarianceReport({
+        stationId: stationId!,
+        from,
+        to,
+        shiftId,
+        attendantId,
+        duId,
+        varianceOnly,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
 /**
  * Product-wise Sales Report over a Business-Date range (R01, #735).
  * Operational tier (15s, not persisted): open days and POS product sales move
@@ -2015,6 +2065,8 @@ export function useInvalidateOperational() {
       // The Attendant Handover Report reads closed-shift handovers, so closing
       // a shift (or correcting one) changes it within the same session.
       inv(['attendant-handover-report']),
+      // Shift Cash Variance reads closed-shift summaries & denomination counts.
+      inv(['shift-cash-variance-report']),
       // Decantation Report: measurements and invoice settlement move it.
       inv(['decantation-report']),
       // Product-wise Sales: closing shifts and product sales move it.
