@@ -70,6 +70,7 @@ import type {
   AccessDocument,
   DesktopDownloads,
   AttendantHandoverReport,
+  ShiftCashVarianceFilters,
   ShiftCashVarianceReport,
   AttendantReportFilters,
   DecantationReport,
@@ -235,12 +236,7 @@ export const queryKeys = {
     stationId: string,
     from: string,
     to: string,
-    filters?: {
-      shiftId?: string;
-      attendantId?: string;
-      duId?: string;
-      varianceOnly?: boolean;
-    },
+    filters?: ShiftCashVarianceFilters,
   ) =>
     [
       'shift-cash-variance-report',
@@ -1659,14 +1655,10 @@ export function useAttendantHandoverReport(
 }
 
 export function useShiftCashVarianceReport(
-  filters: {
+  filters: ShiftCashVarianceFilters & {
     stationId: string | null | undefined;
     from?: string;
     to?: string;
-    shiftId?: string;
-    attendantId?: string;
-    duId?: string;
-    varianceOnly?: boolean;
   },
   options?: Options<ShiftCashVarianceReport>,
 ) {
@@ -2073,6 +2065,8 @@ export function useInvalidateOperational() {
       // The Attendant Handover Report reads closed-shift handovers, so closing
       // a shift (or correcting one) changes it within the same session.
       inv(['attendant-handover-report']),
+      // Shift Cash Variance reads closed-shift summaries & denomination counts.
+      inv(['shift-cash-variance-report']),
       // Decantation Report: measurements and invoice settlement move it.
       inv(['decantation-report']),
       // Product-wise Sales: closing shifts and product sales move it.

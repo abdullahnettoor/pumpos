@@ -1,4 +1,4 @@
-import type { PermissionId } from '@pump/shared';
+import type { PermissionId, ShiftCashVarianceFilters } from '@pump/shared';
 import type { IconName } from '../pump-ds/icon/registry.js';
 import { CONCEPT_ICON } from '../pump-ds/icon/concepts.js';
 import type { NavIntent } from './store.js';
@@ -186,13 +186,9 @@ export interface TankVariationRouteFilters {
 
 export const TANK_VARIATION_ROUTE = `${ROUTES.reports}/tank-variation`;
 
-export interface ShiftCashVarianceRouteFilters {
+export interface ShiftCashVarianceRouteFilters extends ShiftCashVarianceFilters {
   from?: string;
   to?: string;
-  shiftId?: string;
-  attendantId?: string;
-  duId?: string;
-  varianceOnly?: boolean;
 }
 
 export const SHIFT_CASH_VARIANCE_ROUTE = `${ROUTES.reports}/shift-cash-variance`;

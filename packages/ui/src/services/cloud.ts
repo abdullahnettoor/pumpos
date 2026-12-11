@@ -23,6 +23,7 @@ import {
   AccessDocument,
   DesktopDownloads,
   AttendantHandoverReport,
+  ShiftCashVarianceFilters,
   ShiftCashVarianceReport,
   AttendantReportFilters,
   DecantationReport,
@@ -1132,15 +1133,13 @@ export class CloudShiftService {
   }
 
   /** Shift Cash Variance Report (R06, behind `reports.wave4`). */
-  async getShiftCashVarianceReport(filters: {
-    stationId: string;
-    from: string;
-    to: string;
-    shiftId?: string;
-    attendantId?: string;
-    duId?: string;
-    varianceOnly?: boolean;
-  }): Promise<ShiftCashVarianceReport> {
+  async getShiftCashVarianceReport(
+    filters: ShiftCashVarianceFilters & {
+      stationId: string;
+      from: string;
+      to: string;
+    },
+  ): Promise<ShiftCashVarianceReport> {
     const query = new URLSearchParams({
       stationId: filters.stationId,
       from: filters.from,

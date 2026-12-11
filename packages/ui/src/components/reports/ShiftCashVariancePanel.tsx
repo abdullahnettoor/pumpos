@@ -2,8 +2,8 @@ import React, { useMemo, useState } from 'react';
 import type {
   ShiftCashVarianceDay,
   ShiftCashVarianceDenominationLine,
+  ShiftCashVarianceFilters,
   ShiftCashVarianceReport,
-  ShiftCashVarianceShift,
 } from '@pump/shared';
 import { useShiftCashVarianceReport } from '../../query/hooks.js';
 import {
@@ -29,7 +29,11 @@ import {
   generateShiftCashVariancePdf,
   shiftCashVarianceFileName,
 } from '../../services/reports/shiftCashVariancePdf.js';
-import { formatBusinessDate, formatMoney } from '../../utils/format.js';
+import {
+  buildShiftCashVarianceDetailRows,
+  type ShiftCashVarianceDetailRow,
+} from '../../services/reports/shiftCashVarianceRows.js';
+import { formatBusinessDate, formatMoney, formatSignedMoney } from '../../utils/format.js';
 import {
   parseShiftCashVarianceRoute,
   shiftCashVarianceRoute,
@@ -47,12 +51,7 @@ export interface ShiftCashVariancePanelProps {
   onRouteChange?: RouteNavigate;
 }
 
-interface FilterState {
-  shiftId: string;
-  attendantId: string;
-  duId: string;
-  varianceOnly: boolean;
-}
+type FilterState = Required<ShiftCashVarianceFilters>;
 
 const EMPTY_FILTERS: FilterState = {
   shiftId: '',
@@ -61,79 +60,13 @@ const EMPTY_FILTERS: FilterState = {
   varianceOnly: false,
 };
 
-interface DetailRow {
-  key: string;
-  kind: 'drawer' | 'office';
-  date: string;
-  shiftLabel: string;
-  shiftTemplateName: string | null;
-  label: string;
-  openingFloat: number | null;
-  cashSales: number | null;
-  cashDrops: number | null;
-  expected: number;
-  declared: number;
-  variance: number;
-  remark: string;
-}
-
-function formatSignedMoney(n: number): string {
-  if (n > 0.005) return `+${formatMoney(n)}`;
-  return formatMoney(n);
-}
-
 function varianceClass(n: number): string {
   if (n < -0.005) return 'font-mono font-medium text-danger-fg';
   if (n > 0.005) return 'font-mono font-medium text-warning-fg';
   return 'font-mono text-ink-muted';
 }
 
-function buildDetailRows(shifts: ShiftCashVarianceShift[]): DetailRow[] {
-  const rows: DetailRow[] = [];
-  for (const s of shifts) {
-    for (const d of s.drawers) {
-      rows.push({
-        key: `${s.shiftId}:drawer:${d.attendantId}:${d.duId}`,
-        kind: 'drawer',
-        date: s.date,
-        shiftLabel: s.shiftLabel,
-        shiftTemplateName: s.shiftTemplateName,
-        label: `${d.attendantName} · ${d.duName}`,
-        openingFloat: d.openingFloat,
-        cashSales: d.cashSales,
-        cashDrops: d.cashDrops || null,
-        expected: d.expected,
-        declared: d.declared,
-        variance: d.variance,
-        remark:
-          d.variance < -0.005
-            ? 'Short at Handover'
-            : d.variance > 0.005
-              ? 'Excess at Handover'
-              : 'Tallied',
-      });
-    }
-    rows.push({
-      key: `${s.shiftId}:office`,
-      kind: 'office',
-      date: s.date,
-      shiftLabel: s.shiftLabel,
-      shiftTemplateName: s.shiftTemplateName,
-      label: 'Office count',
-      openingFloat: null,
-      cashSales: null,
-      cashDrops: s.unnamedCloseDrops || null,
-      expected: s.officeExpected,
-      declared: s.officeCounted,
-      variance: s.officeVariance,
-      remark:
-        Math.abs(s.officeVariance) < 0.005 ? 'Counted = declared total' : 'Office count variance',
-    });
-  }
-  return rows;
-}
-
-const DETAIL_COLUMNS: TableColumn<DetailRow>[] = [
+const DETAIL_COLUMNS: TableColumn<ShiftCashVarianceDetailRow>[] = [
   { id: 'date', header: 'Date', kind: 'date', value: (r) => r.date },
   {
     id: 'shift',
@@ -173,7 +106,7 @@ const DETAIL_COLUMNS: TableColumn<DetailRow>[] = [
     value: (r) => r.variance,
     cell: (r) => (
       <span className={`block text-right tabular-nums ${varianceClass(r.variance)}`}>
-        {formatSignedMoney(r.variance)}
+        {formatSignedMoney(r.variance, { plus: true })}
       </span>
     ),
   },
@@ -185,9 +118,9 @@ const DAY_COLUMNS: TableColumn<ShiftCashVarianceDay>[] = [
   {
     id: 'shifts',
     header: 'Shifts',
-    kind: 'qty',
-    decimals: 0,
-    value: (d) => d.shifts,
+    kind: 'text',
+    value: (d) => String(d.shifts),
+    cell: (d) => <span className="block text-right font-mono tabular-nums">{d.shifts}</span>,
   },
   {
     id: 'attendantVariance',
@@ -196,7 +129,7 @@ const DAY_COLUMNS: TableColumn<ShiftCashVarianceDay>[] = [
     value: (d) => d.attendantVariance,
     cell: (d) => (
       <span className={`block text-right tabular-nums ${varianceClass(d.attendantVariance)}`}>
-        {formatSignedMoney(d.attendantVariance)}
+        {formatSignedMoney(d.attendantVariance, { plus: true })}
       </span>
     ),
   },
@@ -207,7 +140,7 @@ const DAY_COLUMNS: TableColumn<ShiftCashVarianceDay>[] = [
     value: (d) => d.officeVariance,
     cell: (d) => (
       <span className={`block text-right tabular-nums ${varianceClass(d.officeVariance)}`}>
-        {formatSignedMoney(d.officeVariance)}
+        {formatSignedMoney(d.officeVariance, { plus: true })}
       </span>
     ),
   },
@@ -218,9 +151,9 @@ const DAY_COLUMNS: TableColumn<ShiftCashVarianceDay>[] = [
     value: (d) => d.totalVariance,
     cell: (d) => (
       <span
-        className={`block text-right tabular-nums font-semibold ${varianceClass(d.totalVariance)}`}
+        className={`block text-right font-semibold tabular-nums ${varianceClass(d.totalVariance)}`}
       >
-        {formatSignedMoney(d.totalVariance)}
+        {formatSignedMoney(d.totalVariance, { plus: true })}
       </span>
     ),
   },
@@ -228,11 +161,17 @@ const DAY_COLUMNS: TableColumn<ShiftCashVarianceDay>[] = [
 
 const DENOM_COLUMNS: TableColumn<ShiftCashVarianceDenominationLine>[] = [
   { id: 'label', header: 'Denomination', kind: 'text', value: (l) => l.label },
-  { id: 'count', header: 'Count', kind: 'qty', decimals: 0, value: (l) => l.count },
+  {
+    id: 'count',
+    header: 'Count',
+    kind: 'text',
+    value: (l) => String(l.count),
+    cell: (l) => <span className="block text-right font-mono tabular-nums">{l.count}</span>,
+  },
   { id: 'value', header: 'Value', kind: 'money', value: (l) => l.value },
 ];
 
-const CSV_COLUMNS: CsvColumn<DetailRow>[] = [
+const CSV_COLUMNS: CsvColumn<ShiftCashVarianceDetailRow>[] = [
   { header: 'Date', value: (r) => r.date },
   { header: 'Shift', value: (r) => r.shiftLabel },
   { header: 'Level', value: (r) => (r.kind === 'office' ? 'Office' : 'Drawer') },
@@ -346,16 +285,11 @@ export const ShiftCashVariancePanel: React.FC<ShiftCashVariancePanelProps> = ({
     };
   }, [fullReport]);
 
-  const detailRows = useMemo(() => buildDetailRows(report?.shifts ?? []), [report]);
-  const summary = report?.summary ?? {
-    shiftCount: 0,
-    drawerCount: 0,
-    attendantVariance: 0,
-    officeVariance: 0,
-    netVariance: 0,
-    shiftsWithVariance: 0,
-    largestShort: null,
-  };
+  const detailRows = useMemo(
+    () => buildShiftCashVarianceDetailRows(report?.shifts ?? []),
+    [report],
+  );
+  const summary = report?.summary;
   const days = report?.days ?? [];
 
   const shiftsWithDenoms = useMemo(
@@ -395,7 +329,12 @@ export const ShiftCashVariancePanel: React.FC<ShiftCashVariancePanelProps> = ({
   const handleExportPdf = (output: PdfOutput) => {
     if (!report) return;
     runTask(
-      generateShiftCashVariancePdf(selectedStation, report, filterLabels, output),
+      generateShiftCashVariancePdf(
+        selectedStation,
+        { ...report, denominations: activeDenom },
+        filterLabels,
+        output,
+      ),
       'Could not generate Shift Cash Variance PDF.',
     );
   };
@@ -476,26 +415,40 @@ export const ShiftCashVariancePanel: React.FC<ShiftCashVariancePanelProps> = ({
         }
       />
 
-      <KpiStrip columns={4}>
-        <KpiTile
-          label="Attendant variance (net)"
-          value={formatSignedMoney(summary.attendantVariance)}
-        />
-        <KpiTile label="Office variance (net)" value={formatSignedMoney(summary.officeVariance)} />
-        <KpiTile
-          label="Shifts with a variance"
-          value={`${summary.shiftsWithVariance} of ${summary.shiftCount}`}
-        />
-        <KpiTile
-          label={
-            summary.largestShort
-              ? `Largest short · ${summary.largestShort.attendantName}`
-              : 'Largest short'
-          }
-          value={summary.largestShort ? formatMoney(summary.largestShort.amount) : formatMoney(0)}
-          hint={summary.largestShort ? summary.largestShort.shiftLabel : undefined}
-        />
-      </KpiStrip>
+      <DataSection
+        title="Shift cash variance summary"
+        query={reportQ}
+        shape="cards"
+        placeholderHeight={90}
+      >
+        {summary && (
+          <KpiStrip columns={4}>
+            <KpiTile
+              label="Attendant variance (net)"
+              value={formatSignedMoney(summary.attendantVariance, { plus: true })}
+            />
+            <KpiTile
+              label="Office variance (net)"
+              value={formatSignedMoney(summary.officeVariance, { plus: true })}
+            />
+            <KpiTile
+              label="Shifts with a variance"
+              value={`${summary.shiftsWithVariance} of ${summary.shiftCount}`}
+            />
+            <KpiTile
+              label={
+                summary.largestShort
+                  ? `Largest short · ${summary.largestShort.attendantName}`
+                  : 'Largest short'
+              }
+              value={
+                summary.largestShort ? formatMoney(summary.largestShort.amount) : formatMoney(0)
+              }
+              hint={summary.largestShort ? summary.largestShort.shiftLabel : undefined}
+            />
+          </KpiStrip>
+        )}
+      </DataSection>
 
       <section className="flex flex-col gap-2">
         <SectionHeader title="Shift cash variance detail" />
@@ -558,16 +511,20 @@ export const ShiftCashVariancePanel: React.FC<ShiftCashVariancePanelProps> = ({
               rows={days}
               rowKey={(d) => d.date}
               title="day summary"
-              totalRow={{
-                label: 'Period',
-                derive: false,
-                texts: { shifts: String(summary.shiftCount) },
-                values: {
-                  attendantVariance: summary.attendantVariance,
-                  officeVariance: summary.officeVariance,
-                  totalVariance: summary.netVariance,
-                },
-              }}
+              totalRow={
+                summary
+                  ? {
+                      label: 'Period',
+                      derive: false,
+                      texts: { shifts: String(summary.shiftCount) },
+                      values: {
+                        attendantVariance: summary.attendantVariance,
+                        officeVariance: summary.officeVariance,
+                        totalVariance: summary.netVariance,
+                      },
+                    }
+                  : undefined
+              }
             />
           </DataSection>
         </section>

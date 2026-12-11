@@ -1,10 +1,10 @@
 import React from 'react';
-import {
-  round2,
-  type ShiftCashVarianceDay,
-  type ShiftCashVarianceReport,
-  type ShiftCashVarianceShift,
+import type {
+  ShiftCashVarianceDay,
+  ShiftCashVarianceReport,
+  ShiftCashVarianceShift,
 } from '@pump/shared';
+import { formatSignedMoney } from '../../utils/format.js';
 import {
   C,
   Column,
@@ -21,6 +21,7 @@ import {
   type PRow,
   type ReportDocContext,
 } from './reportDocKit.js';
+import { buildShiftCashVarianceDetailRows } from './shiftCashVarianceRows.js';
 
 export interface ShiftCashVarianceDocFilters {
   period: string;
@@ -57,11 +58,8 @@ const DENOM_COLS: PCol[] = [
   { header: 'Value (₹)', flex: 1.3, align: 'right', mono: true },
 ];
 
-const sum = <T,>(items: T[], fn: (item: T) => number) =>
-  round2(items.reduce((acc, item) => acc + fn(item), 0));
-
 const varTone = (n: number) => (n < -0.005 ? C.danger : n > 0.005 ? C.amber : C.muted);
-const amtSigned = (n: number) => (n > 0.005 ? `+${amt(n)}` : amt(n));
+const amtSigned = (n: number) => formatSignedMoney(n, { symbol: false, plus: true });
 
 const varianceCell = (n: number, bold = false): PCell => ({
   text: amtSigned(n),
@@ -69,67 +67,46 @@ const varianceCell = (n: number, bold = false): PCell => ({
   bold,
 });
 
-const drawerRemark = (n: number) =>
-  n < -0.005 ? 'Short at Handover' : n > 0.005 ? 'Excess at Handover' : 'Tallied';
-
 function shiftVarianceRows(s: ShiftCashVarianceShift): PRow[] {
-  const rows: PRow[] = s.drawers.map((d) => ({
+  return buildShiftCashVarianceDetailRows([s]).map((row) => ({
     kind: 'row',
-    highlight: d.variance <= -400 ? 'danger' : undefined,
+    highlight: row.kind === 'drawer' && row.variance <= -400 ? 'danger' : undefined,
     cells: [
-      dShort(s.date),
-      s.shiftLabel,
-      { text: `${d.attendantName} · ${d.duName}` },
-      amt(d.openingFloat),
-      amt(d.cashSales),
-      d.cashDrops ? amt(d.cashDrops) : '',
-      amt(d.expected),
-      amt(d.declared),
-      varianceCell(d.variance),
-      drawerRemark(d.variance),
+      dShort(row.date),
+      row.shiftLabel,
+      row.kind === 'office' ? { text: row.label, color: C.green } : { text: row.label },
+      row.openingFloat !== null ? amt(row.openingFloat) : '',
+      row.cashSales !== null ? amt(row.cashSales) : '',
+      row.cashDrops !== null ? amt(row.cashDrops) : '',
+      row.kind === 'office' ? { text: amt(row.expected), bold: true } : amt(row.expected),
+      row.kind === 'office' ? { text: amt(row.declared), bold: true } : amt(row.declared),
+      varianceCell(row.variance, row.kind === 'office'),
+      row.remark,
     ],
   }));
-  rows.push({
-    kind: 'row',
-    cells: [
-      dShort(s.date),
-      s.shiftLabel,
-      { text: 'Office count', color: C.green },
-      '',
-      '',
-      s.unnamedCloseDrops ? amt(s.unnamedCloseDrops) : '',
-      { text: amt(s.officeExpected), bold: true },
-      { text: amt(s.officeCounted), bold: true },
-      varianceCell(s.officeVariance, true),
-      Math.abs(s.officeVariance) < 0.005 ? 'Counted = declared total' : 'Office count variance',
-    ],
-  });
-  return rows;
 }
 
 function shiftVarianceDayRows(
   day: ShiftCashVarianceShift[],
   daySummary?: ShiftCashVarianceDay,
 ): PRow[] {
-  const drawers = day.flatMap((s) => s.drawers);
-  const attendant = daySummary?.attendantVariance ?? sum(day, (s) => s.attendantVariance);
-  const office = daySummary?.officeVariance ?? sum(day, (s) => s.officeVariance);
-  const total = daySummary?.totalVariance ?? round2(attendant + office);
+  const rows = day.flatMap(shiftVarianceRows);
+  if (!daySummary) return rows;
   return [
-    ...day.flatMap(shiftVarianceRows),
+    ...rows,
     {
       kind: 'subtotal',
       cells: [
-        `${dShort(day[0].date)} day total`,
+        `${dShort(daySummary.date)} day total`,
         '',
         '',
-        amt(sum(drawers, (d) => d.openingFloat)),
-        amt(sum(drawers, (d) => d.cashSales)),
-        amt(sum(drawers, (d) => d.cashDrops)),
-        amt(sum(drawers, (d) => d.expected)),
-        amt(sum(drawers, (d) => d.declared)),
-        varianceCell(total, true),
-        `Attendant ${amtSigned(attendant)} · Office ${amtSigned(office)}`,
+        amt(daySummary.openingFloat),
+        amt(daySummary.cashSales),
+        amt(daySummary.cashDrops),
+        amt(daySummary.expected),
+        amt(daySummary.declared),
+        varianceCell(daySummary.totalVariance, true),
+        `Attendant ${amtSigned(daySummary.attendantVariance)} · Office ${amtSigned(daySummary.officeVariance)}`,
       ],
     },
   ];
@@ -155,7 +132,6 @@ export const ShiftCashVarianceDoc: React.FC<{
   const { summary, shifts, days, denominations } = report;
   const dates = [...new Set(shifts.map((s) => s.date))];
   const half = Math.ceil(days.length / 2);
-
   const dayByDate = new Map(days.map((d) => [d.date, d]));
 
   const detailRows: PRow[] =

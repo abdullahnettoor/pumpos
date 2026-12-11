@@ -166,6 +166,11 @@ describe('composeShiftCashVarianceReport', () => {
       {
         date: '2026-04-01',
         shifts: 2,
+        openingFloat: 3000,
+        cashSales: 21900,
+        cashDrops: 3500,
+        expected: 21400,
+        declared: 21000,
         attendantVariance: -400,
         officeVariance: -50,
         totalVariance: -450,
@@ -173,6 +178,11 @@ describe('composeShiftCashVarianceReport', () => {
       {
         date: '2026-04-02',
         shifts: 1,
+        openingFloat: 1000,
+        cashSales: 4100,
+        cashDrops: 0,
+        expected: 5100,
+        declared: 5200,
         attendantVariance: 100,
         officeVariance: 50,
         totalVariance: 150,

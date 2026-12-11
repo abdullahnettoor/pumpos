@@ -55,7 +55,13 @@ function fakeDb(shiftRows: unknown[]) {
   return makeFakeDb([shiftRows]);
 }
 
-function makeApp(db: unknown) {
+function makeApp(
+  db: unknown,
+  userOverrides: Partial<{
+    role: string;
+    assignedStationIds: string[];
+  }> = {},
+) {
   const app = new Hono<{ Variables: { db: any; user: any } }>();
   app.use('*', async (c, next) => {
     c.set('db', db);
@@ -64,8 +70,8 @@ function makeApp(db: unknown) {
       email: 'owner@example.com',
       fullName: 'Owner',
       organizationId: ORG,
-      role: 'Owner',
-      assignedStationIds: [STATION],
+      role: userOverrides.role ?? 'Owner',
+      assignedStationIds: userOverrides.assignedStationIds ?? [STATION],
     });
     await next();
   });
@@ -92,6 +98,23 @@ describe('GET /reports/shift-cash-variance R06 read budget', () => {
       `/reports/shift-cash-variance?stationId=${STATION}&from=2026-04-01&to=2026-04-30`,
     );
     expect(res.status).toBe(404);
+  });
+
+  it('returns 403 for a role without reports.view permission', async () => {
+    const { db } = fakeDb([]);
+    const res = await makeApp(db, { role: 'Staff' }).request(
+      `/reports/shift-cash-variance?stationId=${STATION}&from=2026-04-01&to=2026-04-30`,
+    );
+    expect(res.status).toBe(403);
+  });
+
+  it('returns 403 for an unassigned station', async () => {
+    const { db } = fakeDb([]);
+    const res = await makeApp(db, {
+      role: 'Manager',
+      assignedStationIds: ['99999999-9999-4999-8999-999999999999'],
+    }).request(`/reports/shift-cash-variance?stationId=${STATION}&from=2026-04-01&to=2026-04-30`);
+    expect(res.status).toBe(403);
   });
 
   it('uses a fixed query count regardless of shift row count', async () => {

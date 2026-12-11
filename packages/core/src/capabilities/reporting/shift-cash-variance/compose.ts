@@ -8,6 +8,7 @@ import {
   type ShiftCashVarianceDenominationLine,
   type ShiftCashVarianceDenominations,
   type ShiftCashVarianceDrawer,
+  type ShiftCashVarianceFilters,
   type ShiftCashVarianceLargestShort,
   type ShiftCashVarianceReport,
   type ShiftCashVarianceShift,
@@ -18,6 +19,16 @@ const VARIANCE_EPSILON = 0.005;
 
 function isNonZero(n: number): boolean {
   return Math.abs(n) >= VARIANCE_EPSILON;
+}
+
+function drawerRemark(variance: number): string {
+  if (variance < -VARIANCE_EPSILON) return 'Short at Handover';
+  if (variance > VARIANCE_EPSILON) return 'Excess at Handover';
+  return 'Tallied';
+}
+
+function officeRemark(variance: number): string {
+  return isNonZero(variance) ? 'Office count variance' : 'Counted = declared total';
 }
 
 function buildDenominations(
@@ -51,17 +62,10 @@ function buildDenominations(
   };
 }
 
-export interface ComposeShiftCashVarianceOptions {
-  shiftId?: string;
-  attendantId?: string;
-  duId?: string;
-  varianceOnly?: boolean;
-}
-
 export function composeShiftCashVarianceReport(
   rows: ShiftCashVarianceSourceRow[],
   meta: { stationId: string; from: string; to: string; generatedAt: string },
-  options: ComposeShiftCashVarianceOptions = {},
+  options: ShiftCashVarianceFilters = {},
 ): ShiftCashVarianceReport {
   const varianceOnly = Boolean(options.varianceOnly);
 
@@ -108,6 +112,7 @@ export function composeShiftCashVarianceReport(
         expected,
         declared,
         variance,
+        remark: drawerRemark(variance),
       });
     }
 
@@ -152,6 +157,7 @@ export function composeShiftCashVarianceReport(
       officeExpected,
       officeCounted,
       officeVariance,
+      officeRemark: officeRemark(officeVariance),
       attendantVariance,
       denominations: buildDenominations(
         row.shiftId,
@@ -195,11 +201,23 @@ export function composeShiftCashVarianceReport(
     const day = dayMap.get(s.date) ?? {
       date: s.date,
       shifts: 0,
+      openingFloat: 0,
+      cashSales: 0,
+      cashDrops: 0,
+      expected: 0,
+      declared: 0,
       attendantVariance: 0,
       officeVariance: 0,
       totalVariance: 0,
     };
     day.shifts += 1;
+    for (const d of s.drawers) {
+      day.openingFloat = round2(day.openingFloat + d.openingFloat);
+      day.cashSales = round2(day.cashSales + d.cashSales);
+      day.cashDrops = round2(day.cashDrops + d.cashDrops);
+      day.expected = round2(day.expected + d.expected);
+      day.declared = round2(day.declared + d.declared);
+    }
     day.attendantVariance = round2(day.attendantVariance + s.attendantVariance);
     day.officeVariance = round2(day.officeVariance + s.officeVariance);
     day.totalVariance = round2(day.attendantVariance + day.officeVariance);

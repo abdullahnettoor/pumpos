@@ -1,18 +1,14 @@
 import { z } from 'zod';
-import type { ShiftCashVarianceReport } from '@pump/shared';
+import type { ShiftCashVarianceFilters, ShiftCashVarianceReport } from '@pump/shared';
 import { err, forbiddenError, ok, validationError } from '../../../kernel/index.js';
 import type { ExecutionContext, Result, UseCase } from '../../../kernel/index.js';
 import { composeShiftCashVarianceReport } from './compose.js';
 import type { ShiftCashVarianceReader } from './ports.js';
 
-export interface GetShiftCashVarianceCommand {
+export interface GetShiftCashVarianceCommand extends ShiftCashVarianceFilters {
   stationId: string;
   from: string;
   to: string;
-  shiftId?: string;
-  attendantId?: string;
-  duId?: string;
-  varianceOnly?: boolean;
 }
 
 const businessDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected a YYYY-MM-DD Business Date');

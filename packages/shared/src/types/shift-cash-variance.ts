@@ -1,3 +1,10 @@
+export interface ShiftCashVarianceFilters {
+  shiftId?: string;
+  attendantId?: string;
+  duId?: string;
+  varianceOnly?: boolean;
+}
+
 export interface ShiftCashVarianceDrawer {
   attendantId: string;
   attendantName: string;
@@ -13,6 +20,7 @@ export interface ShiftCashVarianceDrawer {
   declared: number;
   /** Attendant variance: declared − expected (negative = short). */
   variance: number;
+  remark: string;
 }
 
 export interface ShiftCashVarianceShift {
@@ -32,6 +40,7 @@ export interface ShiftCashVarianceShift {
   officeCounted: number;
   /** officeCounted − officeExpected (negative = short). */
   officeVariance: number;
+  officeRemark: string;
   /** Sum of drawer variances in this shift (0 for legacy single-level). */
   attendantVariance: number;
   /** Office count denomination breakdown (from B6), if recorded. */
@@ -41,6 +50,11 @@ export interface ShiftCashVarianceShift {
 export interface ShiftCashVarianceDay {
   date: string;
   shifts: number;
+  openingFloat: number;
+  cashSales: number;
+  cashDrops: number;
+  expected: number;
+  declared: number;
   attendantVariance: number;
   officeVariance: number;
   totalVariance: number;
