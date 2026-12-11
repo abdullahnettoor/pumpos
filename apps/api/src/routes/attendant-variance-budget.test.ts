@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { Hono } from 'hono';
+import { makeFakeDb } from './test-fakes.js';
 import { reportsRouter } from './reports.js';
 
 /**
@@ -40,7 +41,7 @@ function makeRow(index: number) {
 }
 
 function fakeDb(handoverRows: unknown[]) {
-  const queue: unknown[][] = [
+  return makeFakeDb([
     [{ subscriptionPlan: 'CORE', subscriptionStatus: 'ACTIVE', accessUntil: null }],
     [{ value: 1 }],
     [{ capabilityKey: 'reports.attendant' }],
@@ -50,38 +51,7 @@ function fakeDb(handoverRows: unknown[]) {
     [],
     [],
     [],
-  ];
-  const counter = { selects: 0, writes: 0 };
-  const db = {
-    select() {
-      counter.selects += 1;
-      const rows = queue.shift() ?? [];
-      const builder: any = {
-        from: () => builder,
-        innerJoin: () => builder,
-        leftJoin: () => builder,
-        where: () => builder,
-        orderBy: () => builder,
-        limit: () => builder,
-        then: (resolve: (v: unknown[]) => void, reject?: (e: unknown) => void) =>
-          Promise.resolve(rows).then(resolve, reject),
-      };
-      return builder;
-    },
-    insert: () => {
-      counter.writes += 1;
-      throw new Error('Read-only route must not write');
-    },
-    update: () => {
-      counter.writes += 1;
-      throw new Error('Read-only route must not write');
-    },
-    delete: () => {
-      counter.writes += 1;
-      throw new Error('Read-only route must not write');
-    },
-  };
-  return { db, counter };
+  ]);
 }
 
 function makeApp(db: unknown) {
@@ -112,7 +82,7 @@ describe('GET /reports/attendant-handovers R07 read budget', () => {
         `/reports/attendant-handovers?stationId=${STATION}&from=2026-03-01&to=2026-03-31&duId=${DU}&nonZeroOnly=true`,
       );
       expect(res.status).toBe(200);
-      expect(counter.writes).toBe(0);
+      expect(counter.inserts + counter.updates + counter.deletes).toBe(0);
       counts.push(counter.selects);
     }
     expect(counts).toEqual([9, 9]);

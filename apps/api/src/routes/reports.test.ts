@@ -91,6 +91,26 @@ function makeApp(db: unknown, role = 'Owner') {
 const URL = '/reports/attendant-handovers?stationId=st-1&from=2026-03-01&to=2026-03-31';
 
 describe('GET /reports/attendant-handovers', () => {
+  it('keeps the existing report available with reports.wave4 off', async () => {
+    const res = await makeApp(fakeDb(['reports.attendant'])).request(URL);
+    expect(res.status).toBe(200);
+  });
+
+  it('gates GET /reports/attendant-variance on reports.wave4', async () => {
+    const db = fakeDb(['reports.attendant']);
+    const hidden = await makeApp(db).request(
+      '/reports/attendant-variance?stationId=st-1&from=2026-03-01&to=2026-03-31',
+    );
+    expect(hidden.status).toBe(404);
+
+    const visible = await makeApp(fakeDb(['reports.attendant'])).request(
+      '/reports/attendant-variance?stationId=st-1&from=2026-03-01&to=2026-03-31',
+      undefined,
+      { FEATURE_FLAGS: 'reports.wave4' },
+    );
+    expect(visible.status).toBe(200);
+  });
+
   it('refuses an Organization that was never granted the capability', async () => {
     const res = await makeApp(fakeDb([])).request(URL);
     expect(res.status).toBe(403);

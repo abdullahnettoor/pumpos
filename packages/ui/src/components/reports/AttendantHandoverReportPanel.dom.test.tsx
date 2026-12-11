@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import type { AttendantHandoverReport } from '@pump/shared';
 import { renderWithProviders } from '../../test/renderWithProviders.js';
+import { __setFeatureFlagOverridesForTests } from '../../utils/featureFlags.js';
 import { inr } from '../../utils/format.js';
 
 /**
@@ -37,6 +38,8 @@ const report: AttendantHandoverReport = {
         drawerCount: 1,
         expected: 1050,
         declared: 1000,
+        visibleExpected: 1050,
+        visibleDeclared: 1000,
         short: -50,
         excess: 0,
         net: -50,
@@ -212,6 +215,8 @@ function openDrawer() {
 }
 
 describe('AttendantHandoverReportPanel drawer', () => {
+  beforeEach(() => __setFeatureFlagOverridesForTests('reports.wave4'));
+  afterEach(() => __setFeatureFlagOverridesForTests(undefined));
   afterEach(() => {
     cleanup();
     currentReport = report;
@@ -336,7 +341,9 @@ describe('AttendantHandoverReportPanel drawer', () => {
 });
 
 describe('AttendantHandoverReportPanel list', () => {
+  beforeEach(() => __setFeatureFlagOverridesForTests('reports.wave4'));
   afterEach(() => {
+    __setFeatureFlagOverridesForTests(undefined);
     cleanup();
     currentReport = report;
   });
@@ -358,9 +365,15 @@ describe('AttendantHandoverReportPanel list', () => {
     expect(chip?.textContent).toBe(inr(-50));
   });
 
-  it('shows the DU and non-zero-only filters', () => {
+  it('shows the DU and non-zero-only filters only when Wave 4 is enabled', () => {
+    __setFeatureFlagOverridesForTests(undefined);
     renderPanel();
+    expect(screen.getByLabelText('Filter by DU')).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: 'Non-zero only' })).toBeNull();
 
+    cleanup();
+    __setFeatureFlagOverridesForTests('reports.wave4');
+    renderPanel();
     expect(screen.getByLabelText('Filter by DU')).toBeTruthy();
     const nonZero = screen.getByRole('checkbox', { name: 'Non-zero only' });
     expect((nonZero as HTMLInputElement).checked).toBe(true);
@@ -379,17 +392,13 @@ describe('AttendantHandoverReportPanel list', () => {
   it('shows R07 short/excess totals and Drawer variance detail', () => {
     renderPanel();
 
-    expect(screen.getAllByText('Total short').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('Total excess').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByRole('columnheader', { name: 'Shifts' }).length).toBeGreaterThanOrEqual(
-      1,
-    );
-    expect(screen.getAllByRole('columnheader', { name: 'Drawers' }).length).toBeGreaterThanOrEqual(
-      1,
-    );
+    expect(screen.getAllByText('Total short')).toHaveLength(2);
+    expect(screen.getAllByText('Total excess')).toHaveLength(2);
+    expect(screen.getAllByRole('columnheader', { name: 'Shifts' })).toHaveLength(2);
+    expect(screen.getAllByRole('columnheader', { name: 'Drawers' })).toHaveLength(1);
     expect(screen.getByRole('columnheader', { name: 'Largest single short' })).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Short drawers' })).toBeTruthy();
-    expect(screen.getAllByRole('table').length).toBeGreaterThanOrEqual(3);
+    expect(screen.getAllByRole('table')).toHaveLength(3);
   });
 
   it('keeps the tiles to the range, flags the shortage, and shows no raw ISO dates', () => {

@@ -227,6 +227,14 @@ describe('GetAttendantHandoverReport', () => {
       largestShort: -50,
     });
     expect(res.data.variance.lines).toHaveLength(2);
+    expect(res.data.variance.attendants[0]).toMatchObject({
+      visibleExpected: 2100,
+      visibleDeclared: 2000,
+    });
+    expect(
+      res.data.variance.attendants[0].visibleExpected -
+        res.data.variance.attendants[0].visibleDeclared,
+    ).toBe(100);
   });
 
   it('passes the attendant, DU, and non-zero filters through to the reader', async () => {

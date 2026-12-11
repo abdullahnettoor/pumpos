@@ -66,41 +66,47 @@ type Variables = {
 export const reportsRouter = new Hono<{ Variables: Variables }>();
 
 /**
- * GET /api/reports/attendant-handovers?stationId=&from=&to=&attendantId=
+ * GET /api/reports/attendant-handovers?stationId=&from=&to=&attendantId=&duId=&nonZeroOnly=
  *
- * Read-only, so it carries no write-policy declaration. Gate order mirrors the
- * access model: the Organization's entitlement first (may this Organization
- * have the feature at all?), then the user's Role.
+ * Existing Attendant Handover Report route. Read-only and always available under
+ * the reports.attendant capability/Role checks; the new R07 variance view is
+ * separately gated by reports.wave4 and lives at /attendant-variance.
  */
+const attendantHandoverHandler = async (c: any) => {
+  const user = c.var.user;
+  const scope = requireStationRead(
+    c,
+    'reports.attendant',
+    'Insufficient permissions to view the Attendant Handover Report',
+  );
+  if (scope instanceof Response) return scope;
+  const { stationId } = scope;
+  const from = c.req.query('from') ?? '';
+  const to = c.req.query('to') ?? '';
+  const attendantId = c.req.query('attendantId') || undefined;
+  const duId = c.req.query('duId') || undefined;
+  const nonZeroOnly = c.req.query('nonZeroOnly') === 'true';
+  const result = await new GetAttendantHandoverReport({
+    reader: new DrizzleAttendantHandoverReportReader(c.var.db),
+  }).execute(
+    { stationId, from, to, attendantId, duId, nonZeroOnly },
+    buildContext(user, { stationId }),
+  );
+  return sendResult(c, result);
+};
+
 reportsRouter.get(
   '/attendant-handovers',
   requireCapabilityGuard(ATTENDANT_REPORT_CAPABILITY),
-  async (c) => {
-    const user = c.var.user;
-    const scope = requireStationRead(
-      c,
-      'reports.attendant',
-      'Insufficient permissions to view the Attendant Handover Report',
-    );
-    if (scope instanceof Response) return scope;
-    const { stationId } = scope;
+  attendantHandoverHandler,
+);
 
-    const from = c.req.query('from') ?? '';
-    const to = c.req.query('to') ?? '';
-    const attendantId = c.req.query('attendantId') || undefined;
-    const duId = c.req.query('duId') || undefined;
-    const nonZeroOnly = c.req.query('nonZeroOnly') === 'true';
-    // The date range is the use case's to validate: it owns the rule that
-    // `from` may not follow `to`.
-    const result = await new GetAttendantHandoverReport({
-      reader: new DrizzleAttendantHandoverReportReader(c.var.db),
-    }).execute(
-      { stationId, from, to, attendantId, duId, nonZeroOnly },
-      buildContext(user, { stationId }),
-    );
-
-    return sendResult(c, result);
-  },
+/** R07 is exposed only while the Wave 4 report flag is enabled. */
+reportsRouter.get(
+  '/attendant-variance',
+  featureFlagGuard('reports.wave4'),
+  requireCapabilityGuard(ATTENDANT_REPORT_CAPABILITY),
+  attendantHandoverHandler,
 );
 /**
  * GET /api/reports/decantations?stationId=&from=&to=

@@ -12,21 +12,6 @@ export const varianceAlert = (amount: number): KpiAlert | undefined => {
   return state === 'short' ? 'danger' : state === 'surplus' ? 'warning' : undefined;
 };
 
-/** How many attendants ran short or over: the hint under the net figure. */
-export function varianceSpread(attendants: AttendantReportEntry[]): string {
-  let short = 0;
-  let surplus = 0;
-  for (const a of attendants) {
-    const { state } = variancePresentation(a.totals.varianceAmount, 'cash');
-    if (state === 'short') short += 1;
-    if (state === 'surplus') surplus += 1;
-  }
-  if (short === 0 && surplus === 0) return 'all balanced';
-  return [short > 0 && `${short} short`, surplus > 0 && `${surplus} surplus`]
-    .filter(Boolean)
-    .join(' · ');
-}
-
 /**
  * The attendant list: one row per Attendant over the range, every figure from
  * that Attendant's closed-shift Handovers. Sales components are separate

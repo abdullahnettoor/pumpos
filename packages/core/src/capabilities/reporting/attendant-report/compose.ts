@@ -271,17 +271,16 @@ export function composeAttendantHandoverReport(
     ),
   );
 
-  const attendantsSummary = attendants.map((attendant) => {
-    const lines = allLines.filter((line) => line.attendantId === attendant.attendantId);
+  const varianceLines = options.nonZeroOnly
+    ? allLines.filter((line) => line.variance !== 0)
+    : allLines;
+
+  const summarizeVarianceLines = (lines: typeof allLines) => {
     const shortLines = lines.filter((line) => line.variance < 0);
     const excessLines = lines.filter((line) => line.variance > 0);
     const short = round2(shortLines.reduce((sum, line) => sum + line.variance, 0));
     const excess = round2(excessLines.reduce((sum, line) => sum + line.variance, 0));
     return {
-      attendantId: attendant.attendantId,
-      attendantName: attendant.attendantName,
-      shiftCount: attendant.shiftsWorked,
-      drawerCount: lines.length,
       expected: round2(lines.reduce((sum, line) => sum + line.expected, 0)),
       declared: round2(lines.reduce((sum, line) => sum + line.declared, 0)),
       short,
@@ -293,29 +292,35 @@ export function composeAttendantHandoverReport(
           : 0,
       shortDrawerCount: shortLines.length,
     };
+  };
+
+  const attendantsSummary = attendants.map((attendant) => {
+    const lines = allLines.filter((line) => line.attendantId === attendant.attendantId);
+    const visibleLines = varianceLines.filter((line) => line.attendantId === attendant.attendantId);
+    const allSummary = summarizeVarianceLines(lines);
+    const visibleSummary = summarizeVarianceLines(visibleLines);
+    return {
+      attendantId: attendant.attendantId,
+      attendantName: attendant.attendantName,
+      shiftCount: attendant.shiftsWorked,
+      drawerCount: lines.length,
+      ...allSummary,
+      visibleExpected: visibleSummary.expected,
+      visibleDeclared: visibleSummary.declared,
+    };
   });
 
-  const shortLines = allLines.filter((line) => line.variance < 0);
-  const excessLines = allLines.filter((line) => line.variance > 0);
-  const short = round2(shortLines.reduce((sum, line) => sum + line.variance, 0));
-  const excess = round2(excessLines.reduce((sum, line) => sum + line.variance, 0));
-  const varianceLines = options.nonZeroOnly
-    ? allLines.filter((line) => line.variance !== 0)
-    : allLines;
-
+  const allSummary = summarizeVarianceLines(allLines);
   const variance = {
     shiftCount: attendantsSummary.reduce((sum, attendant) => sum + attendant.shiftCount, 0),
     drawerCount: allLines.length,
-    expected: round2(allLines.reduce((sum, line) => sum + line.expected, 0)),
-    declared: round2(allLines.reduce((sum, line) => sum + line.declared, 0)),
-    shortDrawerCount: shortLines.length,
-    short,
-    excess,
-    net: round2(short + excess),
-    largestShort:
-      shortLines.length > 0
-        ? round2(shortLines.reduce((largest, line) => Math.min(largest, line.variance), 0))
-        : 0,
+    expected: allSummary.expected,
+    declared: allSummary.declared,
+    shortDrawerCount: allSummary.shortDrawerCount,
+    short: allSummary.short,
+    excess: allSummary.excess,
+    net: allSummary.net,
+    largestShort: allSummary.largestShort,
     attendants: attendantsSummary,
     lines: varianceLines,
   };

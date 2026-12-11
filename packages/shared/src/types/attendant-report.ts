@@ -157,6 +157,8 @@ export interface AttendantVarianceAttendantSummary {
   drawerCount: number;
   expected: number;
   declared: number;
+  visibleExpected: number;
+  visibleDeclared: number;
   short: number;
   excess: number;
   net: number;
