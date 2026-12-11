@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, lte } from 'drizzle-orm';
+import { and, eq, gte, inArray, lte, or } from 'drizzle-orm';
 import { schema, type DbClient } from '@pump/db';
 import type {
   PosReconciliationQuery,
@@ -103,14 +103,25 @@ export class DrizzlePosReconciliationReader implements PosReconciliationReader {
           and(
             eq(schema.ledgerEntries.accountId, schema.financialAccounts.id),
             eq(schema.financialAccounts.organizationId, query.organizationId),
+            inArray(schema.financialAccounts.accountType, ['MERCHANT_CLEARING', 'CMS']),
           ),
         )
         .where(
           and(
             eq(schema.ledgerEntries.organizationId, query.organizationId),
             eq(schema.ledgerEntries.stationId, query.stationId),
-            eq(schema.ledgerEntries.direction, 'out'),
-            inArray(schema.ledgerEntries.sourceType, ['SETTLEMENT', 'BANK_CHARGE']),
+            or(
+              and(
+                eq(schema.financialAccounts.accountType, 'MERCHANT_CLEARING'),
+                eq(schema.ledgerEntries.direction, 'out'),
+                inArray(schema.ledgerEntries.sourceType, ['SETTLEMENT', 'BANK_CHARGE']),
+              ),
+              and(
+                eq(schema.financialAccounts.accountType, 'CMS'),
+                eq(schema.ledgerEntries.direction, 'in'),
+                eq(schema.ledgerEntries.sourceType, 'SALE_OMC'),
+              ),
+            ),
             gte(schema.ledgerEntries.entryDate, query.from),
             lte(schema.ledgerEntries.entryDate, query.settledTo),
           ),
@@ -151,7 +162,7 @@ export class DrizzlePosReconciliationReader implements PosReconciliationReader {
         accountId: s.accountId,
         accountType: s.accountType,
         terminalId: s.terminalId ?? null,
-        sourceType: s.sourceType as 'SETTLEMENT' | 'BANK_CHARGE',
+        sourceType: s.sourceType as 'SETTLEMENT' | 'BANK_CHARGE' | 'SALE_OMC',
         amount: Number(s.amount ?? 0),
         notes: s.notes ?? null,
       })),

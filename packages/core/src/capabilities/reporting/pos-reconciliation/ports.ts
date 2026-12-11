@@ -48,7 +48,7 @@ export interface PosReconciliationSettlementRow {
   accountId: string;
   accountType: string;
   terminalId: string | null;
-  sourceType: 'SETTLEMENT' | 'BANK_CHARGE';
+  sourceType: 'SETTLEMENT' | 'BANK_CHARGE' | 'SALE_OMC';
   amount: number;
   notes: string | null;
 }

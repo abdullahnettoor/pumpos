@@ -1,7 +1,9 @@
-import type {
-  PermissionId,
-  PosReconciliationFilters,
-  ShiftCashVarianceFilters,
+import {
+  POS_MODES,
+  type PermissionId,
+  type PosMode,
+  type PosReconciliationFilters,
+  type ShiftCashVarianceFilters,
 } from '@pump/shared';
 import type { IconName } from '../pump-ds/icon/registry.js';
 import { CONCEPT_ICON } from '../pump-ds/icon/concepts.js';
@@ -313,14 +315,9 @@ export function parsePosReconciliationRoute(path: string): PosReconciliationRout
   const hasRange = isCalendarDate(from) && isCalendarDate(to) && from <= to;
   const settledTo = params.get('settledTo') ?? '';
   const modeParam = params.get('mode') ?? '';
-  const mode =
-    modeParam === 'Cash' ||
-    modeParam === 'Card' ||
-    modeParam === 'UPI' ||
-    modeParam === 'Credit' ||
-    modeParam === 'OMC card'
-      ? modeParam
-      : undefined;
+  const mode = (POS_MODES as readonly string[]).includes(modeParam)
+    ? (modeParam as PosMode)
+    : undefined;
   return {
     from: hasRange ? from : undefined,
     to: hasRange ? to : undefined,

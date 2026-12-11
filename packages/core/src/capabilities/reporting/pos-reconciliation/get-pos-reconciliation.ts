@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import type { PosReconciliationFilters, PosReconciliationReport } from '@pump/shared';
+import {
+  POS_MODES,
+  type PosReconciliationFilters,
+  type PosReconciliationReport,
+} from '@pump/shared';
 import { err, forbiddenError, ok, validationError } from '../../../kernel/index.js';
 import type { ExecutionContext, Result, UseCase } from '../../../kernel/index.js';
 import { composePosReconciliationReport } from './compose.js';
@@ -19,7 +23,7 @@ const schema = z
     from: businessDate,
     to: businessDate,
     settledTo: businessDate.optional(),
-    mode: z.enum(['Cash', 'Card', 'UPI', 'Credit', 'OMC card']).optional(),
+    mode: z.enum(POS_MODES).optional(),
     terminalId: z.string().uuid().optional(),
   })
   .refine((v) => v.from <= v.to, { message: '`from` must not be after `to`', path: ['from'] })

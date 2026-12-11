@@ -33,6 +33,9 @@ function makeReport(): PosReconciliationReport {
       totalCharges: 45,
       totalUnsettled: 2000,
     },
+    dayTotals: {
+      '2026-04-01': 7000,
+    },
     modeTotals: [
       {
         mode: 'Cash',

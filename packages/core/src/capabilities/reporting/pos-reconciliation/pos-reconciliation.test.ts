@@ -96,6 +96,15 @@ function sampleSource(): PosReconciliationSource {
         amount: 2000,
         notes: 'Paytm auto',
       },
+      {
+        entryDate: '2026-04-01',
+        accountId: 'cms-1',
+        accountType: 'CMS',
+        terminalId: null,
+        sourceType: 'SALE_OMC',
+        amount: 1500,
+        notes: 'OMC card',
+      },
     ],
   };
 }
@@ -117,9 +126,23 @@ describe('composePosReconciliationReport', () => {
       unsettled: 4000,
       totalRecorded: 31500,
       totalDeclared: 26800,
-      totalSettled: 6955,
+      totalSettled: 8455,
       totalCharges: 45,
-      totalUnsettled: 5500,
+      totalUnsettled: 4000,
+    });
+    expect(report.dayTotals).toEqual({
+      '2026-04-01': 21500,
+      '2026-04-02': 10000,
+    });
+
+    // OMC card on 2026-04-01 settled to CMS account
+    const omcDay1 = report.lines.find((l) => l.date === '2026-04-01' && l.mode === 'OMC card');
+    expect(omcDay1).toMatchObject({
+      recorded: 1500,
+      settled: 1500,
+      charges: 0,
+      difference: 0,
+      remark: 'Credited to CMS 2026-04-01',
     });
 
     // Cash on 2026-04-01: recorded 10000, declared = 8800 + 2000 - 1000 = 9800, diff = -200
@@ -188,6 +211,68 @@ describe('composePosReconciliationReport', () => {
     );
     expect(byTerm.lines.every((l) => l.terminalId === TERM_1)).toBe(true);
     expect(byTerm.lines).toHaveLength(2);
+  });
+
+  it('does not smear Card MDR onto UPI when both share one clearing account', () => {
+    const report = composePosReconciliationReport(
+      {
+        terminals: [{ id: TERM_1, label: 'Combo POS', clearingAccountId: CLR_1 }],
+        shifts: [
+          {
+            shiftId: 'sh-1',
+            businessDate: '2026-04-01',
+            snapshot: {
+              cashVarianceModel: CASH_VARIANCE_MODEL_TWO_LEVEL,
+              payments: { cash: 0, card: 5000, upi: 2000, credit: 0, omcCard: 0 },
+              drawers: [],
+            },
+          },
+        ],
+        terminalEntries: [
+          {
+            businessDate: '2026-04-01',
+            terminalId: TERM_1,
+            terminalLabel: 'Combo POS',
+            clearingAccountId: CLR_1,
+            cardAmount: 5000,
+            upiAmount: 2000,
+            batchRef: 'B-1',
+          },
+        ],
+        settlements: [
+          {
+            entryDate: '2026-04-02',
+            accountId: CLR_1,
+            accountType: 'MERCHANT_CLEARING',
+            terminalId: null,
+            sourceType: 'SETTLEMENT',
+            amount: 6955,
+            notes: null,
+          },
+          {
+            entryDate: '2026-04-02',
+            accountId: CLR_1,
+            accountType: 'MERCHANT_CLEARING',
+            terminalId: null,
+            sourceType: 'BANK_CHARGE',
+            amount: 45,
+            notes: null,
+          },
+        ],
+      },
+      {
+        stationId: STATION,
+        from: '2026-04-01',
+        to: '2026-04-01',
+        settledTo: '2026-04-02',
+        generatedAt: '2026-04-03T00:00:00.000Z',
+      },
+    );
+
+    const card = report.lines.find((l) => l.mode === 'Card');
+    const upi = report.lines.find((l) => l.mode === 'UPI');
+    expect(card).toMatchObject({ settled: 4955, charges: 45, difference: 0 });
+    expect(upi).toMatchObject({ settled: 2000, charges: 0, difference: 0 });
   });
 });
 

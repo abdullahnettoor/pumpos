@@ -1,7 +1,9 @@
 import {
+  POS_MODES,
   isTwoLevelVarianceSnapshot,
   num,
   round2,
+  settlesToAccount,
   type PosMode,
   type PosReconciliationFilters,
   type PosReconciliationLine,
@@ -13,8 +15,6 @@ import type { PosReconciliationSource } from './ports.js';
 
 const EPSILON = 0.005;
 
-const MODES: readonly PosMode[] = ['Cash', 'Card', 'UPI', 'Credit', 'OMC card'];
-
 const SETTLES_INTO: Record<PosMode, string> = {
   Cash: 'Cash in Hand (Shift close)',
   Card: 'Merchant Clearing → Bank',
@@ -23,40 +23,200 @@ const SETTLES_INTO: Record<PosMode, string> = {
   'OMC card': 'OMC Wallet (CMS)',
 };
 
-const settlesToAccount = (m: PosMode) => m === 'Card' || m === 'UPI' || m === 'OMC card';
-
-interface SettlementPool {
+interface SettlementTranche {
+  entryDate: string;
   settled: number;
   charges: number;
-  latestDate: string | null;
 }
 
-function allocateFromPool(
-  pool: SettlementPool | undefined,
+function addToTranches(
+  tranchesByAccount: Map<string, Map<string, SettlementTranche>>,
+  accountId: string,
+  entryDate: string,
+  settledDelta: number,
+  chargesDelta: number,
+): void {
+  let byDate = tranchesByAccount.get(accountId);
+  if (!byDate) {
+    byDate = new Map();
+    tranchesByAccount.set(accountId, byDate);
+  }
+  const cur = byDate.get(entryDate) ?? { entryDate, settled: 0, charges: 0 };
+  cur.settled = round2(cur.settled + settledDelta);
+  cur.charges = round2(cur.charges + chargesDelta);
+  byDate.set(entryDate, cur);
+}
+
+function allocateFromTranches(
+  tranches: SettlementTranche[],
+  lineDate: string,
   targetGross: number,
+  includeCharges: boolean,
 ): { settled: number; charges: number; settledDate: string | null } {
-  if (!pool || (pool.settled <= EPSILON && pool.charges <= EPSILON) || targetGross <= EPSILON) {
+  if (tranches.length === 0 || targetGross <= EPSILON) {
     return { settled: 0, charges: 0, settledDate: null };
   }
-  const availableGross = round2(pool.settled + pool.charges);
-  if (availableGross <= targetGross + EPSILON) {
-    const settled = round2(pool.settled);
-    const charges = round2(pool.charges);
-    pool.settled = 0;
-    pool.charges = 0;
-    return { settled, charges, settledDate: pool.latestDate };
+
+  let remainingNeeded = targetGross;
+  let totalSettled = 0;
+  let totalCharges = 0;
+  let settledDate: string | null = null;
+
+  for (const tranche of tranches) {
+    if (tranche.entryDate < lineDate) continue;
+    const availCharges = includeCharges ? tranche.charges : 0;
+    const availGross = round2(tranche.settled + availCharges);
+    if (availGross <= EPSILON) continue;
+
+    if (availGross <= remainingNeeded + EPSILON) {
+      totalSettled = round2(totalSettled + tranche.settled);
+      totalCharges = round2(totalCharges + availCharges);
+      remainingNeeded = round2(remainingNeeded - availGross);
+      tranche.settled = 0;
+      if (includeCharges) tranche.charges = 0;
+      settledDate = tranche.entryDate;
+      if (remainingNeeded <= EPSILON) break;
+    } else {
+      const takeCharges = includeCharges ? Math.min(tranche.charges, remainingNeeded) : 0;
+      const takeSettled = Math.min(tranche.settled, round2(remainingNeeded - takeCharges));
+      tranche.charges = round2(tranche.charges - takeCharges);
+      tranche.settled = round2(tranche.settled - takeSettled);
+      totalSettled = round2(totalSettled + takeSettled);
+      totalCharges = round2(totalCharges + takeCharges);
+      settledDate = tranche.entryDate;
+      break;
+    }
   }
-  const chargeRatio = pool.charges / availableGross;
-  const charges = Math.min(pool.charges, round2(targetGross * chargeRatio));
-  const settled = Math.min(pool.settled, round2(targetGross - charges));
-  pool.charges = round2(pool.charges - charges);
-  pool.settled = round2(pool.settled - settled);
-  return { settled, charges, settledDate: pool.latestDate };
+
+  return { settled: totalSettled, charges: totalCharges, settledDate };
 }
 
 function sumOrNull(values: (number | null)[]): number | null {
   if (values.every((v) => v === null)) return null;
   return round2(values.reduce<number>((acc, v) => acc + (v ?? 0), 0));
+}
+
+interface DayTerminalAgg {
+  terminalId: string;
+  terminalLabel: string;
+  clearingAccountId: string | null;
+  cardAmount: number;
+  upiAmount: number;
+  batchRefs: string[];
+}
+
+function resolveClearingTranches(
+  clearingAccountId: string | null,
+  tranchesByAccount: Map<string, SettlementTranche[]>,
+  fallbackClearingAccountIds: string[],
+): SettlementTranche[] {
+  if (clearingAccountId) {
+    return tranchesByAccount.get(clearingAccountId) ?? [];
+  }
+  for (const id of fallbackClearingAccountIds) {
+    const tranches = tranchesByAccount.get(id);
+    if (tranches && tranches.some((t) => t.settled > EPSILON || t.charges > EPSILON)) {
+      return tranches;
+    }
+  }
+  return [];
+}
+
+function buildDigitalModeLines(params: {
+  date: string;
+  mode: 'Card' | 'UPI';
+  recorded: number;
+  terms: DayTerminalAgg[];
+  getAmount: (t: DayTerminalAgg) => number;
+  includeCharges: boolean;
+  tranchesByAccount: Map<string, SettlementTranche[]>;
+  fallbackClearingAccountIds: string[];
+}): PosReconciliationLine[] {
+  const {
+    date,
+    mode,
+    recorded,
+    terms,
+    getAmount,
+    includeCharges,
+    tranchesByAccount,
+    fallbackClearingAccountIds,
+  } = params;
+
+  const activeTerms = terms.filter((t) => getAmount(t) > EPSILON);
+  const out: PosReconciliationLine[] = [];
+
+  if (activeTerms.length > 0) {
+    const totalDeclared = activeTerms.reduce((s, t) => s + getAmount(t), 0);
+    let remainingRecorded = recorded;
+    activeTerms.forEach((t, idx) => {
+      const amount = getAmount(t);
+      const rec =
+        idx === activeTerms.length - 1
+          ? round2(remainingRecorded)
+          : totalDeclared > 0
+            ? round2((recorded * amount) / totalDeclared)
+            : 0;
+      remainingRecorded = round2(remainingRecorded - rec);
+      const tranches = resolveClearingTranches(
+        t.clearingAccountId,
+        tranchesByAccount,
+        fallbackClearingAccountIds,
+      );
+      const alloc = allocateFromTranches(tranches, date, amount, includeCharges);
+      const diff = round2(amount - alloc.settled - alloc.charges);
+      const batchNote = t.batchRefs.length > 0 ? ` · ${t.batchRefs.join(', ')}` : '';
+      out.push({
+        date,
+        mode,
+        terminalId: t.terminalId,
+        terminal: `${t.terminalLabel}${batchNote}`,
+        remark:
+          diff < EPSILON
+            ? alloc.settledDate
+              ? `Settled ${alloc.settledDate}`
+              : 'Settled'
+            : alloc.settled > EPSILON
+              ? 'Partially settled'
+              : 'Awaiting settlement',
+        status: diff >= EPSILON ? (alloc.settled > EPSILON ? 'difference' : 'pending') : undefined,
+        recorded: rec,
+        declared: amount,
+        settled: alloc.settled,
+        charges: alloc.charges,
+        difference: diff,
+      });
+    });
+    return out;
+  }
+
+  if (recorded > EPSILON) {
+    const tranches = resolveClearingTranches(null, tranchesByAccount, fallbackClearingAccountIds);
+    const alloc = allocateFromTranches(tranches, date, recorded, includeCharges);
+    const diff = round2(recorded - alloc.settled - alloc.charges);
+    out.push({
+      date,
+      mode,
+      terminalId: null,
+      terminal: 'Unassigned terminal',
+      remark:
+        diff < EPSILON
+          ? alloc.settledDate
+            ? `Settled ${alloc.settledDate}`
+            : 'Settled'
+          : alloc.settled > EPSILON
+            ? 'Partially settled'
+            : 'No terminal handover entry',
+      status: diff >= EPSILON ? (alloc.settled > EPSILON ? 'difference' : 'pending') : undefined,
+      recorded,
+      declared: null,
+      settled: alloc.settled,
+      charges: alloc.charges,
+      difference: diff,
+    });
+  }
+
+  return out;
 }
 
 export function composePosReconciliationReport(
@@ -127,20 +287,7 @@ export function composePosReconciliationReport(
   }
 
   // 2. Aggregate handover terminal entries per (date, terminalId).
-  const dayTerminals = new Map<
-    string,
-    Map<
-      string,
-      {
-        terminalId: string;
-        terminalLabel: string;
-        clearingAccountId: string | null;
-        cardAmount: number;
-        upiAmount: number;
-        batchRefs: string[];
-      }
-    >
-  >();
+  const dayTerminals = new Map<string, Map<string, DayTerminalAgg>>();
 
   for (const e of source.terminalEntries) {
     let byTerm = dayTerminals.get(e.businessDate);
@@ -164,26 +311,42 @@ export function composePosReconciliationReport(
     byTerm.set(e.terminalId, existing);
   }
 
-  // 3. Build settlement pools per clearingAccountId (and OMC_WALLET) up to settledTo.
-  const poolsByAccount = new Map<string, SettlementPool>();
-  const omcPool: SettlementPool = { settled: 0, charges: 0, latestDate: null };
+  // 3. Build chronological settlement tranches per MERCHANT_CLEARING account and CMS (OMC Wallet).
+  const clearingTranchesMap = new Map<string, Map<string, SettlementTranche>>();
+  const cmsTranchesMap = new Map<string, SettlementTranche>();
 
   for (const st of source.settlements) {
     if (st.entryDate < meta.from || st.entryDate > meta.settledTo) continue;
-    if (st.accountType === 'OMC_WALLET') {
-      if (st.sourceType === 'SETTLEMENT')
-        omcPool.settled = round2(omcPool.settled + num(st.amount));
-      else omcPool.charges = round2(omcPool.charges + num(st.amount));
-      if (!omcPool.latestDate || st.entryDate > omcPool.latestDate)
-        omcPool.latestDate = st.entryDate;
+    if (st.accountType === 'CMS' && st.sourceType === 'SALE_OMC') {
+      const cur = cmsTranchesMap.get(st.entryDate) ?? {
+        entryDate: st.entryDate,
+        settled: 0,
+        charges: 0,
+      };
+      cur.settled = round2(cur.settled + num(st.amount));
+      cmsTranchesMap.set(st.entryDate, cur);
       continue;
     }
-    const pool = poolsByAccount.get(st.accountId) ?? { settled: 0, charges: 0, latestDate: null };
-    if (st.sourceType === 'SETTLEMENT') pool.settled = round2(pool.settled + num(st.amount));
-    else pool.charges = round2(pool.charges + num(st.amount));
-    if (!pool.latestDate || st.entryDate > pool.latestDate) pool.latestDate = st.entryDate;
-    poolsByAccount.set(st.accountId, pool);
+    if (st.accountType === 'MERCHANT_CLEARING') {
+      if (st.sourceType === 'SETTLEMENT') {
+        addToTranches(clearingTranchesMap, st.accountId, st.entryDate, num(st.amount), 0);
+      } else if (st.sourceType === 'BANK_CHARGE') {
+        addToTranches(clearingTranchesMap, st.accountId, st.entryDate, 0, num(st.amount));
+      }
+    }
   }
+
+  const tranchesByAccount = new Map<string, SettlementTranche[]>();
+  for (const [accountId, byDate] of clearingTranchesMap.entries()) {
+    tranchesByAccount.set(
+      accountId,
+      [...byDate.values()].sort((a, b) => a.entryDate.localeCompare(b.entryDate)),
+    );
+  }
+  const cmsTranches = [...cmsTranchesMap.values()].sort((a, b) =>
+    a.entryDate.localeCompare(b.entryDate),
+  );
+  const fallbackClearingAccountIds = [...tranchesByAccount.keys()];
 
   // 4. Build lines per date in chronological order so FIFO settlement allocation is deterministic.
   const allDates = [...new Set([...daySales.keys(), ...dayTerminals.keys()])].sort();
@@ -227,115 +390,31 @@ export function composePosReconciliationReport(
       });
     }
 
-    // Card lines per terminal (or aggregate fallback if no terminal entries recorded)
-    const cardTerms = terms.filter((t) => t.cardAmount > EPSILON);
-    if (cardTerms.length > 0) {
-      const totalCardDeclared = cardTerms.reduce((s, t) => s + t.cardAmount, 0);
-      let remainingRecorded = sales.cardRecorded;
-      cardTerms.forEach((t, idx) => {
-        const rec =
-          idx === cardTerms.length - 1
-            ? round2(remainingRecorded)
-            : totalCardDeclared > 0
-              ? round2((sales.cardRecorded * t.cardAmount) / totalCardDeclared)
-              : 0;
-        remainingRecorded = round2(remainingRecorded - rec);
-        const pool = t.clearingAccountId ? poolsByAccount.get(t.clearingAccountId) : undefined;
-        const alloc = allocateFromPool(pool, t.cardAmount);
-        const diff = round2(t.cardAmount - alloc.settled - alloc.charges);
-        const batchNote = t.batchRefs.length > 0 ? ` · ${t.batchRefs.join(', ')}` : '';
-        rawLines.push({
-          date,
-          mode: 'Card',
-          terminalId: t.terminalId,
-          terminal: `${t.terminalLabel}${batchNote}`,
-          remark:
-            diff < EPSILON
-              ? alloc.settledDate
-                ? `Settled ${alloc.settledDate}`
-                : 'Settled'
-              : alloc.settled > EPSILON
-                ? 'Partially settled'
-                : 'Awaiting settlement',
-          status:
-            diff >= EPSILON ? (alloc.settled > EPSILON ? 'difference' : 'pending') : undefined,
-          recorded: rec,
-          declared: t.cardAmount,
-          settled: alloc.settled,
-          charges: alloc.charges,
-          difference: diff,
-        });
-      });
-    } else if (sales.cardRecorded > EPSILON) {
-      rawLines.push({
+    rawLines.push(
+      ...buildDigitalModeLines({
         date,
         mode: 'Card',
-        terminalId: null,
-        terminal: 'Unassigned terminal',
-        remark: 'No terminal handover entry',
-        status: 'pending',
         recorded: sales.cardRecorded,
-        declared: null,
-        settled: 0,
-        charges: 0,
-        difference: sales.cardRecorded,
-      });
-    }
+        terms,
+        getAmount: (t) => t.cardAmount,
+        includeCharges: true,
+        tranchesByAccount,
+        fallbackClearingAccountIds,
+      }),
+    );
 
-    // UPI lines per terminal (or aggregate fallback)
-    const upiTerms = terms.filter((t) => t.upiAmount > EPSILON);
-    if (upiTerms.length > 0) {
-      const totalUpiDeclared = upiTerms.reduce((s, t) => s + t.upiAmount, 0);
-      let remainingRecorded = sales.upiRecorded;
-      upiTerms.forEach((t, idx) => {
-        const rec =
-          idx === upiTerms.length - 1
-            ? round2(remainingRecorded)
-            : totalUpiDeclared > 0
-              ? round2((sales.upiRecorded * t.upiAmount) / totalUpiDeclared)
-              : 0;
-        remainingRecorded = round2(remainingRecorded - rec);
-        const pool = t.clearingAccountId ? poolsByAccount.get(t.clearingAccountId) : undefined;
-        const alloc = allocateFromPool(pool, t.upiAmount);
-        const diff = round2(t.upiAmount - alloc.settled - alloc.charges);
-        const batchNote = t.batchRefs.length > 0 ? ` · ${t.batchRefs.join(', ')}` : '';
-        rawLines.push({
-          date,
-          mode: 'UPI',
-          terminalId: t.terminalId,
-          terminal: `${t.terminalLabel}${batchNote}`,
-          remark:
-            diff < EPSILON
-              ? alloc.settledDate
-                ? `Settled ${alloc.settledDate}`
-                : 'Settled'
-              : alloc.settled > EPSILON
-                ? 'Partially settled'
-                : 'Awaiting settlement',
-          status:
-            diff >= EPSILON ? (alloc.settled > EPSILON ? 'difference' : 'pending') : undefined,
-          recorded: rec,
-          declared: t.upiAmount,
-          settled: alloc.settled,
-          charges: alloc.charges,
-          difference: diff,
-        });
-      });
-    } else if (sales.upiRecorded > EPSILON) {
-      rawLines.push({
+    rawLines.push(
+      ...buildDigitalModeLines({
         date,
         mode: 'UPI',
-        terminalId: null,
-        terminal: 'Unassigned terminal',
-        remark: 'No terminal handover entry',
-        status: 'pending',
         recorded: sales.upiRecorded,
-        declared: null,
-        settled: 0,
-        charges: 0,
-        difference: sales.upiRecorded,
-      });
-    }
+        terms,
+        getAmount: (t) => t.upiAmount,
+        includeCharges: false,
+        tranchesByAccount,
+        fallbackClearingAccountIds,
+      }),
+    );
 
     if (sales.creditRecorded > EPSILON) {
       rawLines.push({
@@ -353,7 +432,7 @@ export function composePosReconciliationReport(
     }
 
     if (sales.omcRecorded > EPSILON) {
-      const alloc = allocateFromPool(omcPool, sales.omcRecorded);
+      const alloc = allocateFromTranches(cmsTranches, date, sales.omcRecorded, false);
       const diff = round2(sales.omcRecorded - alloc.settled - alloc.charges);
       rawLines.push({
         date,
@@ -363,8 +442,8 @@ export function composePosReconciliationReport(
         remark:
           diff < EPSILON
             ? alloc.settledDate
-              ? `Settled ${alloc.settledDate}`
-              : 'Settled'
+              ? `Credited to CMS ${alloc.settledDate}`
+              : 'Credited to CMS'
             : 'Awaiting OMC settlement',
         status: diff >= EPSILON ? (alloc.settled > EPSILON ? 'difference' : 'pending') : undefined,
         recorded: sales.omcRecorded,
@@ -383,8 +462,13 @@ export function composePosReconciliationReport(
     return true;
   });
 
-  // 6. Compute mode totals and KPI summary over filtered lines.
-  const modeTotals: PosReconciliationModeTotal[] = MODES.map((mode) => {
+  // 6. Compute dayTotals, modeTotals, and KPI summary over filtered lines.
+  const dayTotals: Record<string, number> = {};
+  for (const l of lines) {
+    dayTotals[l.date] = round2((dayTotals[l.date] ?? 0) + l.recorded);
+  }
+
+  const modeTotals: PosReconciliationModeTotal[] = POS_MODES.map((mode) => {
     const ls = lines.filter((l) => l.mode === mode);
     return {
       mode,
@@ -425,6 +509,7 @@ export function composePosReconciliationReport(
     },
     summary,
     modeTotals,
+    dayTotals,
     lines,
     terminals: [...source.terminals]
       .sort((a, b) => a.label.localeCompare(b.label))

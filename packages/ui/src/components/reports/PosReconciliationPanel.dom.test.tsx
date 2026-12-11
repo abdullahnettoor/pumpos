@@ -23,6 +23,9 @@ const report: PosReconciliationReport = {
     totalCharges: 45,
     totalUnsettled: 2000,
   },
+  dayTotals: {
+    '2026-04-01': 7000,
+  },
   modeTotals: [
     {
       mode: 'Cash',
@@ -137,17 +140,17 @@ describe('PosReconciliationPanel', () => {
     });
   });
 
-  it('renders KPIs, mode totals, and terminal detail lines', () => {
+  it('renders KPIs, mode totals, and terminal detail lines with exact figures', () => {
     renderWithProviders(
       <PosReconciliationPanel
         selectedStation={{ id: 'st-1', name: 'Highway Station', settings: {} }}
       />,
     );
 
-    expect(screen.getByText('Card + UPI sales')).toBeTruthy();
-    expect(screen.getByText('Settled to bank')).toBeTruthy();
-    expect(screen.getByText('MDR / bank charges')).toBeTruthy();
-    expect(screen.getByText('Unsettled')).toBeTruthy();
+    expect(screen.getByText('₹7,000.00')).toBeTruthy();
+    expect(screen.getAllByText('₹4,955.00').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('₹45.00').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('₹2,000.00').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('HDFC POS 1 · B-101')).toBeTruthy();
     expect(screen.getByText('Paytm QR · QR-201')).toBeTruthy();
     expect(screen.getByText('Awaiting settlement')).toBeTruthy();
@@ -169,24 +172,33 @@ describe('PosReconciliationPanel', () => {
     );
 
     expect(screen.queryByText('Card + UPI sales')).toBeNull();
-    expect(screen.getAllByText(/Couldn't load|Network failure/i).length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText(/Couldn't load POS reconciliation summary/i).length,
+    ).toBeGreaterThanOrEqual(1);
   });
 
-  it('forwards mode and terminalId filters to the report query', () => {
+  it('forwards settledTo, mode, and terminalId filters to the report query', () => {
     renderWithProviders(
       <PosReconciliationPanel
         selectedStation={{ id: 'st-1', name: 'Highway Station', settings: {} }}
       />,
     );
 
+    fireEvent.change(screen.getByLabelText('Settlements up to'), {
+      target: { value: '2026-04-05' },
+    });
+    expect(usePosReconciliationReportMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ settledTo: '2026-04-05' }),
+    );
+
     fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'UPI' } });
     expect(usePosReconciliationReportMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ mode: 'UPI' }),
+      expect.objectContaining({ settledTo: '2026-04-05', mode: 'UPI' }),
     );
 
     fireEvent.change(screen.getByLabelText('Terminal'), { target: { value: 't-2' } });
     expect(usePosReconciliationReportMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ mode: 'UPI', terminalId: 't-2' }),
+      expect.objectContaining({ settledTo: '2026-04-05', mode: 'UPI', terminalId: 't-2' }),
     );
   });
 });

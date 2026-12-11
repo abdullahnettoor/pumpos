@@ -1,4 +1,10 @@
-export type PosMode = 'Cash' | 'Card' | 'UPI' | 'Credit' | 'OMC card';
+export const POS_MODES = ['Cash', 'Card', 'UPI', 'Credit', 'OMC card'] as const;
+
+export type PosMode = (typeof POS_MODES)[number];
+
+export function settlesToAccount(mode: PosMode): boolean {
+  return mode === 'Card' || mode === 'UPI' || mode === 'OMC card';
+}
 
 export interface PosReconciliationFilters {
   settledTo?: string;
@@ -62,6 +68,8 @@ export interface PosReconciliationReport {
   filters: PosReconciliationFilters;
   summary: PosReconciliationSummary;
   modeTotals: PosReconciliationModeTotal[];
+  /** Pre-computed recorded sales total per calendar date (YYYY-MM-DD). */
+  dayTotals: Record<string, number>;
   lines: PosReconciliationLine[];
   terminals: PosReconciliationTerminalOption[];
 }

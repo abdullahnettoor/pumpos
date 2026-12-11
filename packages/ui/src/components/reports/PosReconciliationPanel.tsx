@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import type {
-  PosMode,
-  PosReconciliationFilters,
-  PosReconciliationLine,
-  PosReconciliationModeTotal,
-  PosReconciliationReport,
+import {
+  POS_MODES,
+  type PosMode,
+  type PosReconciliationFilters,
+  type PosReconciliationLine,
+  type PosReconciliationModeTotal,
+  type PosReconciliationReport,
 } from '@pump/shared';
 import { usePosReconciliationReport } from '../../query/hooks.js';
 import {
@@ -48,14 +49,14 @@ export interface PosReconciliationPanelProps {
   onRouteChange?: RouteNavigate;
 }
 
-const MODES: readonly PosMode[] = ['Cash', 'Card', 'UPI', 'Credit', 'OMC card'];
-
 interface FilterState {
+  settledTo: string;
   mode: PosMode | '';
   terminalId: string;
 }
 
 const EMPTY_FILTERS: FilterState = {
+  settledTo: '',
   mode: '',
   terminalId: '',
 };
@@ -172,6 +173,7 @@ export const PosReconciliationPanel: React.FC<PosReconciliationPanelProps> = ({
   });
 
   const [filters, setFilters] = useState<FilterState>(() => ({
+    settledTo: parsedRoute?.settledTo ?? '',
     mode: parsedRoute?.mode ?? '',
     terminalId: parsedRoute?.terminalId ?? '',
   }));
@@ -181,6 +183,7 @@ export const PosReconciliationPanel: React.FC<PosReconciliationPanelProps> = ({
     const routeFilters: PosReconciliationFilters & { from?: string; to?: string } = {
       from: nextRange.from,
       to: nextRange.to,
+      settledTo: nextFilters.settledTo || undefined,
       mode: nextFilters.mode || undefined,
       terminalId: nextFilters.terminalId || undefined,
     };
@@ -204,6 +207,7 @@ export const PosReconciliationPanel: React.FC<PosReconciliationPanelProps> = ({
     stationId,
     from: range.from,
     to: range.to,
+    settledTo: filters.settledTo || undefined,
     mode: filters.mode || undefined,
     terminalId: filters.terminalId || undefined,
   });
@@ -214,11 +218,11 @@ export const PosReconciliationPanel: React.FC<PosReconciliationPanelProps> = ({
   const lines = report?.lines ?? [];
   const terminals = report?.terminals ?? [];
 
-  const hasActiveFilters = !!filters.mode || !!filters.terminalId;
+  const hasActiveFilters = !!filters.settledTo || !!filters.mode || !!filters.terminalId;
 
   const filterLabels = {
     period: `${formatBusinessDate(range.from)} – ${formatBusinessDate(range.to)}`,
-    settledTo: formatBusinessDate(report?.settledTo ?? range.to),
+    settledTo: formatBusinessDate(filters.settledTo || report?.settledTo || range.to),
     mode: filters.mode || 'All modes',
     terminal: terminals.find((t) => t.id === filters.terminalId)?.label ?? 'All terminals',
   };
@@ -247,6 +251,17 @@ export const PosReconciliationPanel: React.FC<PosReconciliationPanelProps> = ({
         clock={clock}
         filters={
           <div className="flex flex-wrap items-center gap-2">
+            <label className="flex h-8 items-center gap-1.5 rounded-button border border-border-strong bg-surface px-2.5 text-[12px] text-ink-muted">
+              <span>Settled to</span>
+              <input
+                type="date"
+                aria-label="Settlements up to"
+                min={range.from}
+                value={filters.settledTo || range.to}
+                onChange={(e) => updateFilters({ settledTo: e.target.value })}
+                className="bg-transparent font-mono text-[12px] text-ink-strong focus:outline-none"
+              />
+            </label>
             <Select
               inputSize="sm"
               className="min-w-[140px]"
@@ -255,7 +270,7 @@ export const PosReconciliationPanel: React.FC<PosReconciliationPanelProps> = ({
               onChange={(e) => updateFilters({ mode: e.target.value as PosMode | '' })}
             >
               <option value="">All modes</option>
-              {MODES.map((m) => (
+              {POS_MODES.map((m) => (
                 <option key={m} value={m}>
                   {m}
                 </option>

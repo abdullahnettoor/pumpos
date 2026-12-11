@@ -24,12 +24,14 @@ import {
   WritePartyBalanceSnapshot,
 } from '@pump/core';
 import {
+  POS_MODES,
   can,
   redactStockLoss,
   redactStockStatementReport,
   redactTankVariationReport,
   isValidBusinessDate,
   resolveBusinessDate,
+  type PosMode,
 } from '@pump/shared';
 import { buildContext } from '../infra/context.js';
 import { validateParams } from '../utils/validator.js';
@@ -738,13 +740,11 @@ reportsRouter.get('/pos-reconciliation', featureFlagGuard('reports.wave4'), asyn
   const from = c.req.query('from') ?? '';
   const to = c.req.query('to') ?? '';
   const settledTo = c.req.query('settledTo') || undefined;
-  const mode = (c.req.query('mode') || undefined) as
-    | 'Cash'
-    | 'Card'
-    | 'UPI'
-    | 'Credit'
-    | 'OMC card'
-    | undefined;
+  const modeParam = c.req.query('mode') || undefined;
+  const mode =
+    modeParam && (POS_MODES as readonly string[]).includes(modeParam)
+      ? (modeParam as PosMode)
+      : undefined;
   const terminalId = c.req.query('terminalId') || undefined;
 
   const result = await new GetPosReconciliation({

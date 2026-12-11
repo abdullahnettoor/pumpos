@@ -1,5 +1,5 @@
 import React from 'react';
-import type { PosMode, PosReconciliationReport } from '@pump/shared';
+import { settlesToAccount, type PosMode, type PosReconciliationReport } from '@pump/shared';
 import { formatBusinessDate, formatSignedMoney } from '../../utils/format.js';
 import {
   C,
@@ -25,7 +25,6 @@ export interface PosReconciliationDocFilters {
 
 const DASH = '—';
 const money = (n: number | null) => (n === null ? DASH : amt(n));
-const settlesToAccount = (m: PosMode) => m === 'Card' || m === 'UPI' || m === 'OMC card';
 const varTone = (n: number) => (n < -0.005 ? C.danger : n > 0.005 ? C.amber : C.muted);
 const amtSigned = (n: number) => formatSignedMoney(n, { symbol: false, plus: true });
 
@@ -103,7 +102,7 @@ export const PosReconciliationDoc: React.FC<{
     dates.length > 0
       ? dates.flatMap((date): PRow[] => {
           const day = lines.filter((l) => l.date === date);
-          const dayRecorded = day.reduce((s, l) => s + l.recorded, 0);
+          const dayRecorded = report.dayTotals[date] ?? 0;
           return [
             {
               kind: 'group',
@@ -155,7 +154,7 @@ export const PosReconciliationDoc: React.FC<{
             text: 'Settled: the settlement entries from Merchant Clearing to Bank (bank charges = MDR); OMC card sales settle into the OMC Wallet (the CMS account).',
           },
           {
-            text: 'Cash never settles here: its difference is the attendant variance, and the cash reaches Cash in Hand at Shift close (see the Cash Book). Credit is a receivable (see Sundry Debtors). The grand-total difference counts card, UPI and OMC only.',
+            text: 'Cash never settles here: its difference is the attendant variance, and the cash reaches Cash in Hand at Shift close (see the Daily Cash Book). Credit is a receivable (see Sundry Debtors). The grand-total difference counts card, UPI and OMC only.',
           },
         ],
       }}
