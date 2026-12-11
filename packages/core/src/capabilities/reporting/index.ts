@@ -60,3 +60,6 @@ export * from './day-book/get-day-book-report.js';
 export * from './ledger-report/ports.js';
 export * from './ledger-report/compose.js';
 export * from './ledger-report/get-ledger-report.js';
+export * from './expense-report/ports.js';
+export * from './expense-report/compose.js';
+export * from './expense-report/get-expense-report.js';

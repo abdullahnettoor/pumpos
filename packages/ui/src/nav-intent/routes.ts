@@ -338,6 +338,7 @@ export interface CashBookReportRouteFilters extends CashBookReportFilters {
   to?: string;
 }
 export const CASH_BOOK_REPORT_ROUTE = `${ROUTES.reports}/cash-book`;
+export const EXPENSE_REPORT_ROUTE = `${ROUTES.reports}/expense`;
 export function cashBookReportRoute(filters?: CashBookReportRouteFilters): string {
   if (!filters) return CASH_BOOK_REPORT_ROUTE;
   const params = new URLSearchParams();

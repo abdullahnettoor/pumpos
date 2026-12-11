@@ -101,6 +101,8 @@ import type {
   CashBookReportFilters,
   DayBookReport,
   DayBookReportFilters,
+  ExpenseReport,
+  ExpenseReportQuery,
   LedgerReportData,
   LedgerType,
 } from '@pump/shared';
@@ -304,6 +306,22 @@ export const queryKeys = {
   ledgerReportPrefix: () => ['ledger-report'] as const,
   decantationReport: (stationId: string, from: string, to: string) =>
     ['decantation-report', stationId, from, to] as const,
+  expenseReportPrefix: () => ['expense-report'] as const,
+  expenseReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: Pick<ExpenseReportQuery, 'headId' | 'type' | 'fundingAccountId'>,
+  ) =>
+    [
+      'expense-report',
+      stationId,
+      from,
+      to,
+      filters?.headId ?? '',
+      filters?.type ?? '',
+      filters?.fundingAccountId ?? '',
+    ] as const,
   productSalesReport: (
     stationId: string,
     from: string,
@@ -1836,6 +1854,38 @@ export function usePosReconciliationReport(
 }
 
 /**
+ * Expense Report over an inclusive Entry Date range (R12, #747).
+ * Operational tier (15s, not persisted); all figures come from `@pump/core`.
+ */
+export function useExpenseReport(
+  filters: Omit<Partial<ExpenseReportQuery>, 'stationId'> & {
+    stationId: string | null | undefined;
+  },
+  options?: Options<ExpenseReport>,
+) {
+  const { stationId, from = '', to = '', headId, type, fundingAccountId } = filters;
+  return useQuery({
+    queryKey: queryKeys.expenseReport(stationId ?? '', from, to, {
+      headId,
+      type,
+      fundingAccountId,
+    }),
+    queryFn: () =>
+      shiftService.getExpenseReport({
+        stationId: stationId!,
+        from,
+        to,
+        headId,
+        type,
+        fundingAccountId,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+/**
  * Product-wise Sales Report over a Business-Date range (R01, #735).
  * Operational tier (15s, not persisted): open days and POS product sales move
  * within a session.
@@ -2222,6 +2272,8 @@ export function useInvalidateOperational() {
       inv(['cash-book-report']),
       // Day Book joins forecourt sales and office/stock vouchers for one date.
       inv(['day-book-report']),
+      // Expense Report reads Expenses, expense heads, and Funding Accounts.
+      inv(queryKeys.expenseReportPrefix()),
       // Ledger Report reads money, party, expense and income postings.
       inv(queryKeys.ledgerReportPrefix()),
       // Decantation Report: measurements and invoice settlement move it.
