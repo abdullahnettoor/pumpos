@@ -14,6 +14,7 @@ import {
   GetInsightsSales,
   GetPayables,
   GetPosReconciliation,
+  GetCashBookReport,
   GetInsightsStockLoss,
   GetProductSalesReport,
   GetReceivables,
@@ -40,6 +41,7 @@ import { requireCapabilityGuard } from '../infra/capability-guard.js';
 import { featureFlagGuard } from '../infra/feature-flag-guard.js';
 import { DrizzleAttendantHandoverReportReader } from '../infra/repositories/attendant-report-repositories.js';
 import { DrizzlePosReconciliationReader } from '../infra/repositories/pos-reconciliation-repositories.js';
+import { DrizzleCashBookReportReader } from '../infra/repositories/cash-book-report-repositories.js';
 import { DrizzleShiftCashVarianceReader } from '../infra/repositories/shift-cash-variance-repositories.js';
 import { DrizzleDecantationReportReader } from '../infra/repositories/decantation-report-repositories.js';
 import { DrizzleDebtorsAgeingReader } from '../infra/repositories/debtors-ageing-repositories.js';
@@ -754,5 +756,26 @@ reportsRouter.get('/pos-reconciliation', featureFlagGuard('reports.wave4'), asyn
     buildContext(user, { stationId }),
   );
 
+  return sendResult(c, result);
+});
+
+/** R05 Cash Book: cash ledger balances by station calendar Entry Date. */
+reportsRouter.get('/cash-book', featureFlagGuard('reports.wave5'), async (c) => {
+  const user = c.var.user;
+  const scope = requireStationRead(c, 'reports.view', 'Insufficient permissions to view Cash Book');
+  if (scope instanceof Response) return scope;
+  const result = await new GetCashBookReport(new DrizzleCashBookReportReader(c.var.db)).execute(
+    {
+      stationId: scope.stationId,
+      from: c.req.query('from') ?? '',
+      to: c.req.query('to') ?? '',
+      accountId: c.req.query('accountId') || undefined,
+      entryType: c.req.query('entryType') as import('@pump/shared').CashBookEntryType | undefined,
+      voucherType: c.req.query('voucherType') as
+        | import('@pump/shared').CashBookVoucherType
+        | undefined,
+    },
+    buildContext(user, { stationId: scope.stationId }),
+  );
   return sendResult(c, result);
 });

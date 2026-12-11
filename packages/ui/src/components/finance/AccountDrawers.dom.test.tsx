@@ -119,6 +119,7 @@ const MONEY_KEYS = [
   queryKeys.fundingAccountsAll(),
   ['account-ledger'],
   queryKeys.dailyCashBookPrefix(),
+  queryKeys.cashBookReportPrefix(),
   queryKeys.financeMovementsPrefix(),
 ];
 
@@ -166,6 +167,7 @@ describe('New account drawer', () => {
       expect(invalidated(spy)).toEqual([
         queryKeys.financialAccounts('st-1'),
         queryKeys.fundingAccountsAll(),
+        queryKeys.cashBookReportPrefix(),
       ]),
     );
     expect(await screen.findByText('Account created.')).toBeTruthy();

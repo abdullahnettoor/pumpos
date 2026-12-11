@@ -56,6 +56,7 @@ async function invalidateMoney(qc: QueryClient, stationId: string | null) {
   await qc.invalidateQueries({ queryKey: queryKeys.fundingAccountsAll() });
   await qc.invalidateQueries({ queryKey: ['account-ledger'] });
   await qc.invalidateQueries({ queryKey: queryKeys.dailyCashBookPrefix() });
+  void qc.invalidateQueries({ queryKey: queryKeys.cashBookReportPrefix() });
   await qc.invalidateQueries({ queryKey: queryKeys.financeMovementsPrefix() });
 }
 
@@ -157,6 +158,7 @@ export const NewAccountDrawer: React.FC<Omit<BaseDrawerProps, 'today'>> = ({
       onClose();
       await qc.invalidateQueries({ queryKey: queryKeys.financialAccounts(stationId ?? '') });
       await qc.invalidateQueries({ queryKey: queryKeys.fundingAccountsAll() });
+      void qc.invalidateQueries({ queryKey: queryKeys.cashBookReportPrefix() });
       toast.success('Account created.');
     } catch (err: any) {
       setError(saveFailure(err, 'account', 'Failed to create account.'));

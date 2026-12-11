@@ -39,6 +39,8 @@ import {
   DebtorsAgeingReport,
   CreditorsAgeingReport,
   DailyDebtorsPayablesReport,
+  CashBookReport,
+  CashBookReportFilters,
   BusinessDayList,
   InsightsAttendantVariance,
   InsightsCreditHealth,
@@ -2402,6 +2404,23 @@ export interface DailyCashBook {
 }
 
 export class CloudFinanceService {
+  async getCashBookReport(params: {
+    stationId: string;
+    from: string;
+    to: string;
+    filters?: CashBookReportFilters;
+  }): Promise<CashBookReport> {
+    const qs = new URLSearchParams({
+      stationId: params.stationId,
+      from: params.from,
+      to: params.to,
+    });
+    if (params.filters?.accountId) qs.set('accountId', params.filters.accountId);
+    if (params.filters?.entryType) qs.set('entryType', params.filters.entryType);
+    if (params.filters?.voucherType) qs.set('voucherType', params.filters.voucherType);
+    return request<CashBookReport>(`/reports/cash-book?${qs.toString()}`);
+  }
+
   /** Daily Cash Book: per-account opening / in / out / closing for a station calendar date. */
   async getDailyCashBook(stationId: string, date: string): Promise<DailyCashBook> {
     const qs = new URLSearchParams({ stationId, date });

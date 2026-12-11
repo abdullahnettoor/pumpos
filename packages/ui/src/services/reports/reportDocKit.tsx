@@ -92,6 +92,7 @@ export type PCell = string | { text: string; color?: string; detail?: string; bo
 
 export type PRow =
   | { kind?: 'row'; cells: PCell[]; highlight?: 'warn' | 'danger' | 'muted' }
+  | { kind: 'lead'; cells: PCell[] }
   | { kind: 'group'; label: string; detail?: string }
   | { kind: 'subtotal'; cells: PCell[] }
   | { kind: 'total'; cells: PCell[] };
@@ -269,6 +270,9 @@ export const PTable = ({ cols, rows }: { cols: PCol[]; rows: PRow[] }) => {
         }
         if (r.kind === 'total') {
           return <SpannedRow key={i} cols={cols} cells={r.cells} rowStyle={ps.total} />;
+        }
+        if (r.kind === 'lead') {
+          return <SpannedRow key={i} cols={cols} cells={r.cells} rowStyle={ps.subtotal} />;
         }
         const tint =
           r.highlight === 'warn'

@@ -11,6 +11,7 @@ import { CloseShift, type ExecutionContext } from '@pump/core';
 import { runInTransaction } from '../../transaction.js';
 import { LedgerPostingService } from '../../ledger-posting.js';
 import { DrizzleShiftSummaryProjector } from '../../shift-summary-projection.js';
+import { DrizzleCashBookReportReader } from '../cash-book-report-repositories.js';
 import { shiftsRouter } from '../../../routes/shifts.js';
 import {
   DrizzleCloseShiftContextReader,
@@ -751,6 +752,75 @@ describe.skipIf(!CONNECTION)('CloseShift consolidated path against real Postgres
     const clearing = accounts.find((a) => a.name === 'HDFC Clearing')!;
     expect((clearing.metadata as any).provider).toBe('HDFC');
     expect(bySource.get('SALE_CARD')!.accountId).toBe(clearing.id);
+  });
+
+  it('reads shift labels, shift cash, and station-less opening rows from Postgres', async () => {
+    const cash = (
+      await db
+        .select()
+        .from(schema.financialAccounts)
+        .where(eq(schema.financialAccounts.id, CASH_ACCOUNT))
+    )[0]!;
+    await db
+      .update(schema.financialAccounts)
+      .set({ isActive: false })
+      .where(eq(schema.financialAccounts.id, CASH_ACCOUNT));
+    await db.insert(schema.ledgerEntries).values({
+      organizationId: ORG,
+      stationId: null,
+      accountId: CASH_ACCOUNT,
+      direction: 'in',
+      amount: '125.00',
+      entryDate: '2026-03-09',
+      sourceType: 'OPENING',
+      notes: 'Opening balance',
+    });
+
+    try {
+      const report = await new DrizzleCashBookReportReader(db).read({
+        organizationId: ORG,
+        stationId: STATION,
+        from: '2026-03-10',
+        to: '2026-03-10',
+      });
+      const [saleLedgerEntry] = await db
+        .select({ id: schema.ledgerEntries.id })
+        .from(schema.ledgerEntries)
+        .where(
+          and(
+            eq(schema.ledgerEntries.shiftId, SHIFT),
+            eq(schema.ledgerEntries.sourceType, 'SALE_CASH'),
+          ),
+        );
+      const sale = report.entries.find((entry) => entry.id === saleLedgerEntry.id);
+      const [shift] = await db
+        .select({ closingCash: schema.shifts.closingCash })
+        .from(schema.shifts)
+        .where(eq(schema.shifts.id, SHIFT));
+      const [summary] = await db
+        .select({ snapshotData: schema.shiftSummaries.snapshotData })
+        .from(schema.shiftSummaries)
+        .where(eq(schema.shiftSummaries.shiftId, SHIFT));
+      const snapshot = summary.snapshotData as Record<string, unknown>;
+
+      expect(report.accounts.some((account) => account.id === CASH_ACCOUNT)).toBe(true);
+      expect(report.openings[CASH_ACCOUNT]).toBe(125);
+      expect(sale).toMatchObject({
+        voucher: '20260310-1',
+        voucherType: 'SHIFT',
+        type: 'Shift close',
+        shiftCash: {
+          counted: Number(shift.closingCash),
+          drops: Number(snapshot.cashDrops),
+          openingFloats: Number(snapshot.openingCash),
+        },
+      });
+    } finally {
+      await db
+        .update(schema.financialAccounts)
+        .set({ isActive: cash.isActive })
+        .where(eq(schema.financialAccounts.id, CASH_ACCOUNT));
+    }
   });
 
   it('books shift-close cash on the calendar date of the close instant (ADR 0005)', async () => {

@@ -1,9 +1,14 @@
 import {
+  CASH_BOOK_ENTRY_TYPES,
+  CASH_BOOK_VOUCHER_TYPES,
   POS_MODES,
   type PermissionId,
   type PosMode,
   type PosReconciliationFilters,
   type ShiftCashVarianceFilters,
+  type CashBookReportFilters,
+  type CashBookEntryType,
+  type CashBookVoucherType,
 } from '@pump/shared';
 import type { IconName } from '../pump-ds/icon/registry.js';
 import { CONCEPT_ICON } from '../pump-ds/icon/concepts.js';
@@ -324,6 +329,51 @@ export function parsePosReconciliationRoute(path: string): PosReconciliationRout
     settledTo: isCalendarDate(settledTo) ? settledTo : undefined,
     mode,
     terminalId: params.get('terminalId') || undefined,
+  };
+}
+
+export interface CashBookReportRouteFilters extends CashBookReportFilters {
+  from?: string;
+  to?: string;
+}
+export const CASH_BOOK_REPORT_ROUTE = `${ROUTES.reports}/cash-book`;
+export function cashBookReportRoute(filters?: CashBookReportRouteFilters): string {
+  if (!filters) return CASH_BOOK_REPORT_ROUTE;
+  const params = new URLSearchParams();
+  if (
+    filters.from &&
+    filters.to &&
+    isCalendarDate(filters.from) &&
+    isCalendarDate(filters.to) &&
+    filters.from <= filters.to
+  ) {
+    params.set('from', filters.from);
+    params.set('to', filters.to);
+  }
+  if (filters.accountId) params.set('accountId', filters.accountId);
+  if (filters.entryType) params.set('entryType', filters.entryType);
+  if (filters.voucherType) params.set('voucherType', filters.voucherType);
+  const query = params.toString();
+  return query ? `${CASH_BOOK_REPORT_ROUTE}?${query}` : CASH_BOOK_REPORT_ROUTE;
+}
+export function parseCashBookReportRoute(path: string): CashBookReportRouteFilters | null {
+  const [bare, query = ''] = path.split('?');
+  if (bare !== CASH_BOOK_REPORT_ROUTE) return null;
+  const params = new URLSearchParams(query);
+  const from = params.get('from') ?? '';
+  const to = params.get('to') ?? '';
+  const entryType = params.get('entryType') ?? '';
+  return {
+    ...(isCalendarDate(from) && isCalendarDate(to) && from <= to ? { from, to } : {}),
+    accountId: params.get('accountId') || undefined,
+    entryType: (CASH_BOOK_ENTRY_TYPES as readonly string[]).includes(entryType)
+      ? (entryType as CashBookEntryType)
+      : undefined,
+    voucherType: (CASH_BOOK_VOUCHER_TYPES as readonly string[]).includes(
+      params.get('voucherType') ?? '',
+    )
+      ? (params.get('voucherType') as CashBookVoucherType)
+      : undefined,
   };
 }
 
