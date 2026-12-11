@@ -37,9 +37,6 @@ export class DrizzleAttendantHandoverReportReader implements AttendantHandoverRe
     if (query.duId) {
       filters.push(eq(schema.attendantHandovers.duId, query.duId));
     }
-    if (query.nonZeroOnly) {
-      filters.push(ne(schema.attendantHandovers.varianceAmount, '0'));
-    }
 
     const rows = await this.db
       .select({

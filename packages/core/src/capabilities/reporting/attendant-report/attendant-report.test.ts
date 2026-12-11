@@ -14,6 +14,8 @@ import type {
 
 const ORG = 'org-1';
 const STATION = 'station-1';
+const ATTENDANT = '11111111-1111-4111-8111-111111111111';
+const DU2 = '44444444-4444-4444-8444-444444444401';
 
 function ctx(overrides: Partial<ExecutionContext> = {}): ExecutionContext {
   return {
@@ -184,16 +186,59 @@ describe('GetAttendantHandoverReport', () => {
     });
   });
 
+  it('composes R07 short/excess/net and keeps balanced drawers in the period denominator', async () => {
+    const { result } = run(
+      [
+        row({
+          handoverId: 'h-1',
+          shiftId: 's-1',
+          duId: 'du-1',
+          duName: 'DU 1',
+          varianceAmount: -50,
+        }),
+        row({
+          handoverId: 'h-2',
+          shiftId: 's-1',
+          duId: 'du-2',
+          duName: 'DU 2',
+          varianceAmount: 20,
+        }),
+        row({ handoverId: 'h-3', shiftId: 's-2', duId: 'du-3', duName: 'DU 3', varianceAmount: 0 }),
+      ],
+      { nonZeroOnly: true },
+    );
+    const res = await result;
+    if (!res.success) throw new Error('expected success');
+
+    expect(res.data.variance).toMatchObject({
+      drawerCount: 3,
+      shortDrawerCount: 1,
+      short: -50,
+      excess: 20,
+      net: -30,
+      largestShort: -50,
+    });
+    expect(res.data.variance.attendants[0]).toMatchObject({
+      drawerCount: 3,
+      shortDrawerCount: 1,
+      short: -50,
+      excess: 20,
+      net: -30,
+      largestShort: -50,
+    });
+    expect(res.data.variance.lines).toHaveLength(2);
+  });
+
   it('passes the attendant, DU, and non-zero filters through to the reader', async () => {
     const { reader, result } = run([row()], {
-      attendantId: 'att-1',
-      duId: 'du-2',
+      attendantId: ATTENDANT,
+      duId: DU2,
       nonZeroOnly: true,
     });
     await result;
     expect(reader.lastQuery).toMatchObject({
-      attendantId: 'att-1',
-      duId: 'du-2',
+      attendantId: ATTENDANT,
+      duId: DU2,
       nonZeroOnly: true,
     });
   });
@@ -207,6 +252,23 @@ describe('GetAttendantHandoverReport', () => {
     expect(res.success).toBe(false);
     if (res.success) return;
     expect(res.error.code).toBe('FORBIDDEN');
+  });
+
+  it('rejects malformed attendant and DU UUID filters', async () => {
+    const useCase = new GetAttendantHandoverReport({ reader: new Reader([]) });
+    const attendant = await useCase.execute(
+      { stationId: STATION, from: '2026-03-01', to: '2026-03-31', attendantId: 'att-1' },
+      ctx(),
+    );
+    expect(attendant.success).toBe(false);
+    if (!attendant.success) expect(attendant.error.code).toBe('VALIDATION_ERROR');
+
+    const du = await useCase.execute(
+      { stationId: STATION, from: '2026-03-01', to: '2026-03-31', duId: 'du-1' },
+      ctx(),
+    );
+    expect(du.success).toBe(false);
+    if (!du.success) expect(du.error.code).toBe('VALIDATION_ERROR');
   });
 
   it('rejects an inverted or malformed date range', async () => {

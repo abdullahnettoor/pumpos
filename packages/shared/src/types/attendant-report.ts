@@ -139,12 +139,52 @@ export interface AttendantReportEntry {
   shifts: AttendantReportShift[];
 }
 
+export interface AttendantVarianceLine {
+  attendantId: string;
+  attendantName: string;
+  date: string;
+  shift: string;
+  du: string;
+  expected: number;
+  declared: number;
+  variance: number;
+}
+
+export interface AttendantVarianceAttendantSummary {
+  attendantId: string;
+  attendantName: string;
+  shiftCount: number;
+  drawerCount: number;
+  expected: number;
+  declared: number;
+  short: number;
+  excess: number;
+  net: number;
+  largestShort: number;
+  shortDrawerCount: number;
+}
+
+export interface AttendantVarianceSummary {
+  shiftCount: number;
+  drawerCount: number;
+  expected: number;
+  declared: number;
+  shortDrawerCount: number;
+  short: number;
+  excess: number;
+  net: number;
+  largestShort: number;
+  attendants: AttendantVarianceAttendantSummary[];
+  lines: AttendantVarianceLine[];
+}
+
 export interface AttendantHandoverReport {
   stationId: string;
   from: string;
   to: string;
   generatedAt: string;
   attendants: AttendantReportEntry[];
+  variance: AttendantVarianceSummary;
 }
 
 /** The filters that select one report. */

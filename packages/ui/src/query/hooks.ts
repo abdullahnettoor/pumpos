@@ -1612,8 +1612,8 @@ export function useAttendantHandoverReport(
   filters: Partial<AttendantReportFilters> & { stationId: string | null | undefined },
   options?: Options<AttendantHandoverReport>,
 ) {
-  // Keep the period fetch stable while UI-only choices refine the visible rows.
-  // The endpoint also accepts the narrow filters for direct consumers and exports.
+  // The query key and request both include the selected report filters so cache
+  // variants never reuse another period/Attendant/DU/non-zero view.
   const { stationId, from = '', to = '', attendantId, duId, nonZeroOnly } = filters;
   return useQuery({
     queryKey: queryKeys.attendantHandoverReport(stationId ?? '', from, to, {

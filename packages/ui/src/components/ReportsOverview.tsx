@@ -107,9 +107,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
    * shows nothing at all.
    */
   const showAttendantReport =
-    isFeatureEnabled('reports.wave4') &&
-    can(principalFor(userRole), 'reports.attendant') &&
-    lockedFeatureVisible(attendantReport);
+    can(principalFor(userRole), 'reports.attendant') && lockedFeatureVisible(attendantReport);
   const { intent, token: intentToken } = useNavIntentEntry();
   const routeProductSales = !!route && parseProductSalesRoute(route) !== null;
   const routeStockStatement = !!route && parseStockStatementRoute(route) !== null;

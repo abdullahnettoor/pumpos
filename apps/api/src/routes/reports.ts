@@ -74,7 +74,6 @@ export const reportsRouter = new Hono<{ Variables: Variables }>();
  */
 reportsRouter.get(
   '/attendant-handovers',
-  featureFlagGuard('reports.wave4'),
   requireCapabilityGuard(ATTENDANT_REPORT_CAPABILITY),
   async (c) => {
     const user = c.var.user;

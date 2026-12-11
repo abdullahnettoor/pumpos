@@ -1,6 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { countOf } from '../../utils/ledgerWindow.js';
-import type { AttendantHandoverReport, AttendantReportEntry } from '@pump/shared';
+import type {
+  AttendantHandoverReport,
+  AttendantReportEntry,
+  AttendantVarianceAttendantSummary,
+  AttendantVarianceLine,
+} from '@pump/shared';
 import { ATTENDANT_REPORT_CAPABILITY } from '@pump/shared';
 import { useAttendantHandoverReport } from '../../query/hooks.js';
 import { computeRange } from '../../pump-ds/date-range/index.js';
@@ -31,11 +36,10 @@ import { AttendantDetailDrawer } from './attendant/AttendantDetailDrawer.js';
 import { ATTENDANT_COLUMNS, varianceAlert } from './attendant/attendantColumns.js';
 import { exportCsv, type CsvColumn } from '../../services/exportCsv.js';
 import type { PdfOutput } from '../../services/exportPdf.js';
-import { generateAttendantVariancePdf } from '../../services/reports/attendantVariancePdf.js';
 import {
-  toAttendantVarianceGroups,
-  type AttendantVarianceLine,
-} from '../../services/reports/attendantVarianceModel.js';
+  attendantVarianceFileName,
+  generateAttendantVariancePdf,
+} from '../../services/reports/attendantVariancePdf.js';
 
 export interface AttendantHandoverReportPanelProps {
   selectedStation: { id: string; name?: string; settings?: Record<string, unknown> } | null;
@@ -45,10 +49,8 @@ export interface AttendantHandoverReportPanelProps {
 // Variance is not added up across attendants (see ATTENDANT_COLUMNS).
 const TOTAL_ROW: TotalRow = { label: 'Total excl. variance' };
 
-type AttendantVarianceCsvRow = AttendantVarianceLine & { attendant: string };
-
-const VARIANCE_CSV_COLUMNS: CsvColumn<AttendantVarianceCsvRow>[] = [
-  { header: 'Attendant', value: (row) => row.attendant },
+const VARIANCE_CSV_COLUMNS: CsvColumn<AttendantVarianceLine>[] = [
+  { header: 'Attendant', value: (row) => row.attendantName },
   { header: 'Date', value: (row) => row.date },
   { header: 'Shift', value: (row) => row.shift },
   { header: 'DU', value: (row) => row.du },
@@ -57,13 +59,40 @@ const VARIANCE_CSV_COLUMNS: CsvColumn<AttendantVarianceCsvRow>[] = [
   { header: 'Variance (₹)', value: (row) => row.variance },
 ];
 
-const VARIANCE_DETAIL_COLUMNS: TableColumn<AttendantVarianceCsvRow>[] = [
+const VARIANCE_SUMMARY_COLUMNS: TableColumn<AttendantVarianceAttendantSummary>[] = [
   {
     id: 'attendant',
     header: 'Attendant',
     kind: 'text',
     emphasis: true,
-    value: (row) => row.attendant,
+    value: (row) => row.attendantName,
+  },
+  { id: 'shifts', header: 'Shifts', kind: 'text', value: (row) => String(row.shiftCount) },
+  { id: 'drawers', header: 'Drawers', kind: 'text', value: (row) => String(row.drawerCount) },
+  { id: 'short', header: 'Total short', kind: 'money', value: (row) => row.short },
+  { id: 'excess', header: 'Total excess', kind: 'money', value: (row) => row.excess },
+  { id: 'net', header: 'Net', kind: 'money', value: (row) => row.net },
+  {
+    id: 'largestShort',
+    header: 'Largest single short',
+    kind: 'money',
+    value: (row) => row.largestShort,
+  },
+  {
+    id: 'shortDrawers',
+    header: 'Short drawers',
+    kind: 'text',
+    value: (row) => String(row.shortDrawerCount),
+  },
+];
+
+const VARIANCE_DETAIL_COLUMNS: TableColumn<AttendantVarianceLine>[] = [
+  {
+    id: 'attendant',
+    header: 'Attendant',
+    kind: 'text',
+    emphasis: true,
+    value: (row) => row.attendantName,
   },
   { id: 'date', header: 'Date', kind: 'text', value: (row) => formatBusinessDate(row.date) },
   { id: 'shift', header: 'Shift', kind: 'text', value: (row) => row.shift },
@@ -139,42 +168,25 @@ const AttendantHandoverReportBody: React.FC<AttendantHandoverReportPanelProps> =
   const attendants = useMemo(() => report?.attendants ?? [], [report]);
 
   const totals = useMemo(() => attendantTotals(attendants), [attendants]);
-  const varianceGroups = useMemo(
-    () => toAttendantVarianceGroups(attendants, nonZeroOnly),
-    [attendants, nonZeroOnly],
-  );
-  const varianceLines = useMemo(
-    () =>
-      varianceGroups.flatMap((group) =>
-        group.lines.map((line) => ({ ...line, attendant: group.attendant })),
-      ),
-    [varianceGroups],
-  );
-  const varianceSummary = useMemo(() => {
-    const short = varianceLines.reduce(
-      (sum, line) => sum + (line.variance < 0 ? line.variance : 0),
-      0,
-    );
-    const excess = varianceLines.reduce(
-      (sum, line) => sum + (line.variance > 0 ? line.variance : 0),
-      0,
-    );
-    return {
-      short,
-      excess,
-      net: short + excess,
-      shortDrawers: varianceLines.filter((line) => line.variance < 0).length,
-    };
-  }, [varianceLines]);
+  const varianceSummary = report?.variance ?? {
+    shiftCount: 0,
+    drawerCount: 0,
+    expected: 0,
+    declared: 0,
+    shortDrawerCount: 0,
+    short: 0,
+    excess: 0,
+    net: 0,
+    largestShort: 0,
+    attendants: [],
+    lines: [],
+  };
+  const varianceLines = varianceSummary?.lines ?? [];
 
   const exportVarianceCsv = () => {
     if (!report) return;
     runTask(
-      exportCsv(
-        VARIANCE_CSV_COLUMNS,
-        varianceLines,
-        `Attendant_Cash_Variance_${range.from}_${range.to}`,
-      ),
+      exportCsv(VARIANCE_CSV_COLUMNS, varianceLines, attendantVarianceFileName(report)),
       'Could not export the attendant cash variance report.',
     );
   };
@@ -185,9 +197,8 @@ const AttendantHandoverReportBody: React.FC<AttendantHandoverReportPanelProps> =
       generateAttendantVariancePdf(
         selectedStation,
         report,
-        varianceGroups,
         {
-          period: `${range.from} to ${range.to}`,
+          period: `${formatBusinessDate(range.from)} – ${formatBusinessDate(range.to)}`,
           attendant: attendantId
             ? (allAttendants.find((a) => a.attendantId === attendantId)?.attendantName ??
               attendantId)
@@ -302,7 +313,7 @@ const AttendantHandoverReportBody: React.FC<AttendantHandoverReportPanelProps> =
             label="Net variance"
             value={formatVariance(varianceSummary.net, 'cash').text}
             alert={varianceAlert(varianceSummary.net)}
-            hint={`${varianceSummary.shortDrawers} short`}
+            hint={`${varianceSummary.shortDrawerCount} short`}
           />
           <KpiTile
             label="Total short"
@@ -316,6 +327,51 @@ const AttendantHandoverReportBody: React.FC<AttendantHandoverReportPanelProps> =
           />
         </KpiStrip>
       </DataSection>
+
+      <section className="flex flex-col gap-2">
+        <SectionHeader title="Variance by attendant" />
+        <DataSection
+          title="Variance by attendant"
+          query={reportQ}
+          placeholderHeight={160}
+          flush
+          isEmpty={varianceSummary.attendants.length === 0}
+          empty={
+            <div className="p-3">
+              <EmptyState
+                compact
+                icon={<Icon name="users" size="md" />}
+                title="No attendant variances"
+                description="Attendant variance appears after a closed Shift is handed over."
+              />
+            </div>
+          }
+        >
+          <InteractiveTable
+            bare
+            dense
+            columns={VARIANCE_SUMMARY_COLUMNS}
+            rows={varianceSummary.attendants}
+            rowKey={(row) => row.attendantId}
+            title="variance by attendant"
+            totalRow={{
+              label: 'All attendants',
+              derive: false,
+              texts: {
+                shifts: String(varianceSummary.shiftCount),
+                drawers: String(varianceSummary.drawerCount),
+                shortDrawers: String(varianceSummary.shortDrawerCount),
+              },
+              values: {
+                short: varianceSummary.short,
+                excess: varianceSummary.excess,
+                net: varianceSummary.net,
+                largestShort: varianceSummary.largestShort,
+              },
+            }}
+          />
+        </DataSection>
+      </section>
 
       <section className="flex flex-col gap-2">
         <SectionHeader title="Attendant handovers" />
@@ -374,7 +430,9 @@ const AttendantHandoverReportBody: React.FC<AttendantHandoverReportPanelProps> =
             dense
             columns={VARIANCE_DETAIL_COLUMNS}
             rows={varianceLines}
-            rowKey={(row, index) => `${row.attendant}-${row.date}-${row.shift}-${row.du}-${index}`}
+            rowKey={(row, index) =>
+              `${row.attendantId}-${row.date}-${row.shift}-${row.du}-${index}`
+            }
             title="drawer variance detail"
           />
         </DataSection>

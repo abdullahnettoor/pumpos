@@ -19,6 +19,44 @@ const report: AttendantHandoverReport = {
   from: '2026-03-01',
   to: '2026-03-02',
   generatedAt: '2026-03-03T06:00:00.000Z',
+  variance: {
+    shiftCount: 2,
+    drawerCount: 1,
+    expected: 1050,
+    declared: 1000,
+    shortDrawerCount: 1,
+    short: -50,
+    excess: 0,
+    net: -50,
+    largestShort: -50,
+    attendants: [
+      {
+        attendantId: 'att-1',
+        attendantName: 'Ravi',
+        shiftCount: 2,
+        drawerCount: 1,
+        expected: 1050,
+        declared: 1000,
+        short: -50,
+        excess: 0,
+        net: -50,
+        largestShort: -50,
+        shortDrawerCount: 1,
+      },
+    ],
+    lines: [
+      {
+        attendantId: 'att-1',
+        attendantName: 'Ravi',
+        date: '2026-03-01',
+        shift: '20260301-1',
+        du: 'DU 1',
+        expected: 1050,
+        declared: 1000,
+        variance: -50,
+      },
+    ],
+  },
   attendants: [
     {
       attendantId: 'att-1',
@@ -169,8 +207,8 @@ function openDrawer() {
   renderWithProviders(
     <AttendantHandoverReportPanel selectedStation={{ id: 'st-1', name: 'Apex Station' }} />,
   );
-  // The attendant's row in the summary table, not the option in the filter.
-  fireEvent.click(screen.getAllByRole('cell', { name: 'Ravi' })[0]);
+  // The attendant handover row opens the statement; the R07 summary is above it.
+  fireEvent.click(screen.getByRole('row', { name: 'Ravi handovers' }));
 }
 
 describe('AttendantHandoverReportPanel drawer', () => {
@@ -311,7 +349,7 @@ describe('AttendantHandoverReportPanel list', () => {
   it('lists attendants in a table whose total says it leaves variance out', () => {
     renderPanel();
 
-    const table = screen.getAllByRole('table')[0];
+    const table = screen.getAllByRole('table')[1];
     const total = within(table).getByRole('rowheader');
     expect(total.textContent).toBe('Total excl. variance');
     // The variance reads in the shared vocabulary, not a hand-coloured figure.
@@ -341,9 +379,17 @@ describe('AttendantHandoverReportPanel list', () => {
   it('shows R07 short/excess totals and Drawer variance detail', () => {
     renderPanel();
 
-    expect(screen.getByText('Total short')).toBeTruthy();
-    expect(screen.getByText('Total excess')).toBeTruthy();
-    expect(screen.getAllByRole('table')[1]).toBeTruthy();
+    expect(screen.getAllByText('Total short').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Total excess').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole('columnheader', { name: 'Shifts' }).length).toBeGreaterThanOrEqual(
+      1,
+    );
+    expect(screen.getAllByRole('columnheader', { name: 'Drawers' }).length).toBeGreaterThanOrEqual(
+      1,
+    );
+    expect(screen.getByRole('columnheader', { name: 'Largest single short' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Short drawers' })).toBeTruthy();
+    expect(screen.getAllByRole('table').length).toBeGreaterThanOrEqual(3);
   });
 
   it('keeps the tiles to the range, flags the shortage, and shows no raw ISO dates', () => {
