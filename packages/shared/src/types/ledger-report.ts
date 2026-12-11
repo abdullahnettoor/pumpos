@@ -13,7 +13,7 @@ export interface LedgerReportRow {
   /** Human-readable document number; blank when the source has none. */
   voucherNo: string;
   particulars: string;
-  /** A second, lighter line: vehicle and shift, Funding account, invoice. */
+  /** A second, lighter line: vehicle and shift, Funding Account, invoice. */
   detail?: string;
   /** What raises balance (or amount, for a one-column head). */
   debit: number | null;

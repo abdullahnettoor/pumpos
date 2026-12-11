@@ -75,6 +75,22 @@ describe('ledger report compose', () => {
     expect(l.closing).toBe(130);
   });
 
+  it('resets expense-head FY-to-date totals at 01 Apr within a cross-year period', () => {
+    const l = composeLedgerSection(
+      baseSection({
+        kind: 'Expense head',
+        opening: 100,
+        columns: { debit: 'Amount', credit: null, balance: 'FY to date' },
+        rows: [
+          { date: '2027-03-31', voucherNo: 'E1', particulars: 'March', debit: 50, credit: null },
+          { date: '2027-04-01', voucherNo: 'E2', particulars: 'April', debit: 20, credit: null },
+        ],
+      }),
+    );
+    expect(l.rows.map((r) => r.balance)).toEqual([150, 20]);
+    expect(l.closing).toBe(20);
+  });
+
   it('supports one-column accumulating expense heads', () => {
     const l = composeLedgerSection(
       baseSection({

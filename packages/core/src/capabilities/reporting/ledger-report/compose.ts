@@ -1,9 +1,4 @@
-import {
-  round2,
-  type LedgerReportData,
-  type LedgerReportRow,
-  type LedgerSection,
-} from '@pump/shared';
+import { round2, type LedgerReportRow, type LedgerSection } from '@pump/shared';
 
 /** How one posting moves the balance. */
 export function ledgerMove(
@@ -15,13 +10,15 @@ export function ledgerMove(
 
 /** Closing = opening + what raised it − what lowered it. */
 export function ledgerClosing(l: LedgerSection): number {
-  return round2(l.opening + l.rows.reduce((a, r) => a + ledgerMove(l, r), 0));
+  return round2(l.closing ?? l.opening + l.rows.reduce((a, r) => a + ledgerMove(l, r), 0));
 }
 
 /** Add chronological running balance, period totals and closing in core; screens only print. */
 export function composeLedgerSection(l: LedgerSection): LedgerSection {
   let bal = round2(l.opening);
+  const financialYearHead = l.kind === 'Expense head' || l.kind === 'Income head';
   const rows = l.rows.map((r) => {
+    if (financialYearHead && r.date.slice(5) === '04-01') bal = 0;
     bal = round2(bal + ledgerMove(l, r));
     return { ...r, balance: bal };
   });
@@ -36,8 +33,4 @@ export function composeLedgerSection(l: LedgerSection): LedgerSection {
     totals,
     closing: round2(bal),
   };
-}
-
-export function composeLedgerReportData(data: LedgerReportData): LedgerReportData {
-  return { ...data, ledgers: data.ledgers.map(composeLedgerSection) };
 }

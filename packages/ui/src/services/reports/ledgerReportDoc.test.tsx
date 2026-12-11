@@ -13,9 +13,25 @@ const ledger = (over: Partial<LedgerSection> = {}): LedgerSection => ({
   openingLabel: 'Opening balance',
   opening: 100,
   rows: [
-    { date: '2026-12-01', voucherNo: 'TRF-1', particulars: 'Transfer in', debit: 50, credit: null },
-    { date: '2026-12-02', voucherNo: 'EXP-1', particulars: 'Expense', debit: null, credit: 20 },
+    {
+      date: '2026-12-01',
+      voucherNo: 'TRF-1',
+      particulars: 'Transfer in',
+      debit: 50,
+      credit: null,
+      balance: 150,
+    },
+    {
+      date: '2026-12-02',
+      voucherNo: 'EXP-1',
+      particulars: 'Expense',
+      debit: null,
+      credit: 20,
+      balance: 130,
+    },
   ],
+  totals: { debit: 50, credit: 20 },
+  closing: 130,
   ...over,
 });
 
@@ -48,8 +64,11 @@ describe('approved Ledger Report template', () => {
           particulars: 'Electricity',
           debit: 41.86,
           credit: null,
+          balance: 141.86,
         },
       ],
+      totals: { debit: 41.86, credit: 0 },
+      closing: 141.86,
     });
     const rows = ledgerRows(l);
     expect(rows[0] && 'cells' in rows[0] ? rows[0].cells : []).toHaveLength(5);

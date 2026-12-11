@@ -827,10 +827,7 @@ reportsRouter.get('/ledger', featureFlagGuard('reports.wave5'), async (c) => {
       400,
     );
   }
-  if (
-    !(await stationExistsInOrg(c.var.db, user.organizationId, scope.stationId)) ||
-    (user.role !== 'Owner' && !user.assignedStationIds.includes(scope.stationId))
-  ) {
+  if (!(await stationExistsInOrg(c.var.db, user.organizationId, scope.stationId))) {
     return c.json(
       { success: false, error: { code: 'FORBIDDEN', message: 'No access to this station' } },
       403,

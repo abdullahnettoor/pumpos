@@ -1016,9 +1016,10 @@ export function useFinancialAccounts(
 ) {
   return useQuery({
     queryKey: queryKeys.financialAccounts(stationId ?? ''),
-    queryFn: () => financeSvc.listAccounts(stationId ?? undefined),
+    queryFn: () => financeSvc.listAccounts(stationId),
     ...TIER.operational,
     ...options,
+    enabled: !!stationId && (options?.enabled ?? true),
   });
 }
 

@@ -12,7 +12,7 @@ import {
   type PCol,
   type ReportDocContext,
 } from './reportDocKit.js';
-import { ledgerClosing, ledgerRows, sum } from './ledgerReportDocModel.js';
+import { ledgerClosing, ledgerRows } from './ledgerReportDocModel.js';
 
 const ledgerStyles = StyleSheet.create({
   caption: { color: C.faint },
@@ -31,8 +31,8 @@ const colsOf = (l: LedgerSection): PCol[] => [
 ];
 
 const LedgerPage = ({ l }: { l: LedgerSection }) => {
-  const debit = l.totals?.debit ?? sum(l.rows, (r) => r.debit ?? 0);
-  const credit = l.totals?.credit ?? sum(l.rows, (r) => r.credit ?? 0);
+  const debit = l.totals?.debit ?? 0;
+  const credit = l.totals?.credit ?? 0;
   return (
     <>
       <SectionTitle>{`${l.kind} ledger — ${l.name}`}</SectionTitle>
@@ -79,7 +79,7 @@ export const LedgerReportDoc = ({
             text: 'Money accounts (Cash in Hand, Petty Cash, Bank, Merchant Clearing, OMC Wallet, Owner) list the Ledger Entries of that Financial Account; In raises the balance, Out lowers it, as in the Cash Book.',
           },
           {
-            text: 'Party ledgers read customer_transactions / supplier_transactions: customer Debit = credit sale or adjustment, Credit = collection; supplier Credit = purchase, Debit = payment. Single-entry: no contra account is posted.',
+            text: 'Party ledgers show customer and supplier postings: customer Debit = credit sale or adjustment, Credit = collection; supplier Credit = purchase, Debit = payment. Single-entry: no contra account is posted.',
           },
           {
             text: 'An expense or income head has no account of its own: its ledger is the period’s Expenses (or Income) of that head, with a running total from the start of the financial year (01 Apr).',

@@ -10,6 +10,7 @@ import {
   ROUTES,
   POS_RECONCILIATION_ROUTE,
   CASH_BOOK_REPORT_ROUTE,
+  LEDGER_REPORT_ROUTE,
   PRODUCT_SALES_ROUTE,
   SHIFT_CASH_VARIANCE_ROUTE,
   STOCK_STATEMENT_ROUTE,
@@ -136,6 +137,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const routeShiftCashVariance = !!route && parseShiftCashVarianceRoute(route) !== null;
   const routePosReconciliation = !!route && parsePosReconciliationRoute(route) !== null;
   const routeCashBook = !!route && parseCashBookReportRoute(route) !== null;
+  const routeLedgerReport = !!route && (route.split('?')[0] ?? '') === LEDGER_REPORT_ROUTE;
   const routeHiddenReport =
     !!route &&
     isReportsSubRoute(route) &&
@@ -144,7 +146,8 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
     !(routeTankVariation && showTankVariation) &&
     !(routeShiftCashVariance && showShiftCashVariance) &&
     !(routePosReconciliation && showPosReconciliation) &&
-    !(routeCashBook && showCashBook);
+    !(routeCashBook && showCashBook) &&
+    !(routeLedgerReport && showLedgerReport);
   useEffect(() => {
     if (routeHiddenReport && onRouteChange) {
       onRouteChange(ROUTES.reports, { replace: true });
@@ -167,16 +170,18 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
                 ? 'pos-reconciliation'
                 : routeCashBook && showCashBook
                   ? 'cash-book'
-                  : (selectedTab === 'product-sales' && !showProductSales) ||
-                      (selectedTab === 'stock-statement' && !showStockStatement) ||
-                      (selectedTab === 'tank-variation' && !showTankVariation) ||
-                      (selectedTab === 'shift-cash-variance' && !showShiftCashVariance) ||
-                      (selectedTab === 'pos-reconciliation' && !showPosReconciliation) ||
-                      (selectedTab === 'cash-book' && !showCashBook) ||
-                      (selectedTab === 'day-book' && !showDayBook) ||
-                      (selectedTab === 'ledger-report' && !showLedgerReport)
-                    ? 'daily-dssr'
-                    : selectedTab;
+                  : routeLedgerReport && showLedgerReport
+                    ? 'ledger-report'
+                    : (selectedTab === 'product-sales' && !showProductSales) ||
+                        (selectedTab === 'stock-statement' && !showStockStatement) ||
+                        (selectedTab === 'tank-variation' && !showTankVariation) ||
+                        (selectedTab === 'shift-cash-variance' && !showShiftCashVariance) ||
+                        (selectedTab === 'pos-reconciliation' && !showPosReconciliation) ||
+                        (selectedTab === 'cash-book' && !showCashBook) ||
+                        (selectedTab === 'day-book' && !showDayBook) ||
+                        (selectedTab === 'ledger-report' && !showLedgerReport)
+                      ? 'daily-dssr'
+                      : selectedTab;
   const setActiveTab = (tab: ReportsTab) => {
     clearNavIntent();
     setSelectedTab(tab);
@@ -193,6 +198,8 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
         onRouteChange(POS_RECONCILIATION_ROUTE);
       } else if (tab === 'cash-book' && showCashBook) {
         onRouteChange(CASH_BOOK_REPORT_ROUTE);
+      } else if (tab === 'ledger-report' && showLedgerReport) {
+        onRouteChange(LEDGER_REPORT_ROUTE);
       } else if (route && isReportsSubRoute(route)) {
         onRouteChange(ROUTES.reports);
       }

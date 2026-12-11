@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { DbClient } from '@pump/db';
 import type { LedgerReportReader, LedgerReportQuery } from '@pump/core';
-import { round2, type LedgerReportRow, type LedgerSection } from '@pump/shared';
+import { num, round2, type LedgerReportRow, type LedgerSection } from '@pump/shared';
 import { onCustomerLedger } from '../customer-ledger-sql.js';
 import { supplierSignedAmount } from '../supplier-ledger-sql.js';
 
@@ -13,7 +13,6 @@ const text = (value: unknown, fallback = ''): string => {
   if (typeof value === 'number' || typeof value === 'bigint') return String(value);
   return fallback;
 };
-const num = (value: unknown): number => Number(value ?? 0) || 0;
 function signedToDebitCredit(signedAmount: number, raisedBy: 'debit' | 'credit') {
   if (raisedBy === 'debit') {
     return signedAmount < 0
@@ -262,7 +261,7 @@ export class DrizzleLedgerReportReader implements LedgerReportReader {
             c.document_number AS "voucherNo",
             'Collection'::text AS particulars,
             COALESCE(
-              'Funding account: ' || fa.name,
+              'Funding Account: ' || fa.name,
               NULLIF(c.payment_method, ''),
               NULLIF(c.notes, '')
             ) AS detail,
@@ -325,7 +324,7 @@ export class DrizzleLedgerReportReader implements LedgerReportReader {
           st.document_number AS "voucherNo",
           st.transaction_type AS particulars,
           COALESCE(
-            CASE WHEN st.transaction_type = 'Payment' THEN 'Funding account: ' || fa.name END,
+            CASE WHEN st.transaction_type = 'Payment' THEN 'Funding Account: ' || fa.name END,
             CASE WHEN p.invoice_number IS NOT NULL THEN 'Invoice ' || p.invoice_number END,
             NULLIF(st.notes, '')
           ) AS detail,
@@ -390,7 +389,7 @@ export class DrizzleLedgerReportReader implements LedgerReportReader {
           e.created_at AS "createdAt",
           e.document_number AS "voucherNo",
           COALESCE(NULLIF(e.description, ''), ${text(category.name, 'Expense')}, 'Expense') AS particulars,
-          COALESCE('Funding account: ' || fa.name, NULLIF(e.description, '')) AS detail,
+          COALESCE('Funding Account: ' || fa.name, NULLIF(e.description, '')) AS detail,
           e.amount::text AS amount
         FROM expenses e
         LEFT JOIN financial_accounts fa ON fa.id = e.funding_account_id
@@ -457,7 +456,7 @@ export class DrizzleLedgerReportReader implements LedgerReportReader {
           i.created_at AS "createdAt",
           i.document_number AS "voucherNo",
           COALESCE(NULLIF(i.description, ''), NULLIF(i.payer, ''), ${text(category.name, 'Income')}, 'Income') AS particulars,
-          COALESCE('Funding account: ' || fa.name, NULLIF(i.payer, '')) AS detail,
+          COALESCE('Funding Account: ' || fa.name, NULLIF(i.payer, '')) AS detail,
           i.amount::text AS amount
         FROM other_income i
         LEFT JOIN financial_accounts fa ON fa.id = i.funding_account_id

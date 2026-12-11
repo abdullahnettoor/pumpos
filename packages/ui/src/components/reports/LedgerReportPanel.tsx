@@ -127,8 +127,14 @@ export const LedgerReportPanel: React.FC<LedgerReportPanelProps> = ({ selectedSt
   );
 
   const [ledgerType, setLedgerType] = useState<LedgerType>('account');
-  const [ledgerId, setLedgerId] = useState('');
+  const [ledgerSelection, setLedgerSelection] = useState<{
+    stationId: string | null;
+    ledgerId: string;
+  }>({ stationId, ledgerId: '' });
   const [range, setRange] = useState<DateRange>(() => computeRange('this-month', clock));
+  const ledgerId = ledgerSelection.stationId === stationId ? ledgerSelection.ledgerId : '';
+  const setLedgerId = (nextLedgerId: string) =>
+    setLedgerSelection({ stationId, ledgerId: nextLedgerId });
 
   const { data: accounts } = useFinancialAccounts(stationId, { enabled: ledgerType === 'account' });
   const { data: customers } = useCustomers(true, { enabled: ledgerType === 'customer' });
@@ -139,33 +145,19 @@ export const LedgerReportPanel: React.FC<LedgerReportPanelProps> = ({ selectedSt
   const { data: incomeCategories } = useIncomeCategories({ enabled: ledgerType === 'income' });
 
   const ledgerOptions = useMemo(() => {
-    if (ledgerType === 'account') {
-      return (accounts ?? []).map((a: { id: string; name: string }) => ({
-        value: a.id,
-        label: a.name,
-      }));
-    }
-    if (ledgerType === 'customer') {
-      return (customers ?? []).map((c: { id: string; name: string }) => ({
-        value: c.id,
-        label: c.name,
-      }));
-    }
-    if (ledgerType === 'supplier') {
-      return (suppliers ?? []).map((s: { id: string; name: string }) => ({
-        value: s.id,
-        label: s.name,
-      }));
-    }
-    if (ledgerType === 'expense') {
-      return (expenseCategories ?? []).map((c: { id: string; name: string }) => ({
-        value: c.id,
-        label: c.name,
-      }));
-    }
-    return (incomeCategories ?? []).map((c: { id: string; name: string }) => ({
-      value: c.id,
-      label: c.name,
+    const source =
+      ledgerType === 'account'
+        ? accounts
+        : ledgerType === 'customer'
+          ? customers
+          : ledgerType === 'supplier'
+            ? suppliers
+            : ledgerType === 'expense'
+              ? expenseCategories
+              : incomeCategories;
+    return (source ?? []).map((option: { id: string; name: string }) => ({
+      value: option.id,
+      label: option.name,
     }));
   }, [accounts, customers, expenseCategories, incomeCategories, ledgerType, suppliers]);
 
@@ -192,8 +184,7 @@ export const LedgerReportPanel: React.FC<LedgerReportPanelProps> = ({ selectedSt
 
   const exportCsvFile = () => {
     if (!report) return;
-    const ledgerTypeLabel =
-      TYPE_OPTIONS.find((type) => type.value === ledgerType)?.label ?? ledgerType;
+    const ledgerTypeLabel = LEDGER_TYPE_LABELS[ledgerType];
     const rows = report.ledgers.flatMap((l) =>
       l.rows.map((r) => ({ ...r, ledger: l.name, ledgerType: ledgerTypeLabel })),
     );
