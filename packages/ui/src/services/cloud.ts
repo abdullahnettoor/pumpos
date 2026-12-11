@@ -23,6 +23,7 @@ import {
   AccessDocument,
   DesktopDownloads,
   AttendantHandoverReport,
+  ShiftCashVarianceReport,
   AttendantReportFilters,
   DecantationReport,
   DecantationReportFilters,
@@ -1128,6 +1129,28 @@ export class CloudShiftService {
     if (filters.duId) query.set('duId', filters.duId);
     if (filters.nonZeroOnly) query.set('nonZeroOnly', 'true');
     return request<AttendantHandoverReport>(`/reports/attendant-handovers?${query.toString()}`);
+  }
+
+  /** Shift Cash Variance Report (R06, behind `reports.wave4`). */
+  async getShiftCashVarianceReport(filters: {
+    stationId: string;
+    from: string;
+    to: string;
+    shiftId?: string;
+    attendantId?: string;
+    duId?: string;
+    varianceOnly?: boolean;
+  }): Promise<ShiftCashVarianceReport> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    if (filters.shiftId) query.set('shiftId', filters.shiftId);
+    if (filters.attendantId) query.set('attendantId', filters.attendantId);
+    if (filters.duId) query.set('duId', filters.duId);
+    if (filters.varianceOnly) query.set('varianceOnly', 'true');
+    return request<ShiftCashVarianceReport>(`/reports/shift-cash-variance?${query.toString()}`);
   }
 
   /** Product-wise Sales report (R01, behind `reports.wave1`). */

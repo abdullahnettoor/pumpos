@@ -70,6 +70,7 @@ import type {
   AccessDocument,
   DesktopDownloads,
   AttendantHandoverReport,
+  ShiftCashVarianceReport,
   AttendantReportFilters,
   DecantationReport,
   DecantationReportFilters,
@@ -229,6 +230,27 @@ export const queryKeys = {
       filters?.attendantId ?? '',
       filters?.duId ?? '',
       filters?.nonZeroOnly ?? false,
+    ] as const,
+  shiftCashVarianceReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: {
+      shiftId?: string;
+      attendantId?: string;
+      duId?: string;
+      varianceOnly?: boolean;
+    },
+  ) =>
+    [
+      'shift-cash-variance-report',
+      stationId,
+      from,
+      to,
+      filters?.shiftId ?? '',
+      filters?.attendantId ?? '',
+      filters?.duId ?? '',
+      filters?.varianceOnly ?? false,
     ] as const,
   decantationReport: (stationId: string, from: string, to: string) =>
     ['decantation-report', stationId, from, to] as const,
@@ -1629,6 +1651,42 @@ export function useAttendantHandoverReport(
         attendantId,
         duId,
         nonZeroOnly,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+export function useShiftCashVarianceReport(
+  filters: {
+    stationId: string | null | undefined;
+    from?: string;
+    to?: string;
+    shiftId?: string;
+    attendantId?: string;
+    duId?: string;
+    varianceOnly?: boolean;
+  },
+  options?: Options<ShiftCashVarianceReport>,
+) {
+  const { stationId, from = '', to = '', shiftId, attendantId, duId, varianceOnly } = filters;
+  return useQuery({
+    queryKey: queryKeys.shiftCashVarianceReport(stationId ?? '', from, to, {
+      shiftId,
+      attendantId,
+      duId,
+      varianceOnly,
+    }),
+    queryFn: () =>
+      shiftService.getShiftCashVarianceReport({
+        stationId: stationId!,
+        from,
+        to,
+        shiftId,
+        attendantId,
+        duId,
+        varianceOnly,
       }),
     enabled: !!stationId && !!from && !!to,
     ...TIER.operational,

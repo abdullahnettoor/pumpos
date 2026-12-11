@@ -9,10 +9,12 @@ import { PageFrame } from './page-frame/index.js';
 import {
   ROUTES,
   PRODUCT_SALES_ROUTE,
+  SHIFT_CASH_VARIANCE_ROUTE,
   STOCK_STATEMENT_ROUTE,
   TANK_VARIATION_ROUTE,
   isReportsSubRoute,
   parseProductSalesRoute,
+  parseShiftCashVarianceRoute,
   parseStockStatementRoute,
   parseTankVariationRoute,
 } from '../nav-intent/routes.js';
@@ -26,6 +28,7 @@ import { GstReport } from './reports/gst/GstReport.js';
 import { ReportsNav, type ReportsNavGroup, type ReportsNavItem } from './reports/ReportsNav.js';
 import { ProfitLossView } from './reports/ProfitLossView.js';
 import { AttendantHandoverReportPanel } from './reports/AttendantHandoverReportPanel.js';
+import { ShiftCashVariancePanel } from './reports/ShiftCashVariancePanel.js';
 import { DecantationReportPanel } from './reports/DecantationReportPanel.js';
 import { ProductSalesPanel } from './reports/ProductSalesPanel.js';
 import { StockStatementPanel } from './reports/StockStatementPanel.js';
@@ -68,6 +71,7 @@ type ReportsTab =
   | 'stock-statement'
   | 'tank-variation'
   | 'attendant-handovers'
+  | 'shift-cash-variance'
   | 'decantations'
   | 'pnl'
   | 'ledger'
@@ -99,6 +103,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const showProductSales = isFeatureEnabled('reports.wave1') && canViewReports;
   const showStockStatement = isFeatureEnabled('reports.wave2') && canViewReports;
   const showTankVariation = isFeatureEnabled('reports.wave2') && canViewReports;
+  const showShiftCashVariance = isFeatureEnabled('reports.wave4') && canViewReports;
   /*
    * Two axes, as the server checks them. The Role must allow it, or the tab
    * would 403 on click. A locked report still shows, with a lock (#605): the
@@ -112,12 +117,14 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const routeProductSales = !!route && parseProductSalesRoute(route) !== null;
   const routeStockStatement = !!route && parseStockStatementRoute(route) !== null;
   const routeTankVariation = !!route && parseTankVariationRoute(route) !== null;
+  const routeShiftCashVariance = !!route && parseShiftCashVarianceRoute(route) !== null;
   const routeHiddenReport =
     !!route &&
     isReportsSubRoute(route) &&
     !(routeProductSales && showProductSales) &&
     !(routeStockStatement && showStockStatement) &&
-    !(routeTankVariation && showTankVariation);
+    !(routeTankVariation && showTankVariation) &&
+    !(routeShiftCashVariance && showShiftCashVariance);
 
   useEffect(() => {
     if (routeHiddenReport && onRouteChange) {
@@ -135,11 +142,14 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
           ? 'stock-statement'
           : routeTankVariation && showTankVariation
             ? 'tank-variation'
-            : (selectedTab === 'product-sales' && !showProductSales) ||
-                (selectedTab === 'stock-statement' && !showStockStatement) ||
-                (selectedTab === 'tank-variation' && !showTankVariation)
-              ? 'daily-dssr'
-              : selectedTab;
+            : routeShiftCashVariance && showShiftCashVariance
+              ? 'shift-cash-variance'
+              : (selectedTab === 'product-sales' && !showProductSales) ||
+                  (selectedTab === 'stock-statement' && !showStockStatement) ||
+                  (selectedTab === 'tank-variation' && !showTankVariation) ||
+                  (selectedTab === 'shift-cash-variance' && !showShiftCashVariance)
+                ? 'daily-dssr'
+                : selectedTab;
   const setActiveTab = (tab: ReportsTab) => {
     clearNavIntent();
     setSelectedTab(tab);
@@ -150,6 +160,8 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
         onRouteChange(STOCK_STATEMENT_ROUTE);
       } else if (tab === 'tank-variation' && showTankVariation) {
         onRouteChange(TANK_VARIATION_ROUTE);
+      } else if (tab === 'shift-cash-variance' && showShiftCashVariance) {
+        onRouteChange(SHIFT_CASH_VARIANCE_ROUTE);
       } else if (route && isReportsSubRoute(route)) {
         onRouteChange(ROUTES.reports);
       }
@@ -264,6 +276,15 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
                 label: 'Attendant handovers',
                 concept: 'attendant-handovers',
                 locked: lockedFeatureLocked(attendantReport),
+              } satisfies ReportsNavItem<ReportsTab>,
+            ]
+          : []),
+        ...(showShiftCashVariance
+          ? [
+              {
+                id: 'shift-cash-variance',
+                label: 'Shift cash variance',
+                concept: 'attendant-handovers',
               } satisfies ReportsNavItem<ReportsTab>,
             ]
           : []),
@@ -440,6 +461,14 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
 
           {activeTab === 'attendant-handovers' && showAttendantReport && (
             <AttendantHandoverReportPanel selectedStation={selectedStation} />
+          )}
+
+          {activeTab === 'shift-cash-variance' && showShiftCashVariance && (
+            <ShiftCashVariancePanel
+              selectedStation={selectedStation}
+              route={route}
+              onRouteChange={onRouteChange}
+            />
           )}
 
           {activeTab === 'decantations' && can(principalFor(userRole), 'reports.view') && (
