@@ -45,10 +45,13 @@ export class GetLedgerReport implements UseCase<GetLedgerReportCommand, LedgerRe
     const source = await this.reader.read({ organizationId: ctx.organizationId, ...query });
     if (!source) return err(notFoundError('Ledger', query.ledgerId));
 
-    const ledger = composeLedgerSection({
-      ...source,
-      period: formatCalendarRange(query.from, query.to),
-    });
+    const ledger = composeLedgerSection(
+      {
+        ...source,
+        period: formatCalendarRange(query.from, query.to),
+      },
+      query.from,
+    );
 
     return ok({
       stationId: query.stationId,

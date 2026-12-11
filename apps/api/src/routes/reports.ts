@@ -827,6 +827,18 @@ reportsRouter.get('/ledger', featureFlagGuard('reports.wave5'), async (c) => {
       400,
     );
   }
+  if (
+    (ledgerType === 'supplier' || ledgerType === 'account') &&
+    !can(user, 'purchases.viewCosts')
+  ) {
+    return c.json(
+      {
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'Insufficient permissions to view this ledger' },
+      },
+      403,
+    );
+  }
   if (!(await stationExistsInOrg(c.var.db, user.organizationId, scope.stationId))) {
     return c.json(
       { success: false, error: { code: 'FORBIDDEN', message: 'No access to this station' } },

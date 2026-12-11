@@ -248,7 +248,10 @@ export class DrizzleLedgerReportReader implements LedgerReportReader {
             ct.created_at AS "createdAt",
             COALESCE(NULLIF(CASE WHEN sale_shift.id IS NOT NULL THEN sale_reference.document_number END, ''), '') AS "voucherNo",
             ct.transaction_type AS particulars,
-            COALESCE(NULLIF(ct.notes, ''), NULLIF(cv.registration_number, '')) AS detail,
+            NULLIF(
+              CONCAT_WS(' · ', NULLIF(cv.registration_number, ''), NULLIF(ct.notes, '')),
+              ''
+            ) AS detail,
             shift_day.business_date AS "shiftBusinessDate",
             ${shiftSequenceSql('s')} AS "shiftSequence",
             CASE WHEN ct.transaction_type = 'Collection' THEN -ct.amount ELSE ct.amount END::text AS "signedAmount",

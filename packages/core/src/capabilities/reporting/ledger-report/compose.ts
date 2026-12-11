@@ -8,17 +8,28 @@ export function ledgerMove(
   return (l.raisedBy === 'debit' ? 1 : -1) * ((r.debit ?? 0) - (r.credit ?? 0));
 }
 
-/** Closing = opening + what raised it − what lowered it. */
-export function ledgerClosing(l: LedgerSection): number {
-  return round2(l.closing ?? l.opening + l.rows.reduce((a, r) => a + ledgerMove(l, r), 0));
+function financialYearOf(date: string): number {
+  const year = Number(date.slice(0, 4));
+  const month = Number(date.slice(5, 7));
+  return month >= 4 ? year : year - 1;
 }
 
 /** Add chronological running balance, period totals and closing in core; screens only print. */
-export function composeLedgerSection(l: LedgerSection): LedgerSection {
+export function composeLedgerSection(l: LedgerSection, periodFrom?: string): LedgerSection {
   let bal = round2(l.opening);
   const financialYearHead = l.kind === 'Expense head' || l.kind === 'Income head';
+  let activeFy =
+    financialYearHead && periodFrom
+      ? financialYearOf(periodFrom)
+      : financialYearHead && l.rows[0]
+        ? financialYearOf(l.rows[0].date)
+        : null;
   const rows = l.rows.map((r) => {
-    if (financialYearHead && r.date.slice(5) === '04-01') bal = 0;
+    if (financialYearHead) {
+      const rowFy = financialYearOf(r.date);
+      if (activeFy !== null && rowFy > activeFy) bal = 0;
+      activeFy = rowFy;
+    }
     bal = round2(bal + ledgerMove(l, r));
     return { ...r, balance: bal };
   });

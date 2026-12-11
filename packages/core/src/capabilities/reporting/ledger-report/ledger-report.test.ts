@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { FixedClock, SequentialIdGenerator, type ExecutionContext } from '../../../kernel/index.js';
-import { composeLedgerSection, ledgerClosing } from './compose.js';
+import { composeLedgerSection } from './compose.js';
 import { GetLedgerReport } from './get-ledger-report.js';
 import type { LedgerReportReader } from './ports.js';
 import type { LedgerSection } from '@pump/shared';
@@ -54,7 +54,6 @@ describe('ledger report compose', () => {
     expect(l.rows.map((r) => r.balance)).toEqual([150, 130, 140.55]);
     expect(l.totals).toEqual({ debit: 60.55, credit: 20 });
     expect(l.closing).toBe(140.55);
-    expect(ledgerClosing(l)).toBe(140.55);
   });
 
   it('adds running balance for credit-raised supplier ledgers', () => {
@@ -83,12 +82,45 @@ describe('ledger report compose', () => {
         columns: { debit: 'Amount', credit: null, balance: 'FY to date' },
         rows: [
           { date: '2027-03-31', voucherNo: 'E1', particulars: 'March', debit: 50, credit: null },
-          { date: '2027-04-01', voucherNo: 'E2', particulars: 'April', debit: 20, credit: null },
+          { date: '2027-04-01', voucherNo: 'E2', particulars: 'April 1a', debit: 20, credit: null },
+          { date: '2027-04-01', voucherNo: 'E3', particulars: 'April 1b', debit: 15, credit: null },
         ],
       }),
+      '2027-03-01',
     );
-    expect(l.rows.map((r) => r.balance)).toEqual([150, 20]);
-    expect(l.closing).toBe(20);
+    expect(l.rows.map((r) => r.balance)).toEqual([150, 20, 35]);
+    expect(l.closing).toBe(35);
+  });
+
+  it('resets FY-to-date totals across 01 Apr even with no entry on 04-01 or only post-April rows', () => {
+    const crossNoApr1 = composeLedgerSection(
+      baseSection({
+        kind: 'Income head',
+        opening: 100,
+        columns: { debit: 'Amount', credit: null, balance: 'FY to date' },
+        rows: [
+          { date: '2027-03-31', voucherNo: 'I1', particulars: 'March', debit: 50, credit: null },
+          { date: '2027-04-02', voucherNo: 'I2', particulars: 'April 2', debit: 25, credit: null },
+        ],
+      }),
+      '2027-03-01',
+    );
+    expect(crossNoApr1.rows.map((r) => r.balance)).toEqual([150, 25]);
+    expect(crossNoApr1.closing).toBe(25);
+
+    const onlyPostApr = composeLedgerSection(
+      baseSection({
+        kind: 'Expense head',
+        opening: 200,
+        columns: { debit: 'Amount', credit: null, balance: 'FY to date' },
+        rows: [
+          { date: '2027-04-05', voucherNo: 'E1', particulars: 'April 5', debit: 30, credit: null },
+        ],
+      }),
+      '2027-03-15',
+    );
+    expect(onlyPostApr.rows.map((r) => r.balance)).toEqual([30]);
+    expect(onlyPostApr.closing).toBe(30);
   });
 
   it('supports one-column accumulating expense heads', () => {

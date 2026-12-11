@@ -8,7 +8,12 @@ const ORG = '11111111-1111-4111-8111-111111111111';
 const USER = '66666666-6666-4666-8666-666666601';
 const LEDGER = '33333333-3333-4333-8333-333333333333';
 
-function app(role = 'Owner', assignedStationIds: string[] = [STATION], executeQueue: any[][] = []) {
+function app(
+  role = 'Owner',
+  assignedStationIds: string[] = [STATION],
+  executeQueue: any[][] = [],
+  permissions?: string[],
+) {
   const { db, counter } = makeFakeDb([[{ id: STATION }]], executeQueue);
   const server = new Hono<{ Variables: { db: unknown; user: unknown } }>();
   server.use('*', async (c, next) => {
@@ -20,6 +25,7 @@ function app(role = 'Owner', assignedStationIds: string[] = [STATION], executeQu
       organizationId: ORG,
       role,
       assignedStationIds,
+      ...(permissions ? { permissions } : {}),
     });
     await next();
   });
@@ -138,4 +144,16 @@ describe('GET /reports/ledger R11 read budget', () => {
     const response = await server.request(query(), undefined, { FEATURE_FLAGS: 'reports.wave5' });
     expect(response.status).toBe(403);
   });
+
+  it.each(['supplier', 'account'] as const)(
+    'returns 403 for %s ledger when caller lacks purchases.viewCosts',
+    async (ledgerType) => {
+      const { server, counter } = app('Manager', [STATION], [], ['pages.reports', 'reports.view']);
+      const response = await server.request(query(STATION, ledgerType), undefined, {
+        FEATURE_FLAGS: 'reports.wave5',
+      });
+      expect(response.status).toBe(403);
+      expect(counter.selects + counter.executes).toBe(0);
+    },
+  );
 });
