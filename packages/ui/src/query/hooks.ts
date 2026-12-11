@@ -63,6 +63,7 @@ import type {
   DashboardSummary,
   FuelPrice,
   FundingAccount,
+  FinancialAccountRow,
   ProfitLossReport,
   SupplierPaymentRow,
 } from '../services/cloud.js';
@@ -98,6 +99,8 @@ import type {
   DailyDebtorsPayablesReport,
   CashBookReport,
   CashBookReportFilters,
+  DayBookReport,
+  DayBookReportFilters,
 } from '@pump/shared';
 
 /**
@@ -278,6 +281,17 @@ export const queryKeys = {
       filters?.voucherType ?? '',
     ] as const,
   cashBookReportPrefix: () => ['cash-book-report'] as const,
+  dayBookReport: (stationId: string, date: string, filters?: DayBookReportFilters) =>
+    [
+      'day-book-report',
+      stationId,
+      date,
+      filters?.voucherType ?? '',
+      filters?.party ?? '',
+      filters?.accountId ?? '',
+      filters?.accountName ?? '',
+    ] as const,
+  dayBookReportPrefix: () => ['day-book-report'] as const,
   decantationReport: (stationId: string, from: string, to: string) =>
     ['decantation-report', stationId, from, to] as const,
   productSalesReport: (
@@ -988,7 +1002,7 @@ export function useIncomeGstRegister(
 
 export function useFinancialAccounts(
   stationId: string | null | undefined,
-  options?: Options<any[]>,
+  options?: Options<FinancialAccountRow[]>,
 ) {
   return useQuery({
     queryKey: queryKeys.financialAccounts(stationId ?? ''),
@@ -1076,6 +1090,24 @@ export function useCashBookReport(
     queryKey: queryKeys.cashBookReport(stationId ?? '', from, to, filters),
     queryFn: () => financeSvc.getCashBookReport({ stationId: stationId!, from, to, filters }),
     enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+export function useDayBookReport(
+  params: {
+    stationId: string | null | undefined;
+    date: string;
+  } & DayBookReportFilters,
+  options?: Options<DayBookReport>,
+) {
+  const { stationId, date, voucherType, party, accountId, accountName } = params;
+  const filters = { voucherType, party, accountId, accountName };
+  return useQuery({
+    queryKey: queryKeys.dayBookReport(stationId ?? '', date, filters),
+    queryFn: () => financeSvc.getDayBookReport({ stationId: stationId!, date, filters }),
+    enabled: !!stationId && !!date,
     ...TIER.operational,
     ...options,
   });
@@ -2150,6 +2182,8 @@ export function useInvalidateOperational() {
       inv(['pos-reconciliation-report']),
       // Cash Book reads office money and shift cash from the station ledger.
       inv(['cash-book-report']),
+      // Day Book joins forecourt sales and office/stock vouchers for one date.
+      inv(['day-book-report']),
       // Decantation Report: measurements and invoice settlement move it.
       inv(['decantation-report']),
       // Product-wise Sales: closing shifts and product sales move it.

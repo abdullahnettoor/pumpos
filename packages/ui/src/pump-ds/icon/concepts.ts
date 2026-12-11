@@ -67,6 +67,7 @@ export const CONCEPT_ICON = {
   // Accounts
   accounts: 'bank',
   'daily-cash-book': 'book-open',
+  'day-book': 'book-open',
   transfers: 'arrow-left-right',
 
   // Expenses / Income

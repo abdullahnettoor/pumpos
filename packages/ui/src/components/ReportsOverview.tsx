@@ -34,6 +34,7 @@ import { ProfitLossView } from './reports/ProfitLossView.js';
 import { AttendantHandoverReportPanel } from './reports/AttendantHandoverReportPanel.js';
 import { PosReconciliationPanel } from './reports/PosReconciliationPanel.js';
 import { CashBookReportPanel } from './reports/CashBookReportPanel.js';
+import { DayBookReportPanel } from './reports/DayBookReportPanel.js';
 import { ShiftCashVariancePanel } from './reports/ShiftCashVariancePanel.js';
 import { DecantationReportPanel } from './reports/DecantationReportPanel.js';
 import { ProductSalesPanel } from './reports/ProductSalesPanel.js';
@@ -80,6 +81,7 @@ type ReportsTab =
   | 'shift-cash-variance'
   | 'pos-reconciliation'
   | 'cash-book'
+  | 'day-book'
   | 'decantations'
   | 'pnl'
   | 'ledger'
@@ -114,6 +116,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const showShiftCashVariance = isFeatureEnabled('reports.wave4') && canViewReports;
   const showPosReconciliation = isFeatureEnabled('reports.wave4') && canViewReports;
   const showCashBook = isFeatureEnabled('reports.wave5') && canViewReports;
+  const showDayBook = isFeatureEnabled('reports.wave5') && canViewReports;
   /*
    * Two axes, as the server checks them. The Role must allow it, or the tab
    * would 403 on click. A locked report still shows, with a lock (#605): the
@@ -166,7 +169,8 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
                       (selectedTab === 'tank-variation' && !showTankVariation) ||
                       (selectedTab === 'shift-cash-variance' && !showShiftCashVariance) ||
                       (selectedTab === 'pos-reconciliation' && !showPosReconciliation) ||
-                      (selectedTab === 'cash-book' && !showCashBook)
+                      (selectedTab === 'cash-book' && !showCashBook) ||
+                      (selectedTab === 'day-book' && !showDayBook)
                     ? 'daily-dssr'
                     : selectedTab;
   const setActiveTab = (tab: ReportsTab) => {
@@ -366,6 +370,15 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
               } satisfies ReportsNavItem<ReportsTab>,
             ]
           : []),
+        ...(showDayBook
+          ? [
+              {
+                id: 'day-book',
+                label: 'Day Book',
+                concept: 'day-book',
+              } satisfies ReportsNavItem<ReportsTab>,
+            ]
+          : []),
         ...(can(principalFor(userRole), 'finance.viewProfitLoss')
           ? [
               {
@@ -525,6 +538,9 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
               route={route}
               onRouteChange={onRouteChange}
             />
+          )}
+          {activeTab === 'day-book' && showDayBook && (
+            <DayBookReportPanel selectedStation={selectedStation} />
           )}
 
           {activeTab === 'decantations' && can(principalFor(userRole), 'reports.view') && (

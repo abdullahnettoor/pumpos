@@ -41,6 +41,8 @@ import {
   DailyDebtorsPayablesReport,
   CashBookReport,
   CashBookReportFilters,
+  DayBookReport,
+  DayBookReportFilters,
   BusinessDayList,
   InsightsAttendantVariance,
   InsightsCreditHealth,
@@ -2316,6 +2318,16 @@ export interface StationMovement {
 }
 
 /** GET /finance/movements — one account's opening (Σ before `from`). */
+export interface FinancialAccountRow {
+  id: string;
+  name: string;
+  accountType: string;
+  balance: string | number;
+  openingBalance?: string | number | null;
+  openingDate?: string | null;
+  isActive?: boolean;
+}
+
 export interface StationAccountOpening {
   accountId: string;
   accountType: string;
@@ -2421,6 +2433,19 @@ export class CloudFinanceService {
     return request<CashBookReport>(`/reports/cash-book?${qs.toString()}`);
   }
 
+  async getDayBookReport(params: {
+    stationId: string;
+    date: string;
+    filters?: DayBookReportFilters;
+  }): Promise<DayBookReport> {
+    const qs = new URLSearchParams({ stationId: params.stationId, date: params.date });
+    if (params.filters?.voucherType) qs.set('voucherType', params.filters.voucherType);
+    if (params.filters?.party) qs.set('party', params.filters.party);
+    if (params.filters?.accountId) qs.set('accountId', params.filters.accountId);
+    if (params.filters?.accountName) qs.set('accountName', params.filters.accountName);
+    return request<DayBookReport>(`/reports/day-book?${qs.toString()}`);
+  }
+
   /** Daily Cash Book: per-account opening / in / out / closing for a station calendar date. */
   async getDailyCashBook(stationId: string, date: string): Promise<DailyCashBook> {
     const qs = new URLSearchParams({ stationId, date });
@@ -2428,8 +2453,10 @@ export class CloudFinanceService {
   }
 
   /** Money accounts with current balances (cash / petty / bank / clearing / owner). */
-  async listAccounts(stationId?: string | null): Promise<any[]> {
-    return request<any[]>(`/finance/accounts${stationId ? `?stationId=${stationId}` : ''}`);
+  async listAccounts(stationId?: string | null): Promise<FinancialAccountRow[]> {
+    return request<FinancialAccountRow[]>(
+      `/finance/accounts${stationId ? `?stationId=${stationId}` : ''}`,
+    );
   }
 
   /** Active accounts an Office Record can be paid from / received into (no balances). */
