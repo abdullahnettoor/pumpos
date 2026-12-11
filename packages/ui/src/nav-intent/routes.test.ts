@@ -5,9 +5,11 @@ import {
   NAV_PAGES,
   ROUTES,
   accountRoute,
+  cashBookReportRoute,
   navTarget,
   pageRoute,
   parseAccountRoute,
+  parseCashBookReportRoute,
   parseShiftCloseRoute,
   resolveRoute,
   shiftCloseRoute,
@@ -16,6 +18,28 @@ import { CONCEPT_ICON } from '../pump-ds/icon/concepts.js';
 import { ICON_REGISTRY } from '../pump-ds/icon/registry.js';
 
 describe('routes (#540)', () => {
+  it('round trips Cash Book period and filter deep links', () => {
+    const path = cashBookReportRoute({
+      from: '2026-05-01',
+      to: '2026-05-31',
+      accountId: 'cash-1',
+      entryType: 'Expense',
+      voucherType: 'EXP',
+    });
+    expect(parseCashBookReportRoute(path)).toEqual({
+      from: '2026-05-01',
+      to: '2026-05-31',
+      accountId: 'cash-1',
+      entryType: 'Expense',
+      voucherType: 'EXP',
+    });
+    expect(parseCashBookReportRoute('/reports/cash-book?from=2026-05-31&to=2026-05-01')).toEqual({
+      accountId: undefined,
+      entryType: undefined,
+      voucherType: undefined,
+    });
+    expect(parseCashBookReportRoute('/reports/other')).toBeNull();
+  });
   it('every page route is in the sidebar, in exactly one group', () => {
     const grouped = NAV_GROUPS.flatMap((g) => g.paths);
     for (const path of Object.values(ROUTES)) {

@@ -9,12 +9,14 @@ import { PageFrame } from './page-frame/index.js';
 import {
   ROUTES,
   POS_RECONCILIATION_ROUTE,
+  CASH_BOOK_REPORT_ROUTE,
   PRODUCT_SALES_ROUTE,
   SHIFT_CASH_VARIANCE_ROUTE,
   STOCK_STATEMENT_ROUTE,
   TANK_VARIATION_ROUTE,
   isReportsSubRoute,
   parsePosReconciliationRoute,
+  parseCashBookReportRoute,
   parseProductSalesRoute,
   parseShiftCashVarianceRoute,
   parseStockStatementRoute,
@@ -31,6 +33,7 @@ import { ReportsNav, type ReportsNavGroup, type ReportsNavItem } from './reports
 import { ProfitLossView } from './reports/ProfitLossView.js';
 import { AttendantHandoverReportPanel } from './reports/AttendantHandoverReportPanel.js';
 import { PosReconciliationPanel } from './reports/PosReconciliationPanel.js';
+import { CashBookReportPanel } from './reports/CashBookReportPanel.js';
 import { ShiftCashVariancePanel } from './reports/ShiftCashVariancePanel.js';
 import { DecantationReportPanel } from './reports/DecantationReportPanel.js';
 import { ProductSalesPanel } from './reports/ProductSalesPanel.js';
@@ -76,6 +79,7 @@ type ReportsTab =
   | 'attendant-handovers'
   | 'shift-cash-variance'
   | 'pos-reconciliation'
+  | 'cash-book'
   | 'decantations'
   | 'pnl'
   | 'ledger'
@@ -109,6 +113,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const showTankVariation = isFeatureEnabled('reports.wave2') && canViewReports;
   const showShiftCashVariance = isFeatureEnabled('reports.wave4') && canViewReports;
   const showPosReconciliation = isFeatureEnabled('reports.wave4') && canViewReports;
+  const showCashBook = isFeatureEnabled('reports.wave5') && canViewReports;
   /*
    * Two axes, as the server checks them. The Role must allow it, or the tab
    * would 403 on click. A locked report still shows, with a lock (#605): the
@@ -124,6 +129,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const routeTankVariation = !!route && parseTankVariationRoute(route) !== null;
   const routeShiftCashVariance = !!route && parseShiftCashVarianceRoute(route) !== null;
   const routePosReconciliation = !!route && parsePosReconciliationRoute(route) !== null;
+  const routeCashBook = !!route && parseCashBookReportRoute(route) !== null;
   const routeHiddenReport =
     !!route &&
     isReportsSubRoute(route) &&
@@ -131,13 +137,15 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
     !(routeStockStatement && showStockStatement) &&
     !(routeTankVariation && showTankVariation) &&
     !(routeShiftCashVariance && showShiftCashVariance) &&
-    !(routePosReconciliation && showPosReconciliation);
+    !(routePosReconciliation && showPosReconciliation) &&
+    !(routeCashBook && showCashBook);
+  const hiddenCashBook = !!routeCashBook && !showCashBook;
 
   useEffect(() => {
-    if (routeHiddenReport && onRouteChange) {
+    if ((routeHiddenReport || hiddenCashBook) && onRouteChange) {
       onRouteChange(ROUTES.reports, { replace: true });
     }
-  }, [routeHiddenReport, onRouteChange]);
+  }, [routeHiddenReport, hiddenCashBook, onRouteChange]);
 
   const activeTab: ReportsTab = intent?.openDssrDate
     ? 'daily-dssr'
@@ -153,13 +161,16 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
               ? 'shift-cash-variance'
               : routePosReconciliation && showPosReconciliation
                 ? 'pos-reconciliation'
-                : (selectedTab === 'product-sales' && !showProductSales) ||
-                    (selectedTab === 'stock-statement' && !showStockStatement) ||
-                    (selectedTab === 'tank-variation' && !showTankVariation) ||
-                    (selectedTab === 'shift-cash-variance' && !showShiftCashVariance) ||
-                    (selectedTab === 'pos-reconciliation' && !showPosReconciliation)
-                  ? 'daily-dssr'
-                  : selectedTab;
+                : routeCashBook && showCashBook
+                  ? 'cash-book'
+                  : (selectedTab === 'product-sales' && !showProductSales) ||
+                      (selectedTab === 'stock-statement' && !showStockStatement) ||
+                      (selectedTab === 'tank-variation' && !showTankVariation) ||
+                      (selectedTab === 'shift-cash-variance' && !showShiftCashVariance) ||
+                      (selectedTab === 'pos-reconciliation' && !showPosReconciliation) ||
+                      (selectedTab === 'cash-book' && !showCashBook)
+                    ? 'daily-dssr'
+                    : selectedTab;
   const setActiveTab = (tab: ReportsTab) => {
     clearNavIntent();
     setSelectedTab(tab);
@@ -174,6 +185,8 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
         onRouteChange(SHIFT_CASH_VARIANCE_ROUTE);
       } else if (tab === 'pos-reconciliation' && showPosReconciliation) {
         onRouteChange(POS_RECONCILIATION_ROUTE);
+      } else if (tab === 'cash-book' && showCashBook) {
+        onRouteChange(CASH_BOOK_REPORT_ROUTE);
       } else if (route && isReportsSubRoute(route)) {
         onRouteChange(ROUTES.reports);
       }
@@ -346,6 +359,15 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
     {
       heading: 'Finance',
       items: [
+        ...(showCashBook
+          ? [
+              {
+                id: 'cash-book',
+                label: 'Cash Book',
+                concept: 'daily-cash-book',
+              } satisfies ReportsNavItem<ReportsTab>,
+            ]
+          : []),
         ...(can(principalFor(userRole), 'finance.viewProfitLoss')
           ? [
               {
@@ -494,6 +516,13 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
 
           {activeTab === 'pos-reconciliation' && showPosReconciliation && (
             <PosReconciliationPanel
+              selectedStation={selectedStation}
+              route={route}
+              onRouteChange={onRouteChange}
+            />
+          )}
+          {activeTab === 'cash-book' && showCashBook && (
+            <CashBookReportPanel
               selectedStation={selectedStation}
               route={route}
               onRouteChange={onRouteChange}

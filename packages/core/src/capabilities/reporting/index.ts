@@ -51,3 +51,6 @@ export * from './party-balances/backfill-party-balance-snapshots.js';
 export * from './daily-debtors-payables/ports.js';
 export * from './daily-debtors-payables/compose.js';
 export * from './daily-debtors-payables/get-daily-debtors-payables.js';
+export * from './cash-book/ports.js';
+export * from './cash-book/compose.js';
+export * from './cash-book/get-cash-book-report.js';

@@ -96,6 +96,8 @@ import type {
   DebtorsAgeingReport,
   CreditorsAgeingReport,
   DailyDebtorsPayablesReport,
+  CashBookReport,
+  CashBookReportFilters,
 } from '@pump/shared';
 
 /**
@@ -265,6 +267,17 @@ export const queryKeys = {
       filters?.mode ?? '',
       filters?.terminalId ?? '',
     ] as const,
+  cashBookReport: (stationId: string, from: string, to: string, filters?: CashBookReportFilters) =>
+    [
+      'cash-book-report',
+      stationId,
+      from,
+      to,
+      filters?.accountId ?? '',
+      filters?.entryType ?? '',
+      filters?.voucherType ?? '',
+    ] as const,
+  cashBookReportPrefix: () => ['cash-book-report'] as const,
   decantationReport: (stationId: string, from: string, to: string) =>
     ['decantation-report', stationId, from, to] as const,
   productSalesReport: (
@@ -1044,6 +1057,25 @@ export function useDailyCashBook(
     queryKey: queryKeys.dailyCashBook(stationId ?? '', date),
     queryFn: () => financeSvc.getDailyCashBook(stationId!, date),
     enabled: !!stationId && !!date,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+export function useCashBookReport(
+  params: {
+    stationId: string | null | undefined;
+    from: string;
+    to: string;
+  } & CashBookReportFilters,
+  options?: Options<CashBookReport>,
+) {
+  const { stationId, from, to, accountId, entryType, voucherType } = params;
+  const filters = { accountId, entryType, voucherType };
+  return useQuery({
+    queryKey: queryKeys.cashBookReport(stationId ?? '', from, to, filters),
+    queryFn: () => financeSvc.getCashBookReport({ stationId: stationId!, from, to, filters }),
+    enabled: !!stationId && !!from && !!to,
     ...TIER.operational,
     ...options,
   });
@@ -2116,6 +2148,8 @@ export function useInvalidateOperational() {
       inv(['shift-cash-variance-report']),
       // POS Reconciliation reads closed-shift summaries, terminal entries & settlements.
       inv(['pos-reconciliation-report']),
+      // Cash Book reads office money and shift cash from the station ledger.
+      inv(['cash-book-report']),
       // Decantation Report: measurements and invoice settlement move it.
       inv(['decantation-report']),
       // Product-wise Sales: closing shifts and product sales move it.
