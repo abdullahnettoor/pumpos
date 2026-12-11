@@ -70,6 +70,8 @@ import type {
   AccessDocument,
   DesktopDownloads,
   AttendantHandoverReport,
+  PosReconciliationFilters,
+  PosReconciliationReport,
   ShiftCashVarianceFilters,
   ShiftCashVarianceReport,
   AttendantReportFilters,
@@ -247,6 +249,21 @@ export const queryKeys = {
       filters?.attendantId ?? '',
       filters?.duId ?? '',
       filters?.varianceOnly ?? false,
+    ] as const,
+  posReconciliationReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: PosReconciliationFilters,
+  ) =>
+    [
+      'pos-reconciliation-report',
+      stationId,
+      from,
+      to,
+      filters?.settledTo ?? '',
+      filters?.mode ?? '',
+      filters?.terminalId ?? '',
     ] as const,
   decantationReport: (stationId: string, from: string, to: string) =>
     ['decantation-report', stationId, from, to] as const,
@@ -1686,6 +1703,36 @@ export function useShiftCashVarianceReport(
   });
 }
 
+export function usePosReconciliationReport(
+  filters: PosReconciliationFilters & {
+    stationId: string | null | undefined;
+    from?: string;
+    to?: string;
+  },
+  options?: Options<PosReconciliationReport>,
+) {
+  const { stationId, from = '', to = '', settledTo, mode, terminalId } = filters;
+  return useQuery({
+    queryKey: queryKeys.posReconciliationReport(stationId ?? '', from, to, {
+      settledTo,
+      mode,
+      terminalId,
+    }),
+    queryFn: () =>
+      shiftService.getPosReconciliationReport({
+        stationId: stationId!,
+        from,
+        to,
+        settledTo,
+        mode,
+        terminalId,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
 /**
  * Product-wise Sales Report over a Business-Date range (R01, #735).
  * Operational tier (15s, not persisted): open days and POS product sales move
@@ -2067,6 +2114,8 @@ export function useInvalidateOperational() {
       inv(['attendant-handover-report']),
       // Shift Cash Variance reads closed-shift summaries & denomination counts.
       inv(['shift-cash-variance-report']),
+      // POS Reconciliation reads closed-shift summaries, terminal entries & settlements.
+      inv(['pos-reconciliation-report']),
       // Decantation Report: measurements and invoice settlement move it.
       inv(['decantation-report']),
       // Product-wise Sales: closing shifts and product sales move it.

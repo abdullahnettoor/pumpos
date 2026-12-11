@@ -23,6 +23,8 @@ import {
   AccessDocument,
   DesktopDownloads,
   AttendantHandoverReport,
+  PosReconciliationFilters,
+  PosReconciliationReport,
   ShiftCashVarianceFilters,
   ShiftCashVarianceReport,
   AttendantReportFilters,
@@ -1150,6 +1152,25 @@ export class CloudShiftService {
     if (filters.duId) query.set('duId', filters.duId);
     if (filters.varianceOnly) query.set('varianceOnly', 'true');
     return request<ShiftCashVarianceReport>(`/reports/shift-cash-variance?${query.toString()}`);
+  }
+
+  /** POS Collection & Reconciliation Report (R08, behind `reports.wave4`). */
+  async getPosReconciliationReport(
+    filters: PosReconciliationFilters & {
+      stationId: string;
+      from: string;
+      to: string;
+    },
+  ): Promise<PosReconciliationReport> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    if (filters.settledTo) query.set('settledTo', filters.settledTo);
+    if (filters.mode) query.set('mode', filters.mode);
+    if (filters.terminalId) query.set('terminalId', filters.terminalId);
+    return request<PosReconciliationReport>(`/reports/pos-reconciliation?${query.toString()}`);
   }
 
   /** Product-wise Sales report (R01, behind `reports.wave1`). */

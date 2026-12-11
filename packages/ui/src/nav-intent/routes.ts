@@ -1,4 +1,10 @@
-import type { PermissionId, ShiftCashVarianceFilters } from '@pump/shared';
+import {
+  POS_MODES,
+  type PermissionId,
+  type PosMode,
+  type PosReconciliationFilters,
+  type ShiftCashVarianceFilters,
+} from '@pump/shared';
 import type { IconName } from '../pump-ds/icon/registry.js';
 import { CONCEPT_ICON } from '../pump-ds/icon/concepts.js';
 import type { NavIntent } from './store.js';
@@ -266,6 +272,58 @@ export function parseTankVariationRoute(path: string): TankVariationRouteFilters
     to: hasRange ? to : undefined,
     tankId: params.get('tankId') || undefined,
     productId: params.get('productId') || undefined,
+  };
+}
+
+export interface PosReconciliationRouteFilters extends PosReconciliationFilters {
+  from?: string;
+  to?: string;
+}
+
+export const POS_RECONCILIATION_ROUTE = `${ROUTES.reports}/pos-reconciliation`;
+
+/** POS collection & reconciliation sub-route with optional filters (#743). */
+export function posReconciliationRoute(filters?: PosReconciliationRouteFilters): string {
+  if (!filters) return POS_RECONCILIATION_ROUTE;
+  const params = new URLSearchParams();
+  if (
+    filters.from &&
+    filters.to &&
+    isCalendarDate(filters.from) &&
+    isCalendarDate(filters.to) &&
+    filters.from <= filters.to
+  ) {
+    params.set('from', filters.from);
+    params.set('to', filters.to);
+  }
+  if (filters.settledTo && isCalendarDate(filters.settledTo)) {
+    params.set('settledTo', filters.settledTo);
+  }
+  if (filters.mode) params.set('mode', filters.mode);
+  if (filters.terminalId) params.set('terminalId', filters.terminalId);
+  const qs = params.toString();
+  return qs ? `${POS_RECONCILIATION_ROUTE}?${qs}` : POS_RECONCILIATION_ROUTE;
+}
+
+/** Parse a POS reconciliation path into validated filters, or null for another path. */
+export function parsePosReconciliationRoute(path: string): PosReconciliationRouteFilters | null {
+  const [bare, query = ''] = path.split('?');
+  if (bare !== POS_RECONCILIATION_ROUTE) return null;
+  const params = new URLSearchParams(query);
+  const from = params.get('from') ?? '';
+  const to = params.get('to') ?? '';
+  const hasRange = isCalendarDate(from) && isCalendarDate(to) && from <= to;
+  const settledTo = params.get('settledTo') ?? '';
+  const modeParam = params.get('mode') ?? '';
+  const mode = (POS_MODES as readonly string[]).includes(modeParam)
+    ? (modeParam as PosMode)
+    : undefined;
+  return {
+    from: hasRange ? from : undefined,
+    to: hasRange ? to : undefined,
+    settledTo: isCalendarDate(settledTo) ? settledTo : undefined,
+    mode,
+    terminalId: params.get('terminalId') || undefined,
   };
 }
 
