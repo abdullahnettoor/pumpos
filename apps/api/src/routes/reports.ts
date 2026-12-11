@@ -18,6 +18,7 @@ import {
   GetCashBookReport,
   GetDayBookReport,
   GetInsightsStockLoss,
+  GetIncomeReport,
   GetLedgerReport,
   GetProductSalesReport,
   GetReceivables,
@@ -50,6 +51,7 @@ import { DrizzlePosReconciliationReader } from '../infra/repositories/pos-reconc
 import { DrizzleCashBookReportReader } from '../infra/repositories/cash-book-report-repositories.js';
 import { DrizzleDayBookReportReader } from '../infra/repositories/day-book-report-repositories.js';
 import { DrizzleExpenseReportReader } from '../infra/repositories/expense-report-repositories.js';
+import { DrizzleIncomeReportReader } from '../infra/repositories/income-report-repositories.js';
 import { DrizzleShiftCashVarianceReader } from '../infra/repositories/shift-cash-variance-repositories.js';
 import { DrizzleDecantationReportReader } from '../infra/repositories/decantation-report-repositories.js';
 import { DrizzleDebtorsAgeingReader } from '../infra/repositories/debtors-ageing-repositories.js';
@@ -657,6 +659,42 @@ reportsRouter.get('/expense', featureFlagGuard('reports.wave6'), async (c) => {
   const type = c.req.query('type') || undefined;
   const result = await new GetExpenseReport({
     reader: new DrizzleExpenseReportReader(c.var.db),
+  }).execute(
+    {
+      stationId,
+      from: c.req.query('from') ?? '',
+      to: c.req.query('to') ?? '',
+      headId: c.req.query('headId') || undefined,
+      type: type as HeadNature | undefined,
+      fundingAccountId: c.req.query('fundingAccountId') || undefined,
+    },
+    buildContext(user, { stationId }),
+  );
+
+  return sendResult(c, result);
+});
+
+/**
+ * GET /api/reports/income?stationId=&from=&to=&headId=&type=&fundingAccountId=
+ *
+ * Income Report (R13, #748): Income by head with taxable, GST and total;
+ * Direct / Indirect / Grand totals, Funding Account totals, and filters.
+ * Office Records are scoped by inclusive Entry Date. Behind `reports.wave6`.
+ * Read-only; roles: Owner, Manager, Accountant (`reports.view`).
+ */
+reportsRouter.get('/income', featureFlagGuard('reports.wave6'), async (c) => {
+  const user = c.var.user;
+  const scope = requireStationRead(
+    c,
+    'reports.view',
+    'Insufficient permissions to view Income Report',
+  );
+  if (scope instanceof Response) return scope;
+  const { stationId } = scope;
+
+  const type = c.req.query('type') || undefined;
+  const result = await new GetIncomeReport({
+    reader: new DrizzleIncomeReportReader(c.var.db),
   }).execute(
     {
       stationId,

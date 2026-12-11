@@ -18,6 +18,7 @@ export * from './types/shift-cash-variance.js';
 export * from './types/decantation-report.js';
 export * from './types/product-sales-report.js';
 export * from './types/expense-report.js';
+export * from './types/income-report.js';
 export * from './types/stock-statement-report.js';
 export * from './types/tank-variation-report.js';
 export * from './types/business-day-list.js';

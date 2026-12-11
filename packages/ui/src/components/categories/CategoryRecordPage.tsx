@@ -502,6 +502,10 @@ export const CategoryRecordPage: React.FC<CategoryRecordPageProps> = ({
                   { queryKey: queryKeys.expenseReportPrefix() },
                   { throwOnError: true },
                 ),
+                qc.invalidateQueries(
+                  { queryKey: queryKeys.incomeReportPrefix() },
+                  { throwOnError: true },
+                ),
               ]),
             'Category saved.',
           );

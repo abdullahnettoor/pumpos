@@ -11,6 +11,7 @@ import {
   POS_RECONCILIATION_ROUTE,
   CASH_BOOK_REPORT_ROUTE,
   EXPENSE_REPORT_ROUTE,
+  INCOME_REPORT_ROUTE,
   LEDGER_REPORT_ROUTE,
   PRODUCT_SALES_ROUTE,
   SHIFT_CASH_VARIANCE_ROUTE,
@@ -28,6 +29,7 @@ import type { RouteNavigate } from '../nav-intent/useRoutePath.js';
 import type { NavIntent } from '../nav-intent/store.js';
 import { DsrListPanel } from './reports/DsrListPanel.js';
 import { ExpenseRegister } from './reports/ExpenseRegister.js';
+import { IncomeRegister } from './reports/IncomeRegister.js';
 import { LedgersReport } from './reports/LedgersReport.js';
 import { InvoicesPanel } from './reports/InvoicesPanel.js';
 import { GstReport } from './reports/gst/GstReport.js';
@@ -94,7 +96,8 @@ type ReportsTab =
   | 'daily-debtors-payables'
   | 'invoices'
   | 'gst'
-  | 'expense-register';
+  | 'expense-register'
+  | 'income-register';
 
 export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   selectedStation,
@@ -124,6 +127,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const showLedgerReport = isFeatureEnabled('reports.wave5') && canViewReports;
   const expenseReportWaveEnabled = isFeatureEnabled('reports.wave6');
   const showExpenseReport = expenseReportWaveEnabled && canViewReports;
+  const showIncomeReport = expenseReportWaveEnabled && canViewReports;
   const showExpenseRegister = !expenseReportWaveEnabled || canViewReports;
   /*
    * Two axes, as the server checks them. The Role must allow it, or the tab
@@ -142,6 +146,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const routePosReconciliation = !!route && parsePosReconciliationRoute(route) !== null;
   const routeCashBook = !!route && parseCashBookReportRoute(route) !== null;
   const routeExpenseReport = !!route && (route.split('?')[0] ?? '') === EXPENSE_REPORT_ROUTE;
+  const routeIncomeReport = !!route && (route.split('?')[0] ?? '') === INCOME_REPORT_ROUTE;
   const routeLedgerReport = !!route && (route.split('?')[0] ?? '') === LEDGER_REPORT_ROUTE;
   const routeHiddenReport =
     !!route &&
@@ -153,6 +158,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
     !(routePosReconciliation && showPosReconciliation) &&
     !(routeCashBook && showCashBook) &&
     !(routeExpenseReport && showExpenseReport) &&
+    !(routeIncomeReport && showIncomeReport) &&
     !(routeLedgerReport && showLedgerReport);
   useEffect(() => {
     if (routeHiddenReport && onRouteChange) {
@@ -178,19 +184,22 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
                   ? 'cash-book'
                   : routeExpenseReport && showExpenseReport
                     ? 'expense-register'
-                    : routeLedgerReport && showLedgerReport
-                      ? 'ledger-report'
-                      : (selectedTab === 'product-sales' && !showProductSales) ||
-                          (selectedTab === 'stock-statement' && !showStockStatement) ||
-                          (selectedTab === 'tank-variation' && !showTankVariation) ||
-                          (selectedTab === 'shift-cash-variance' && !showShiftCashVariance) ||
-                          (selectedTab === 'pos-reconciliation' && !showPosReconciliation) ||
-                          (selectedTab === 'cash-book' && !showCashBook) ||
-                          (selectedTab === 'day-book' && !showDayBook) ||
-                          (selectedTab === 'expense-register' && !showExpenseRegister) ||
-                          (selectedTab === 'ledger-report' && !showLedgerReport)
-                        ? 'daily-dssr'
-                        : selectedTab;
+                    : routeIncomeReport && showIncomeReport
+                      ? 'income-register'
+                      : routeLedgerReport && showLedgerReport
+                        ? 'ledger-report'
+                        : (selectedTab === 'product-sales' && !showProductSales) ||
+                            (selectedTab === 'stock-statement' && !showStockStatement) ||
+                            (selectedTab === 'tank-variation' && !showTankVariation) ||
+                            (selectedTab === 'shift-cash-variance' && !showShiftCashVariance) ||
+                            (selectedTab === 'pos-reconciliation' && !showPosReconciliation) ||
+                            (selectedTab === 'cash-book' && !showCashBook) ||
+                            (selectedTab === 'day-book' && !showDayBook) ||
+                            (selectedTab === 'expense-register' && !showExpenseRegister) ||
+                            (selectedTab === 'income-register' && !showIncomeReport) ||
+                            (selectedTab === 'ledger-report' && !showLedgerReport)
+                          ? 'daily-dssr'
+                          : selectedTab;
   const setActiveTab = (tab: ReportsTab) => {
     clearNavIntent();
     setSelectedTab(tab);
@@ -209,6 +218,8 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
         onRouteChange(CASH_BOOK_REPORT_ROUTE);
       } else if (tab === 'expense-register' && showExpenseReport) {
         onRouteChange(EXPENSE_REPORT_ROUTE);
+      } else if (tab === 'income-register' && showIncomeReport) {
+        onRouteChange(INCOME_REPORT_ROUTE);
       } else if (tab === 'ledger-report' && showLedgerReport) {
         onRouteChange(LEDGER_REPORT_ROUTE);
       } else if (route && isReportsSubRoute(route)) {
@@ -459,6 +470,15 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
               } satisfies ReportsNavItem<ReportsTab>,
             ]
           : []),
+        ...(showIncomeReport
+          ? [
+              {
+                id: 'income-register',
+                label: 'Income Report',
+                concept: 'income',
+              } satisfies ReportsNavItem<ReportsTab>,
+            ]
+          : []),
       ],
     },
   ];
@@ -550,6 +570,10 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
 
           {activeTab === 'expense-register' && showExpenseRegister && (
             <ExpenseRegister selectedStation={selectedStation} canViewReports={canViewReports} />
+          )}
+
+          {activeTab === 'income-register' && showIncomeReport && (
+            <IncomeRegister selectedStation={selectedStation} canViewReports={canViewReports} />
           )}
 
           {activeTab === 'attendant-handovers' && showAttendantReport && (

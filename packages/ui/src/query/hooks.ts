@@ -103,6 +103,8 @@ import type {
   DayBookReportFilters,
   ExpenseReport,
   ExpenseReportQuery,
+  IncomeReport,
+  IncomeReportQuery,
   LedgerReportData,
   LedgerType,
 } from '@pump/shared';
@@ -315,6 +317,22 @@ export const queryKeys = {
   ) =>
     [
       'expense-report',
+      stationId,
+      from,
+      to,
+      filters?.headId ?? '',
+      filters?.type ?? '',
+      filters?.fundingAccountId ?? '',
+    ] as const,
+  incomeReportPrefix: () => ['income-report'] as const,
+  incomeReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: Pick<IncomeReportQuery, 'headId' | 'type' | 'fundingAccountId'>,
+  ) =>
+    [
+      'income-report',
       stationId,
       from,
       to,
@@ -1886,6 +1904,38 @@ export function useExpenseReport(
 }
 
 /**
+ * Income Report over an inclusive Entry Date range (R13, #748).
+ * Operational tier (15s, not persisted); all figures come from `@pump/core`.
+ */
+export function useIncomeReport(
+  filters: Omit<Partial<IncomeReportQuery>, 'stationId'> & {
+    stationId: string | null | undefined;
+  },
+  options?: Options<IncomeReport>,
+) {
+  const { stationId, from = '', to = '', headId, type, fundingAccountId } = filters;
+  return useQuery({
+    queryKey: queryKeys.incomeReport(stationId ?? '', from, to, {
+      headId,
+      type,
+      fundingAccountId,
+    }),
+    queryFn: () =>
+      shiftService.getIncomeReport({
+        stationId: stationId!,
+        from,
+        to,
+        headId,
+        type,
+        fundingAccountId,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+/**
  * Product-wise Sales Report over a Business-Date range (R01, #735).
  * Operational tier (15s, not persisted): open days and POS product sales move
  * within a session.
@@ -2274,6 +2324,8 @@ export function useInvalidateOperational() {
       inv(['day-book-report']),
       // Expense Report reads Expenses, expense heads, and Funding Accounts.
       inv(queryKeys.expenseReportPrefix()),
+      // Income Report reads Income, income heads, and Funding Accounts.
+      inv(queryKeys.incomeReportPrefix()),
       // Ledger Report reads money, party, expense and income postings.
       inv(queryKeys.ledgerReportPrefix()),
       // Decantation Report: measurements and invoice settlement move it.

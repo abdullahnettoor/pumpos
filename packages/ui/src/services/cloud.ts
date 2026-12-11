@@ -32,6 +32,8 @@ import {
   DecantationReportFilters,
   ExpenseReport,
   ExpenseReportQuery,
+  IncomeReport,
+  IncomeReportQuery,
   ProductSalesQuery,
   ProductSalesReport,
   StockStatementQuery,
@@ -1192,6 +1194,19 @@ export class CloudShiftService {
     if (filters.type) query.set('type', filters.type);
     if (filters.fundingAccountId) query.set('fundingAccountId', filters.fundingAccountId);
     return request<ExpenseReport>(`/reports/expense?${query.toString()}`);
+  }
+
+  /** Income Report (R13, behind `reports.wave6`). */
+  async getIncomeReport(filters: IncomeReportQuery): Promise<IncomeReport> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    if (filters.headId) query.set('headId', filters.headId);
+    if (filters.type) query.set('type', filters.type);
+    if (filters.fundingAccountId) query.set('fundingAccountId', filters.fundingAccountId);
+    return request<IncomeReport>(`/reports/income?${query.toString()}`);
   }
 
   /** Product-wise Sales report (R01, behind `reports.wave1`). */

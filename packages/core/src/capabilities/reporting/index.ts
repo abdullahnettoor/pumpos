@@ -63,3 +63,6 @@ export * from './ledger-report/get-ledger-report.js';
 export * from './expense-report/ports.js';
 export * from './expense-report/compose.js';
 export * from './expense-report/get-expense-report.js';
+export * from './income-report/ports.js';
+export * from './income-report/compose.js';
+export * from './income-report/get-income-report.js';
