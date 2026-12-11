@@ -54,6 +54,7 @@ function saveFailure(err: any, what: string, fallback: string): FormErrorValue {
 async function invalidateMoney(qc: QueryClient, stationId: string | null) {
   await qc.invalidateQueries({ queryKey: queryKeys.financialAccounts(stationId ?? '') });
   await qc.invalidateQueries({ queryKey: queryKeys.fundingAccountsAll() });
+  void qc.invalidateQueries({ queryKey: queryKeys.incomeReportPrefix() });
   await qc.invalidateQueries({ queryKey: ['account-ledger'] });
   await qc.invalidateQueries({ queryKey: queryKeys.dailyCashBookPrefix() });
   void qc.invalidateQueries({ queryKey: queryKeys.cashBookReportPrefix() });
@@ -158,6 +159,7 @@ export const NewAccountDrawer: React.FC<Omit<BaseDrawerProps, 'today'>> = ({
       onClose();
       await qc.invalidateQueries({ queryKey: queryKeys.financialAccounts(stationId ?? '') });
       await qc.invalidateQueries({ queryKey: queryKeys.fundingAccountsAll() });
+      void qc.invalidateQueries({ queryKey: queryKeys.incomeReportPrefix() });
       void qc.invalidateQueries({ queryKey: queryKeys.cashBookReportPrefix() });
       toast.success('Account created.');
     } catch (err: any) {
