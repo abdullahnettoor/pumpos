@@ -54,3 +54,6 @@ export * from './daily-debtors-payables/get-daily-debtors-payables.js';
 export * from './cash-book/ports.js';
 export * from './cash-book/compose.js';
 export * from './cash-book/get-cash-book-report.js';
+export * from './day-book/ports.js';
+export * from './day-book/compose.js';
+export * from './day-book/get-day-book-report.js';

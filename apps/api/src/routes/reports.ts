@@ -15,6 +15,7 @@ import {
   GetPayables,
   GetPosReconciliation,
   GetCashBookReport,
+  GetDayBookReport,
   GetInsightsStockLoss,
   GetProductSalesReport,
   GetReceivables,
@@ -32,6 +33,7 @@ import {
   redactTankVariationReport,
   isValidBusinessDate,
   resolveBusinessDate,
+  redactDayBookReport,
   type PosMode,
 } from '@pump/shared';
 import { buildContext } from '../infra/context.js';
@@ -42,6 +44,7 @@ import { featureFlagGuard } from '../infra/feature-flag-guard.js';
 import { DrizzleAttendantHandoverReportReader } from '../infra/repositories/attendant-report-repositories.js';
 import { DrizzlePosReconciliationReader } from '../infra/repositories/pos-reconciliation-repositories.js';
 import { DrizzleCashBookReportReader } from '../infra/repositories/cash-book-report-repositories.js';
+import { DrizzleDayBookReportReader } from '../infra/repositories/day-book-report-repositories.js';
 import { DrizzleShiftCashVarianceReader } from '../infra/repositories/shift-cash-variance-repositories.js';
 import { DrizzleDecantationReportReader } from '../infra/repositories/decantation-report-repositories.js';
 import { DrizzleDebtorsAgeingReader } from '../infra/repositories/debtors-ageing-repositories.js';
@@ -777,5 +780,37 @@ reportsRouter.get('/cash-book', featureFlagGuard('reports.wave5'), async (c) => 
     },
     buildContext(user, { stationId: scope.stationId }),
   );
+  return sendResult(c, result);
+});
+
+/** R17 Day Book: every voucher for one sales-day/calendar-date join. */
+reportsRouter.get('/day-book', featureFlagGuard('reports.wave5'), async (c) => {
+  const user = c.var.user;
+  const scope = requireStationRead(c, 'reports.view', 'Insufficient permissions to view Day Book');
+  if (scope instanceof Response) return scope;
+  const date = c.req.query('date') ?? '';
+  if (!isValidBusinessDate(date)) {
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid Day Book date' } },
+      400,
+    );
+  }
+  const clock = await loadStationClock(c.var.db, user.organizationId, scope.stationId);
+  if (!clock) return stationNotFound(c);
+  const voucherParam = c.req.query('voucherType') || undefined;
+  const result = await new GetDayBookReport(new DrizzleDayBookReportReader(c.var.db)).execute(
+    {
+      stationId: scope.stationId,
+      date,
+      voucherType: voucherParam,
+      party: c.req.query('party') || undefined,
+      accountId: c.req.query('accountId') || undefined,
+      accountName: c.req.query('accountName') || undefined,
+    },
+    buildContext(user, { stationId: scope.stationId, ...clock }),
+  );
+  if (result.success && !can(user, 'purchases.viewCosts')) {
+    return sendResult(c, { ...result, data: redactDayBookReport(result.data, user) });
+  }
   return sendResult(c, result);
 });
