@@ -6,6 +6,7 @@ import { cleanup, fireEvent, screen } from '@testing-library/react';
 import type { ExpenseReport } from '@pump/shared';
 import { renderWithProviders } from '../../test/renderWithProviders.js';
 import { formatMoney } from '../../utils/format.js';
+import { __setFeatureFlagOverridesForTests } from '../../utils/featureFlags.js';
 
 const mocks = vi.hoisted(() => ({
   expenseReport: vi.fn(),
@@ -18,6 +19,10 @@ vi.mock('../../query/hooks.js', async (importOriginal) => ({
   useExpenseReport: mocks.expenseReport,
   useExpenseCategories: mocks.expenseCategories,
   useFundingAccounts: mocks.fundingAccounts,
+}));
+
+vi.mock('../expenses/CategoryAnalytics.js', () => ({
+  CategoryAnalytics: () => <div>Existing expense register</div>,
 }));
 
 const { ExpenseRegister } = await import('./ExpenseRegister.js');
@@ -104,6 +109,7 @@ function queryResult(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  __setFeatureFlagOverridesForTests('reports.wave6');
   mocks.expenseReport.mockReturnValue(queryResult());
   mocks.expenseCategories.mockReturnValue({
     data: [
@@ -122,6 +128,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  __setFeatureFlagOverridesForTests(undefined);
 });
 
 describe('ExpenseRegister', () => {
@@ -202,5 +209,13 @@ describe('ExpenseRegister', () => {
     expect(screen.getByRole('alert').textContent).toContain("Couldn't load expense report");
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
     expect(screen.queryByText('No expenses')).toBeNull();
+  });
+
+  it('keeps the existing Expense register unchanged until reports.wave6 is enabled', () => {
+    __setFeatureFlagOverridesForTests(undefined);
+    renderWithProviders(<ExpenseRegister selectedStation={{ id: 'st-1' }} />);
+    expect(screen.getByText('Existing expense register')).toBeTruthy();
+    expect(screen.queryByLabelText('Head')).toBeNull();
+    expect(mocks.expenseReport).not.toHaveBeenCalled();
   });
 });

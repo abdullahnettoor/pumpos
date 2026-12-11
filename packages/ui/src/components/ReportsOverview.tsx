@@ -185,7 +185,6 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
                           (selectedTab === 'pos-reconciliation' && !showPosReconciliation) ||
                           (selectedTab === 'cash-book' && !showCashBook) ||
                           (selectedTab === 'day-book' && !showDayBook) ||
-                          (selectedTab === 'expense-register' && !showExpenseReport) ||
                           (selectedTab === 'ledger-report' && !showLedgerReport)
                         ? 'daily-dssr'
                         : selectedTab;
@@ -448,15 +447,11 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
       heading: 'Tax & registers',
       items: [
         { id: 'gst', label: 'GST', concept: 'gst' },
-        ...(showExpenseReport
-          ? [
-              {
-                id: 'expense-register',
-                label: 'Expense Report',
-                concept: 'expense-register',
-              } satisfies ReportsNavItem<ReportsTab>,
-            ]
-          : []),
+        {
+          id: 'expense-register',
+          label: showExpenseReport ? 'Expense Report' : 'Expense register',
+          concept: 'expense-register',
+        },
       ],
     },
   ];
@@ -546,7 +541,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
             />
           )}
 
-          {activeTab === 'expense-register' && showExpenseReport && (
+          {activeTab === 'expense-register' && (
             <ExpenseRegister selectedStation={selectedStation} />
           )}
 

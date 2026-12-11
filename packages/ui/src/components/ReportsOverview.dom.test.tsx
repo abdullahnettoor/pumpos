@@ -93,6 +93,7 @@ describe('Reports sub-navigation (#540)', () => {
         'Invoices',
         'Tax & registers',
         'GST',
+        'Expense register',
       ].join(''),
     );
   });
@@ -549,6 +550,7 @@ describe('Reports → Expense Report & feature flag (R12, #747)', () => {
       />,
     );
     expect(item(/Expense Report/)).toBeNull();
+    expect(item(/Expense register/i)).toBeTruthy();
     expect(item('DSR')!.getAttribute('aria-current')).toBe('page');
     expect(onRouteChange).toHaveBeenCalledWith('/reports', { replace: true });
   });

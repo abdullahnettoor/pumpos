@@ -19,8 +19,10 @@ import { ReportRangeBar } from './ReportRangeBar.js';
 import { useExpenseCategories, useExpenseReport, useFundingAccounts } from '../../query/hooks.js';
 import { exportCsv, type CsvColumn } from '../../services/exportCsv.js';
 import { generateExpenseReportPdf } from '../../services/reports/expenseReportPdf.js';
+import { CategoryAnalytics } from '../expenses/CategoryAnalytics.js';
 import { useRunTask } from '../../utils/runTask.js';
 import { formatMoney, formatPercent } from '../../utils/format.js';
+import { isFeatureEnabled } from '../../utils/featureFlags.js';
 
 export interface ExpenseRegisterProps {
   selectedStation: { id: string; name?: string; settings?: Record<string, unknown> } | null;
@@ -77,8 +79,8 @@ const ACCOUNT_COLUMNS: TableColumn<{
 
 const fileStem = (from: string, to: string): string => `Expense_Report_${from}_${to}`;
 
-/** R12 Expense Report (#747), hidden behind `reports.wave6`. */
-export const ExpenseRegister: React.FC<ExpenseRegisterProps> = ({ selectedStation }) => {
+/** R12 Expense Report (#747); the shared legacy view stays in place until `reports.wave6`. */
+const ExpenseReportRegister: React.FC<ExpenseRegisterProps> = ({ selectedStation }) => {
   const runTask = useRunTask();
   const timeZone =
     typeof selectedStation?.settings?.timezone === 'string'
@@ -285,3 +287,11 @@ export const ExpenseRegister: React.FC<ExpenseRegisterProps> = ({ selectedStatio
     </div>
   );
 };
+
+/** Existing Expense register until Wave 6; R12 Expense Report once `reports.wave6` is on. */
+export const ExpenseRegister: React.FC<ExpenseRegisterProps> = ({ selectedStation }) =>
+  isFeatureEnabled('reports.wave6') ? (
+    <ExpenseReportRegister selectedStation={selectedStation} />
+  ) : (
+    <CategoryAnalytics selectedStation={selectedStation} />
+  );
