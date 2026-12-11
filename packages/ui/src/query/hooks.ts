@@ -101,6 +101,8 @@ import type {
   CashBookReportFilters,
   DayBookReport,
   DayBookReportFilters,
+  LedgerReportData,
+  LedgerType,
 } from '@pump/shared';
 
 /**
@@ -292,6 +294,14 @@ export const queryKeys = {
       filters?.accountName ?? '',
     ] as const,
   dayBookReportPrefix: () => ['day-book-report'] as const,
+  ledgerReport: (
+    stationId: string,
+    ledgerType: LedgerType,
+    ledgerId: string,
+    from: string,
+    to: string,
+  ) => ['ledger-report', stationId, ledgerType, ledgerId, from, to] as const,
+  ledgerReportPrefix: () => ['ledger-report'] as const,
   decantationReport: (stationId: string, from: string, to: string) =>
     ['decantation-report', stationId, from, to] as const,
   productSalesReport: (
@@ -1108,6 +1118,33 @@ export function useDayBookReport(
     queryKey: queryKeys.dayBookReport(stationId ?? '', date, filters),
     queryFn: () => financeSvc.getDayBookReport({ stationId: stationId!, date, filters }),
     enabled: !!stationId && !!date,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+export function useLedgerReport(
+  params: {
+    stationId: string | null | undefined;
+    ledgerType: LedgerType;
+    ledgerId: string;
+    from: string;
+    to: string;
+  },
+  options?: Options<LedgerReportData>,
+) {
+  const { stationId, ledgerType, ledgerId, from, to } = params;
+  return useQuery({
+    queryKey: queryKeys.ledgerReport(stationId ?? '', ledgerType, ledgerId, from, to),
+    queryFn: () =>
+      financeSvc.getLedgerReport({
+        stationId: stationId!,
+        ledgerType,
+        ledgerId,
+        from,
+        to,
+      }),
+    enabled: !!stationId && !!ledgerId && !!from && !!to,
     ...TIER.operational,
     ...options,
   });
@@ -2184,6 +2221,8 @@ export function useInvalidateOperational() {
       inv(['cash-book-report']),
       // Day Book joins forecourt sales and office/stock vouchers for one date.
       inv(['day-book-report']),
+      // Ledger Report reads money, party, expense and income postings.
+      inv(queryKeys.ledgerReportPrefix()),
       // Decantation Report: measurements and invoice settlement move it.
       inv(['decantation-report']),
       // Product-wise Sales: closing shifts and product sales move it.

@@ -35,6 +35,7 @@ import { AttendantHandoverReportPanel } from './reports/AttendantHandoverReportP
 import { PosReconciliationPanel } from './reports/PosReconciliationPanel.js';
 import { CashBookReportPanel } from './reports/CashBookReportPanel.js';
 import { DayBookReportPanel } from './reports/DayBookReportPanel.js';
+import { LedgerReportPanel } from './reports/LedgerReportPanel.js';
 import { ShiftCashVariancePanel } from './reports/ShiftCashVariancePanel.js';
 import { DecantationReportPanel } from './reports/DecantationReportPanel.js';
 import { ProductSalesPanel } from './reports/ProductSalesPanel.js';
@@ -82,6 +83,7 @@ type ReportsTab =
   | 'pos-reconciliation'
   | 'cash-book'
   | 'day-book'
+  | 'ledger-report'
   | 'decantations'
   | 'pnl'
   | 'ledger'
@@ -117,6 +119,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const showPosReconciliation = isFeatureEnabled('reports.wave4') && canViewReports;
   const showCashBook = isFeatureEnabled('reports.wave5') && canViewReports;
   const showDayBook = isFeatureEnabled('reports.wave5') && canViewReports;
+  const showLedgerReport = isFeatureEnabled('reports.wave5') && canViewReports;
   /*
    * Two axes, as the server checks them. The Role must allow it, or the tab
    * would 403 on click. A locked report still shows, with a lock (#605): the
@@ -170,7 +173,8 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
                       (selectedTab === 'shift-cash-variance' && !showShiftCashVariance) ||
                       (selectedTab === 'pos-reconciliation' && !showPosReconciliation) ||
                       (selectedTab === 'cash-book' && !showCashBook) ||
-                      (selectedTab === 'day-book' && !showDayBook)
+                      (selectedTab === 'day-book' && !showDayBook) ||
+                      (selectedTab === 'ledger-report' && !showLedgerReport)
                     ? 'daily-dssr'
                     : selectedTab;
   const setActiveTab = (tab: ReportsTab) => {
@@ -379,6 +383,15 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
               } satisfies ReportsNavItem<ReportsTab>,
             ]
           : []),
+        ...(showLedgerReport
+          ? [
+              {
+                id: 'ledger-report',
+                label: 'Ledger Report',
+                concept: 'ledgers',
+              } satisfies ReportsNavItem<ReportsTab>,
+            ]
+          : []),
         ...(can(principalFor(userRole), 'finance.viewProfitLoss')
           ? [
               {
@@ -541,6 +554,9 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
           )}
           {activeTab === 'day-book' && showDayBook && (
             <DayBookReportPanel selectedStation={selectedStation} />
+          )}
+          {activeTab === 'ledger-report' && showLedgerReport && (
+            <LedgerReportPanel selectedStation={selectedStation} />
           )}
 
           {activeTab === 'decantations' && can(principalFor(userRole), 'reports.view') && (

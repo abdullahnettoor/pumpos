@@ -17,6 +17,7 @@ import {
   GetCashBookReport,
   GetDayBookReport,
   GetInsightsStockLoss,
+  GetLedgerReport,
   GetProductSalesReport,
   GetReceivables,
   GetShiftCashVariance,
@@ -26,6 +27,7 @@ import {
   WritePartyBalanceSnapshot,
 } from '@pump/core';
 import {
+  LEDGER_TYPES,
   POS_MODES,
   can,
   redactStockLoss,
@@ -56,6 +58,7 @@ import {
   DrizzleInsightsStockLossReader,
 } from '../infra/repositories/insights-blocks-repositories.js';
 import { DrizzleInsightsSalesReader } from '../infra/repositories/insights-repositories.js';
+import { DrizzleLedgerReportReader } from '../infra/repositories/ledger-report-repositories.js';
 import { DrizzlePayablesReader } from '../infra/repositories/payables-repositories.js';
 import { DrizzleProductSalesReportReader } from '../infra/repositories/product-sales-report-repositories.js';
 import { DrizzleStockStatementReportReader } from '../infra/repositories/stock-statement-report-repositories.js';
@@ -65,7 +68,7 @@ import { isUuid } from '../infra/is-uuid.js';
 import { requireStationRead } from '../infra/station-read-guard.js';
 import { sendResult } from '../infra/send-result.js';
 import { writePolicyGuard } from '../infra/write-policy-guard.js';
-import { loadStationClock, stationNotFound } from '../infra/station-clock.js';
+import { loadStationClock, stationExistsInOrg, stationNotFound } from '../infra/station-clock.js';
 import { DrizzlePartyBalanceSnapshotRepository } from '../infra/repositories/party-balance-snapshot-repositories.js';
 import { runInTransaction } from '../infra/transaction.js';
 
@@ -778,6 +781,64 @@ reportsRouter.get('/cash-book', featureFlagGuard('reports.wave5'), async (c) => 
         | import('@pump/shared').CashBookVoucherType
         | undefined,
     },
+    buildContext(user, { stationId: scope.stationId }),
+  );
+  return sendResult(c, result);
+});
+
+/** R11 Ledger Report: one ledger with period opening, running balance and closing. */
+reportsRouter.get('/ledger', featureFlagGuard('reports.wave5'), async (c) => {
+  const user = c.var.user;
+  const scope = requireStationRead(c, 'reports.view', 'Insufficient permissions to view Ledger');
+  if (scope instanceof Response) return scope;
+
+  const ledgerType = LEDGER_TYPES.find((type) => type === (c.req.query('ledgerType') ?? ''));
+  const ledgerId = c.req.query('ledgerId') ?? '';
+  const from = c.req.query('from') ?? '';
+  const to = c.req.query('to') ?? '';
+
+  if (!isUuid(scope.stationId)) {
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid stationId' } },
+      400,
+    );
+  }
+  if (!ledgerType) {
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid ledgerType' } },
+      400,
+    );
+  }
+  if (!isUuid(ledgerId)) {
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid ledgerId' } },
+      400,
+    );
+  }
+  if (!isValidBusinessDate(from) || !isValidBusinessDate(to) || from > to) {
+    return c.json(
+      {
+        success: false,
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'from and to must be valid YYYY-MM-DD dates, with from <= to',
+        },
+      },
+      400,
+    );
+  }
+  if (
+    !(await stationExistsInOrg(c.var.db, user.organizationId, scope.stationId)) ||
+    (user.role !== 'Owner' && !user.assignedStationIds.includes(scope.stationId))
+  ) {
+    return c.json(
+      { success: false, error: { code: 'FORBIDDEN', message: 'No access to this station' } },
+      403,
+    );
+  }
+
+  const result = await new GetLedgerReport(new DrizzleLedgerReportReader(c.var.db)).execute(
+    { stationId: scope.stationId, ledgerType, ledgerId, from, to },
     buildContext(user, { stationId: scope.stationId }),
   );
   return sendResult(c, result);

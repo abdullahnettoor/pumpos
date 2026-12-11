@@ -43,6 +43,8 @@ import {
   CashBookReportFilters,
   DayBookReport,
   DayBookReportFilters,
+  LedgerReportData,
+  LedgerType,
   BusinessDayList,
   InsightsAttendantVariance,
   InsightsCreditHealth,
@@ -2444,6 +2446,23 @@ export class CloudFinanceService {
     if (params.filters?.accountId) qs.set('accountId', params.filters.accountId);
     if (params.filters?.accountName) qs.set('accountName', params.filters.accountName);
     return request<DayBookReport>(`/reports/day-book?${qs.toString()}`);
+  }
+
+  async getLedgerReport(params: {
+    stationId: string;
+    ledgerType: LedgerType;
+    ledgerId: string;
+    from: string;
+    to: string;
+  }): Promise<LedgerReportData> {
+    const qs = new URLSearchParams({
+      stationId: params.stationId,
+      ledgerType: params.ledgerType,
+      ledgerId: params.ledgerId,
+      from: params.from,
+      to: params.to,
+    });
+    return request<LedgerReportData>(`/reports/ledger?${qs.toString()}`);
   }
 
   /** Daily Cash Book: per-account opening / in / out / closing for a station calendar date. */
