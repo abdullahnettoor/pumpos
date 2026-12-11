@@ -1,8 +1,15 @@
 import { sql } from 'drizzle-orm';
 import type { DbClient } from '@pump/db';
 import type { LedgerReportReader, LedgerReportQuery } from '@pump/core';
-import { num, round2, type LedgerReportRow, type LedgerSection } from '@pump/shared';
+import {
+  formatShiftLabel,
+  num,
+  round2,
+  type LedgerReportRow,
+  type LedgerSection,
+} from '@pump/shared';
 import { onCustomerLedger } from '../customer-ledger-sql.js';
+import { shiftSequenceSql } from '../shift-sequence-sql.js';
 import { supplierSignedAmount } from '../supplier-ledger-sql.js';
 
 type RawRow = Record<string, unknown>;
@@ -41,13 +48,19 @@ function baseSection(
 }
 
 function mapSignedRows(rows: RawRow[], raisedBy: 'debit' | 'credit'): LedgerReportRow[] {
-  return rows.map((row) => ({
-    date: text(row.date),
-    voucherNo: text(row.voucherNo),
-    particulars: text(row.particulars, 'Ledger entry'),
-    ...(text(row.detail) ? { detail: text(row.detail) } : {}),
-    ...signedToDebitCredit(num(row.signedAmount), raisedBy),
-  }));
+  return rows.map((row) => {
+    const shiftLabel = formatShiftLabel(text(row.shiftBusinessDate), num(row.shiftSequence));
+    const detail = [shiftLabel ? `Shift ${shiftLabel}` : null, text(row.detail) || null].filter(
+      (value): value is string => !!value,
+    );
+    return {
+      date: text(row.date),
+      voucherNo: text(row.voucherNo),
+      particulars: text(row.particulars, 'Ledger entry'),
+      ...(detail.length ? { detail: detail.join(' · ') } : {}),
+      ...signedToDebitCredit(num(row.signedAmount), raisedBy),
+    };
+  });
 }
 
 function financialYearStart(date: string): string {
@@ -236,6 +249,8 @@ export class DrizzleLedgerReportReader implements LedgerReportReader {
             COALESCE(NULLIF(CASE WHEN sale_shift.id IS NOT NULL THEN sale_reference.document_number END, ''), '') AS "voucherNo",
             ct.transaction_type AS particulars,
             COALESCE(NULLIF(ct.notes, ''), NULLIF(cv.registration_number, '')) AS detail,
+            shift_day.business_date AS "shiftBusinessDate",
+            ${shiftSequenceSql('s')} AS "shiftSequence",
             CASE WHEN ct.transaction_type = 'Collection' THEN -ct.amount ELSE ct.amount END::text AS "signedAmount",
             1::int AS sort_order
           FROM customer_transactions ct
@@ -244,6 +259,12 @@ export class DrizzleLedgerReportReader implements LedgerReportReader {
             AND bd.station_id = ${query.stationId}::uuid
           LEFT JOIN customer_vehicles cv ON cv.id = ct.vehicle_id
             AND cv.organization_id = ${query.organizationId}::uuid
+          LEFT JOIN shifts s ON s.id = ct.shift_id
+            AND s.organization_id = ${query.organizationId}::uuid
+            AND s.station_id = ${query.stationId}::uuid
+          LEFT JOIN business_days shift_day ON shift_day.id = s.business_day_id
+            AND shift_day.organization_id = ${query.organizationId}::uuid
+            AND shift_day.station_id = ${query.stationId}::uuid
           LEFT JOIN sales sale_reference ON sale_reference.id = ct.reference_id
             AND ct.reference_type = 'SALE'
           LEFT JOIN shifts sale_shift ON sale_shift.id = sale_reference.shift_id
@@ -265,6 +286,8 @@ export class DrizzleLedgerReportReader implements LedgerReportReader {
               NULLIF(c.payment_method, ''),
               NULLIF(c.notes, '')
             ) AS detail,
+            NULL::varchar AS "shiftBusinessDate",
+            NULL::int AS "shiftSequence",
             (-c.amount)::text AS "signedAmount",
             2::int AS sort_order
           FROM collections c
@@ -277,7 +300,15 @@ export class DrizzleLedgerReportReader implements LedgerReportReader {
             AND c.entry_date >= ${query.from}
             AND c.entry_date <= ${query.to}
         )
-        SELECT id, date, "voucherNo", particulars, detail, "signedAmount"
+        SELECT
+          id,
+          date,
+          "voucherNo",
+          particulars,
+          detail,
+          "shiftBusinessDate",
+          "shiftSequence",
+          "signedAmount"
         FROM entries
         ORDER BY date, "createdAt", sort_order, id
       `) as unknown as Promise<RawRow[]>,

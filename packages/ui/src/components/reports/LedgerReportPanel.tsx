@@ -108,6 +108,12 @@ function tableColumns(l: LedgerSection): TableColumn<LedgerReportRow>[] {
       header: l.columns.balance,
       kind: 'money',
       value: (r) => r.balance ?? 0,
+      text: (r) => formatMoney(r.balance ?? 0),
+      cell: (r) => (
+        <span className={(r.balance ?? 0) < 0 ? 'text-danger-fg' : 'text-ink-strong'}>
+          {formatMoney(r.balance ?? 0)}
+        </span>
+      ),
       total: false,
       sortable: false,
     },
