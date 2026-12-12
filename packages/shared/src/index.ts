@@ -80,3 +80,4 @@ export * from './utils/quantity-label.js';
 export * from './utils/sales-headline.js';
 export * from './utils/dssr-range-kpis.js';
 export * from './utils/head-nature.js';
+export * from './types/profit-loss-report.js';

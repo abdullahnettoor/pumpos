@@ -34,6 +34,7 @@ import {
   ExpenseReportQuery,
   IncomeReport,
   IncomeReportQuery,
+  ProfitLossStatementReport,
   ProductSalesQuery,
   ProductSalesReport,
   StockStatementQuery,
@@ -1207,6 +1208,16 @@ export class CloudShiftService {
     if (filters.type) query.set('type', filters.type);
     if (filters.fundingAccountId) query.set('fundingAccountId', filters.fundingAccountId);
     return request<IncomeReport>(`/reports/income?${query.toString()}`);
+  }
+
+  /** Profit & Loss statement report (R16, behind `reports.wave6`, Owner-only). */
+  async getProfitLossReport(
+    stationId: string,
+    from: string,
+    to: string,
+  ): Promise<ProfitLossStatementReport> {
+    const query = new URLSearchParams({ stationId, from, to });
+    return request<ProfitLossStatementReport>(`/reports/profit-loss?${query.toString()}`);
   }
 
   /** Product-wise Sales report (R01, behind `reports.wave1`). */

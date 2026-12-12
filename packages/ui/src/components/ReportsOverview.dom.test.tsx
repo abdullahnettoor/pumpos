@@ -627,3 +627,43 @@ describe('Reports → Income Report & feature flag (R13, #748)', () => {
     expect(screen.getByRole('button', { name: /Report period/ })).toBeTruthy();
   });
 });
+
+describe('Reports → Profit & Loss report & feature flag (R16, #749)', () => {
+  it('redirects bookmarked /reports/profit-loss to Reports overview when reports.wave6 is off', () => {
+    const onRouteChange = vi.fn();
+    renderWithProviders(
+      <ReportsOverview
+        selectedStation={station}
+        userRole="Owner"
+        route="/reports/profit-loss"
+        onRouteChange={onRouteChange}
+      />,
+    );
+    expect(item('DSR')!.getAttribute('aria-current')).toBe('page');
+    expect(onRouteChange).toHaveBeenCalledWith('/reports', { replace: true });
+  });
+
+  it('opens Profit & Loss report from /reports/profit-loss for Owner when reports.wave6 is enabled', () => {
+    __setFeatureFlagOverridesForTests('reports.wave6');
+    renderWithProviders(
+      <ReportsOverview selectedStation={station} userRole="Owner" route="/reports/profit-loss" />,
+    );
+    expect(item(/Profit & loss/)!.getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('button', { name: /Report period/ })).toBeTruthy();
+  });
+
+  it('redirects /reports/profit-loss for non-Owner roles even when reports.wave6 is enabled', () => {
+    __setFeatureFlagOverridesForTests('reports.wave6');
+    const onRouteChange = vi.fn();
+    renderWithProviders(
+      <ReportsOverview
+        selectedStation={station}
+        userRole="Manager"
+        route="/reports/profit-loss"
+        onRouteChange={onRouteChange}
+      />,
+    );
+    expect(item(/Profit & loss/)).toBeNull();
+    expect(onRouteChange).toHaveBeenCalledWith('/reports', { replace: true });
+  });
+});

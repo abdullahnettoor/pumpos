@@ -21,6 +21,7 @@ import {
   GetIncomeReport,
   GetLedgerReport,
   GetProductSalesReport,
+  GetProfitLossReport,
   GetReceivables,
   GetShiftCashVariance,
   GetStockStatementReport,
@@ -48,6 +49,7 @@ import { requireCapabilityGuard } from '../infra/capability-guard.js';
 import { featureFlagGuard } from '../infra/feature-flag-guard.js';
 import { DrizzleAttendantHandoverReportReader } from '../infra/repositories/attendant-report-repositories.js';
 import { DrizzlePosReconciliationReader } from '../infra/repositories/pos-reconciliation-repositories.js';
+import { DrizzleProfitLossReportReader } from '../infra/repositories/profit-loss-report-repositories.js';
 import { DrizzleCashBookReportReader } from '../infra/repositories/cash-book-report-repositories.js';
 import { DrizzleDayBookReportReader } from '../infra/repositories/day-book-report-repositories.js';
 import { DrizzleExpenseReportReader } from '../infra/repositories/expense-report-repositories.js';
@@ -959,5 +961,31 @@ reportsRouter.get('/day-book', featureFlagGuard('reports.wave5'), async (c) => {
   if (result.success && !can(user, 'purchases.viewCosts')) {
     return sendResult(c, { ...result, data: redactDayBookReport(result.data, user) });
   }
+  return sendResult(c, result);
+});
+
+/**
+ * GET /api/reports/profit-loss?stationId=&from=&to=
+ *
+ * Profit & Loss statement report (R16, #749). Behind the `reports.wave6`
+ * Feature Flag (404 when off). Read-only; Owner-only (`finance.viewProfitLoss`).
+ */
+reportsRouter.get('/profit-loss', featureFlagGuard('reports.wave6'), async (c) => {
+  const user = c.var.user;
+  const scope = requireStationRead(
+    c,
+    'finance.viewProfitLoss',
+    'Insufficient permissions to view Profit & Loss',
+  );
+  if (scope instanceof Response) return scope;
+  const { stationId } = scope;
+
+  const from = c.req.query('from') ?? '';
+  const to = c.req.query('to') ?? '';
+
+  const result = await new GetProfitLossReport({
+    reader: new DrizzleProfitLossReportReader(c.var.db),
+  }).execute({ stationId, from, to }, buildContext(user, { stationId }));
+
   return sendResult(c, result);
 });

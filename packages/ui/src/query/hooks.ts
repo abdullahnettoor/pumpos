@@ -29,6 +29,7 @@ import {
 } from '../services/cloud.js';
 import {
   resolveTankLevelSettings,
+  type ProfitLossStatementReport,
   type RoleChangePreview,
   type TankLevelSettings,
   type UserPermissionsView,
@@ -488,6 +489,9 @@ export const queryKeys = {
   profitLoss: (stationId: string, from: string, to: string) =>
     ['profit-loss', stationId, from, to] as const,
   profitLossAll: () => ['profit-loss'] as const,
+  profitLossReportPrefix: () => ['profit-loss-report'] as const,
+  profitLossReport: (stationId: string, from: string, to: string) =>
+    ['profit-loss-report', stationId, from, to] as const,
   accountLedger: (accountId: string, from: string, to: string) =>
     ['account-ledger', accountId, from, to] as const,
   financeMovements: (stationId: string, from: string, to: string) =>
@@ -1722,6 +1726,22 @@ export function useProfitLoss(
   });
 }
 
+/** R16 Profit & Loss statement report (Wave 6), computed server-side. Operational tier. */
+export function useProfitLossReport(
+  stationId: string | null | undefined,
+  from: string,
+  to: string,
+  options?: Options<ProfitLossStatementReport>,
+) {
+  return useQuery({
+    queryKey: queryKeys.profitLossReport(stationId ?? '', from, to),
+    queryFn: () => shiftService.getProfitLossReport(stationId!, from, to),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
 /**
  * The Reports tab's Business Day list, one calendar month per page, newest first.
  * `fetchNextPage` loads the next older month that has any Business Day
@@ -2378,6 +2398,7 @@ export function useInvalidateOperational() {
       inv(queryKeys.financeMovementsPrefix()),
       inv(queryKeys.dailyCashBookPrefix()),
       inv(queryKeys.profitLossAll()),
+      inv(queryKeys.profitLossReportPrefix()),
       inv(['money-movements']),
       // Suppliers carry computed payable balances that move with purchases/payments,
       // and new suppliers are created from PurchasesList — keep them fresh too.

@@ -60,6 +60,7 @@ export const CategoryField: React.FC<CategoryFieldProps> = ({
       if (kind === 'income') {
         void qc.invalidateQueries({ queryKey: queryKeys.incomeReportPrefix() });
       }
+      void qc.invalidateQueries({ queryKey: queryKeys.profitLossReportPrefix() });
       setAdding(null);
       if (created?.id) onChange(created.id);
     } catch (err: any) {
