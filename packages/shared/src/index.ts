@@ -20,6 +20,7 @@ export * from './types/product-sales-report.js';
 export * from './types/expense-report.js';
 export * from './types/product-purchases-report.js';
 export * from './types/gstr-1.js';
+export * from './types/gstr-3b.js';
 export * from './types/income-report.js';
 export * from './types/stock-statement-report.js';
 export * from './types/tank-variation-report.js';

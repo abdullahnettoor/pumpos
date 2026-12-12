@@ -12,6 +12,7 @@ import {
   CASH_BOOK_REPORT_ROUTE,
   EXPENSE_REPORT_ROUTE,
   GSTR1_ROUTE,
+  GSTR3B_ROUTE,
   INCOME_REPORT_ROUTE,
   PROFIT_LOSS_REPORT_ROUTE,
   LEDGER_REPORT_ROUTE,
@@ -38,6 +39,7 @@ import { LedgersReport } from './reports/LedgersReport.js';
 import { InvoicesPanel } from './reports/InvoicesPanel.js';
 import { GstReport } from './reports/gst/GstReport.js';
 import { Gstr1Panel } from './reports/Gstr1Panel.js';
+import { Gstr3bPanel } from './reports/Gstr3bPanel.js';
 import { ReportsNav, type ReportsNavGroup, type ReportsNavItem } from './reports/ReportsNav.js';
 import { ProfitLossView } from './reports/ProfitLossView.js';
 import { ProfitLossReportView } from './reports/ProfitLossReportView.js';
@@ -105,6 +107,7 @@ type ReportsTab =
   | 'invoices'
   | 'gst'
   | 'gstr-1'
+  | 'gstr-3b'
   | 'expense-register'
   | 'income-register';
 
@@ -128,6 +131,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const canViewReports = can(principalFor(userRole), 'reports.view');
   const showProductSales = isFeatureEnabled('reports.wave1') && canViewReports;
   const showGstr1 = isFeatureEnabled('reports.wave7') && canViewReports;
+  const showGstr3b = isFeatureEnabled('reports.wave7') && canViewReports;
   const showProductPurchases =
     isFeatureEnabled('reports.wave7') &&
     canViewReports &&
@@ -158,6 +162,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const routeProductSales = !!route && parseProductSalesRoute(route) !== null;
   const routeProductPurchases = !!route && parseProductPurchasesRoute(route) !== null;
   const routeGstr1 = !!route && (route.split('?')[0] ?? '') === GSTR1_ROUTE;
+  const routeGstr3b = !!route && (route.split('?')[0] ?? '') === GSTR3B_ROUTE;
   const routeStockStatement = !!route && parseStockStatementRoute(route) !== null;
   const routeTankVariation = !!route && parseTankVariationRoute(route) !== null;
   const routeShiftCashVariance = !!route && parseShiftCashVarianceRoute(route) !== null;
@@ -173,6 +178,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
     !(routeProductSales && showProductSales) &&
     !(routeProductPurchases && showProductPurchases) &&
     !(routeGstr1 && showGstr1) &&
+    !(routeGstr3b && showGstr3b) &&
     !(routeStockStatement && showStockStatement) &&
     !(routeTankVariation && showTankVariation) &&
     !(routeShiftCashVariance && showShiftCashVariance) &&
@@ -194,50 +200,56 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
       ? 'gst'
       : routeGstr1 && showGstr1
         ? 'gstr-1'
-        : routeProductPurchases && showProductPurchases
-          ? 'product-purchases'
-          : routeProductSales && showProductSales
-            ? 'product-sales'
-            : routeStockStatement && showStockStatement
-              ? 'stock-statement'
-              : routeTankVariation && showTankVariation
-                ? 'tank-variation'
-                : routeShiftCashVariance && showShiftCashVariance
-                  ? 'shift-cash-variance'
-                  : routePosReconciliation && showPosReconciliation
-                    ? 'pos-reconciliation'
-                    : routeCashBook && showCashBook
-                      ? 'cash-book'
-                      : routeExpenseReport && showExpenseReport
-                        ? 'expense-register'
-                        : routeIncomeReport && showIncomeReport
-                          ? 'income-register'
-                          : routeProfitLossReport && showProfitLossReport
-                            ? 'pnl'
-                            : routeLedgerReport && showLedgerReport
-                              ? 'ledger-report'
-                              : (selectedTab === 'product-sales' && !showProductSales) ||
-                                  (selectedTab === 'product-purchases' && !showProductPurchases) ||
-                                  (selectedTab === 'gstr-1' && !showGstr1) ||
-                                  (selectedTab === 'stock-statement' && !showStockStatement) ||
-                                  (selectedTab === 'tank-variation' && !showTankVariation) ||
-                                  (selectedTab === 'shift-cash-variance' &&
-                                    !showShiftCashVariance) ||
-                                  (selectedTab === 'pos-reconciliation' &&
-                                    !showPosReconciliation) ||
-                                  (selectedTab === 'cash-book' && !showCashBook) ||
-                                  (selectedTab === 'day-book' && !showDayBook) ||
-                                  (selectedTab === 'expense-register' && !showExpenseRegister) ||
-                                  (selectedTab === 'income-register' && !showIncomeReport) ||
-                                  (selectedTab === 'ledger-report' && !showLedgerReport)
-                                ? 'daily-dssr'
-                                : selectedTab;
+        : routeGstr3b && showGstr3b
+          ? 'gstr-3b'
+          : routeProductPurchases && showProductPurchases
+            ? 'product-purchases'
+            : routeProductSales && showProductSales
+              ? 'product-sales'
+              : routeStockStatement && showStockStatement
+                ? 'stock-statement'
+                : routeTankVariation && showTankVariation
+                  ? 'tank-variation'
+                  : routeShiftCashVariance && showShiftCashVariance
+                    ? 'shift-cash-variance'
+                    : routePosReconciliation && showPosReconciliation
+                      ? 'pos-reconciliation'
+                      : routeCashBook && showCashBook
+                        ? 'cash-book'
+                        : routeExpenseReport && showExpenseReport
+                          ? 'expense-register'
+                          : routeIncomeReport && showIncomeReport
+                            ? 'income-register'
+                            : routeProfitLossReport && showProfitLossReport
+                              ? 'pnl'
+                              : routeLedgerReport && showLedgerReport
+                                ? 'ledger-report'
+                                : (selectedTab === 'product-sales' && !showProductSales) ||
+                                    (selectedTab === 'product-purchases' &&
+                                      !showProductPurchases) ||
+                                    (selectedTab === 'gstr-1' && !showGstr1) ||
+                                    (selectedTab === 'gstr-3b' && !showGstr3b) ||
+                                    (selectedTab === 'stock-statement' && !showStockStatement) ||
+                                    (selectedTab === 'tank-variation' && !showTankVariation) ||
+                                    (selectedTab === 'shift-cash-variance' &&
+                                      !showShiftCashVariance) ||
+                                    (selectedTab === 'pos-reconciliation' &&
+                                      !showPosReconciliation) ||
+                                    (selectedTab === 'cash-book' && !showCashBook) ||
+                                    (selectedTab === 'day-book' && !showDayBook) ||
+                                    (selectedTab === 'expense-register' && !showExpenseRegister) ||
+                                    (selectedTab === 'income-register' && !showIncomeReport) ||
+                                    (selectedTab === 'ledger-report' && !showLedgerReport)
+                                  ? 'daily-dssr'
+                                  : selectedTab;
   const setActiveTab = (tab: ReportsTab) => {
     clearNavIntent();
     setSelectedTab(tab);
     if (onRouteChange) {
       if (tab === 'gstr-1' && showGstr1) {
         onRouteChange(GSTR1_ROUTE);
+      } else if (tab === 'gstr-3b' && showGstr3b) {
+        onRouteChange(GSTR3B_ROUTE);
       } else if (tab === 'product-purchases' && showProductPurchases) {
         onRouteChange(PRODUCT_PURCHASES_ROUTE);
       } else if (tab === 'product-sales' && showProductSales) {
@@ -517,6 +529,15 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
               } satisfies ReportsNavItem<ReportsTab>,
             ]
           : []),
+        ...(showGstr3b
+          ? [
+              {
+                id: 'gstr-3b',
+                label: 'GSTR-3B',
+                concept: 'gst',
+              } satisfies ReportsNavItem<ReportsTab>,
+            ]
+          : []),
         ...(showExpenseRegister
           ? [
               {
@@ -615,6 +636,10 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
           )}
 
           {activeTab === 'gstr-1' && showGstr1 && <Gstr1Panel selectedStation={selectedStation} />}
+
+          {activeTab === 'gstr-3b' && showGstr3b && (
+            <Gstr3bPanel selectedStation={selectedStation} />
+          )}
 
           {activeTab === 'gst' && (
             <GstReport

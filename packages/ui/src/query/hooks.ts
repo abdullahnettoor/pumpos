@@ -105,6 +105,8 @@ import type {
   ExpenseReport,
   ExpenseReportQuery,
   Gstr1ReportQuery,
+  Gstr3bReport,
+  Gstr3bReportQuery,
   ProductPurchasesReport,
   ProductPurchasesReportQuery,
   IncomeReport,
@@ -316,6 +318,9 @@ export const queryKeys = {
   gstr1ReportPrefix: () => ['gstr-1-report'] as const,
   gstr1Report: (stationId: string, from: string, to: string) =>
     ['gstr-1-report', stationId, from, to] as const,
+  gstr3bReportPrefix: () => ['gstr-3b-report'] as const,
+  gstr3bReport: (stationId: string, from: string, to: string) =>
+    ['gstr-3b-report', stationId, from, to] as const,
   expenseReport: (
     stationId: string,
     from: string,
@@ -1964,6 +1969,25 @@ export function useGstr1Report(
   });
 }
 
+export function useGstr3bReport(
+  filters: Omit<Partial<Gstr3bReportQuery>, 'stationId'> & {
+    stationId: string | null | undefined;
+  },
+) {
+  const { stationId, from = '', to = '' } = filters;
+  return useQuery({
+    queryKey: queryKeys.gstr3bReport(stationId ?? '', from, to),
+    queryFn: (): Promise<Gstr3bReport> =>
+      shiftService.getGstr3bReport({
+        stationId: stationId!,
+        from,
+        to,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+  });
+}
+
 export function useProductPurchasesReport(
   filters: Omit<Partial<ProductPurchasesReportQuery>, 'stationId'> & {
     stationId: string | null | undefined;
@@ -2425,6 +2449,8 @@ export function useInvalidateOperational() {
       inv(queryKeys.productPurchasesReportPrefix()),
       // GSTR-1: GST product sales, invoices, and GST income move it.
       inv(queryKeys.gstr1ReportPrefix()),
+      // GSTR-3B: outward GST + product-purchase ITC move it.
+      inv(queryKeys.gstr3bReportPrefix()),
       // Stock Statement: sales, purchases, decantations and stock counts move it.
       inv(['stock-statement-report']),
       // Tank Variation: decantations, sales, and daily tank dips move it.

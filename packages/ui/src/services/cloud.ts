@@ -34,6 +34,8 @@ import {
   ExpenseReportQuery,
   Gstr1Report,
   Gstr1ReportQuery,
+  Gstr3bReport,
+  Gstr3bReportQuery,
   ProductPurchasesReport,
   ProductPurchasesReportQuery,
   IncomeReport,
@@ -1196,6 +1198,16 @@ export class CloudShiftService {
       to: filters.to,
     });
     return request<Gstr1Report>(`/reports/gstr-1?${query.toString()}`);
+  }
+
+  /** GSTR-3B first version (R15, behind `reports.wave7`). */
+  async getGstr3bReport(filters: Gstr3bReportQuery): Promise<Gstr3bReport> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    return request<Gstr3bReport>(`/reports/gstr-3b?${query.toString()}`);
   }
 
   /** Product-wise Purchases Report (R02, behind `reports.wave7`). */

@@ -11,6 +11,7 @@ import {
   GetExpenseReport,
   GetCustomerReceivable,
   GetGstr1Report,
+  GetGstr3bReport,
   GetInsightsAttendantVariance,
   GetInsightsCreditHealth,
   GetInsightsSales,
@@ -56,6 +57,7 @@ import { DrizzleCashBookReportReader } from '../infra/repositories/cash-book-rep
 import { DrizzleDayBookReportReader } from '../infra/repositories/day-book-report-repositories.js';
 import { DrizzleExpenseReportReader } from '../infra/repositories/expense-report-repositories.js';
 import { DrizzleGstr1ReportReader } from '../infra/repositories/gstr-1-report-repositories.js';
+import { DrizzleGstr3bReportReader } from '../infra/repositories/gstr-3b-report-repositories.js';
 import { DrizzleIncomeReportReader } from '../infra/repositories/income-report-repositories.js';
 import { DrizzleShiftCashVarianceReader } from '../infra/repositories/shift-cash-variance-repositories.js';
 import { DrizzleDecantationReportReader } from '../infra/repositories/decantation-report-repositories.js';
@@ -628,6 +630,35 @@ reportsRouter.get('/gstr-1', featureFlagGuard('reports.wave7'), async (c) => {
   const { stationId } = scope;
   const result = await new GetGstr1Report({
     reader: new DrizzleGstr1ReportReader(c.var.db),
+  }).execute(
+    {
+      stationId,
+      from: c.req.query('from') ?? '',
+      to: c.req.query('to') ?? '',
+    },
+    buildContext(user, { stationId }),
+  );
+  return sendResult(c, result);
+});
+
+/**
+ * GET /api/reports/gstr-3b?stationId=&from=&to=
+ *
+ * GSTR-3B first version (R15, #752): outward GST + product-purchase ITC +
+ * payment per head. Behind `reports.wave7`. Read-only; roles: Owner, Manager,
+ * Accountant (`reports.view`).
+ */
+reportsRouter.get('/gstr-3b', featureFlagGuard('reports.wave7'), async (c) => {
+  const user = c.var.user;
+  const scope = requireStationRead(
+    c,
+    'reports.view',
+    'Insufficient permissions to view GSTR-3B Report',
+  );
+  if (scope instanceof Response) return scope;
+  const { stationId } = scope;
+  const result = await new GetGstr3bReport({
+    reader: new DrizzleGstr3bReportReader(c.var.db),
   }).execute(
     {
       stationId,
