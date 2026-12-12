@@ -112,4 +112,16 @@ describe('useInvalidateOperational', () => {
       expect(keys).toContain(key);
     }
   });
+
+  it('refreshes GSTR-1 and GSTR-3B with in-scope sales, income and purchase writes', () => {
+    const keys = invalidatedKeysAfterOperationalWrite();
+    expect(keys).toContain(queryKeys.gstr1ReportPrefix()[0]);
+    expect(keys).toContain(queryKeys.gstr3bReportPrefix()[0]);
+    expect(queryKeys.gstr3bReport('station-1', '2026-12-01', '2026-12-31')).toEqual([
+      queryKeys.gstr3bReportPrefix()[0],
+      'station-1',
+      '2026-12-01',
+      '2026-12-31',
+    ]);
+  });
 });
