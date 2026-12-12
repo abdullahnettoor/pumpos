@@ -100,6 +100,7 @@ export const PRODUCT_SALES_ROUTE = `${ROUTES.reports}/product-sales`;
 export const LEDGER_REPORT_ROUTE = `${ROUTES.reports}/ledger`;
 export const PRODUCT_PURCHASES_ROUTE = `${ROUTES.reports}/product-purchases`;
 export const GSTR1_ROUTE = `${ROUTES.reports}/gstr-1`;
+export const GSTR3B_ROUTE = `${ROUTES.reports}/gstr-3b`;
 
 export interface ProductPurchasesRouteFilters {
   from?: string;
