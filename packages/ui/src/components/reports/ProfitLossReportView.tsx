@@ -133,7 +133,7 @@ function buildProfitLossDisplayRows(report: ProfitLossStatementReport): DisplayR
       id: 'grp:inc',
       kind: 'group',
       label: 'Other income',
-      detail: 'Income records by head, net of GST',
+      detail: 'Income Office Records by head, net of GST',
       nowText: '',
       prevText: '',
       changeText: '',
@@ -181,6 +181,18 @@ function buildCsvRows(report: ProfitLossStatementReport): CsvStatementRow[] {
     change: l.change,
     changePct: l.changePct === null ? '' : `${l.changePct}%`,
   });
+  const pushMargin = (section: string, m: ProfitLossMarginLine): CsvStatementRow => ({
+    section,
+    particulars: m.label,
+    detail: '',
+    now: m.nowPct === null ? '—' : `${m.nowPct}%`,
+    prev: m.prevPct === null ? '—' : `${m.prevPct}%`,
+    change:
+      m.ptsChange === null
+        ? '—'
+        : `${formatPercent(m.ptsChange, { decimals: 2, plus: true }).replace('%', '')} pts`,
+    changePct: '',
+  });
   const t = report.totals;
   return [
     ...report.revenue.fuel.map((l) => push('Revenue — Fuel', l)),
@@ -194,6 +206,7 @@ function buildCsvRows(report: ProfitLossStatementReport): CsvStatementRow[] {
     push('Cost of sales', t.prodCost),
     push('Cost of sales', t.cost),
     push('Trading', t.gross),
+    pushMargin('Trading', t.grossMargin),
     ...report.otherIncome.map((l) => push('Other income', l)),
     push('Other income', t.income),
     ...report.directExpenses.map((l) => push('Direct expenses', l)),
@@ -202,6 +215,7 @@ function buildCsvRows(report: ProfitLossStatementReport): CsvStatementRow[] {
     push('Indirect expenses', t.indirect),
     push('Expenses', t.expenses),
     push('Net profit', t.net),
+    pushMargin('Net profit', t.netMargin),
   ];
 }
 
@@ -402,7 +416,7 @@ export const ProfitLossReportView: React.FC<ProfitLossReportViewProps> = ({ sele
               </span>
               {report.hasPreview && (
                 <Chip tone="warning" size="md">
-                  Preview · includes open day(s) {report.previewDates.join(', ')}
+                  Preview · includes open Business Day(s) {report.previewDates.join(', ')}
                 </Chip>
               )}
             </div>
@@ -412,11 +426,25 @@ export const ProfitLossReportView: React.FC<ProfitLossReportViewProps> = ({ sele
               <KpiTile label="Gross profit" value={formatMoney(report.totals.gross.now)} />
               <KpiTile
                 label="Net profit"
-                value={
-                  <span className={report.totals.net.now < 0 ? 'text-danger-fg' : undefined}>
-                    {formatMoney(report.totals.net.now)}
-                  </span>
+                value={formatMoney(report.totals.net.now)}
+                alert={report.totals.net.now < 0 ? 'danger' : undefined}
+                delta={
+                  report.totals.net.changePct === null
+                    ? undefined
+                    : {
+                        value: formatPercent(report.totals.net.changePct, {
+                          decimals: 1,
+                          plus: true,
+                        }),
+                        direction:
+                          report.totals.net.change > 0
+                            ? 'up'
+                            : report.totals.net.change < 0
+                              ? 'down'
+                              : 'flat',
+                      }
                 }
+                hint={`vs ${report.periods.prev}`}
               />
               <KpiTile
                 label="Net margin"
@@ -424,25 +452,6 @@ export const ProfitLossReportView: React.FC<ProfitLossReportViewProps> = ({ sele
                   report.totals.netMargin.nowPct === null
                     ? '—'
                     : formatPercent(report.totals.netMargin.nowPct, { decimals: 2 })
-                }
-              />
-            </KpiStrip>
-
-            <KpiStrip columns="auto">
-              <KpiTile
-                label={`Net profit vs ${report.periods.prev}`}
-                value={
-                  report.totals.net.changePct === null ? (
-                    '—'
-                  ) : (
-                    <span
-                      className={
-                        report.totals.net.change >= 0 ? 'text-success-fg' : 'text-danger-fg'
-                      }
-                    >
-                      {formatPercent(report.totals.net.changePct, { decimals: 1, plus: true })}
-                    </span>
-                  )
                 }
               />
             </KpiStrip>

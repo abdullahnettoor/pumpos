@@ -39,17 +39,17 @@ describe('GET /reports/profit-loss R16 read budget', () => {
     expect(counter).toMatchObject({ selects: 0, inserts: 0, updates: 0, deletes: 0, executes: 0 });
   });
 
-  it('answers from a fixed 6-SELECT parallel read budget with zero writes for any closed period', async () => {
+  it('answers from a fixed 7-SELECT parallel read budget with zero writes for any closed period', async () => {
     const periods = ['from=2026-10-01&to=2026-10-01', 'from=2026-07-01&to=2026-12-31'] as const;
     for (const period of periods) {
-      const { db, counter } = makeFakeDb([[], [], [], [], [], []]);
+      const { db, counter } = makeFakeDb([[], [], [], [], [], [], []]);
       const response = await app(db).request(
         `/reports/profit-loss?stationId=${STATION}&${period}`,
         undefined,
         ENV_ENABLED,
       );
       expect(response.status).toBe(200);
-      expect(counter.selects).toBe(6);
+      expect(counter.selects).toBe(7);
       expect(counter.inserts).toBe(0);
       expect(counter.updates).toBe(0);
       expect(counter.deletes).toBe(0);

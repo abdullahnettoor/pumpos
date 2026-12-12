@@ -9,7 +9,11 @@ const STATION = '22222222-2222-4222-8222-222222222222';
 const USER = '66666666-6666-4666-8666-666666666601';
 const ENV_ENABLED = { FEATURE_FLAGS: 'reports.wave6' };
 
-function makeApp(db: unknown, role: 'Owner' | 'Manager' | 'Accountant' | 'Staff' = 'Owner') {
+function makeApp(
+  db: unknown,
+  role: 'Owner' | 'Manager' | 'Accountant' | 'Staff' = 'Owner',
+  extra: Record<string, unknown> = {},
+) {
   const server = new Hono<{
     Bindings: { FEATURE_FLAGS?: string };
     Variables: { db: any; user: any };
@@ -23,6 +27,7 @@ function makeApp(db: unknown, role: 'Owner' | 'Manager' | 'Accountant' | 'Staff'
       organizationId: ORG,
       role,
       assignedStationIds: [STATION],
+      ...extra,
     });
     await next();
   });
@@ -49,6 +54,19 @@ describe('GET /reports/profit-loss (R16)', () => {
       );
       expect(res.status).toBe(403);
     }
+  });
+
+  it('refuses unassigned stationId with 403 for station-scoped caller granted finance.viewProfitLoss', async () => {
+    const { db } = makeFakeDb([]);
+    const foreignStation = '99999999-9999-4999-8999-999999999999';
+    const res = await makeApp(db, 'Manager', {
+      effectivePermissions: ['reports.view', 'finance.viewProfitLoss'],
+    }).request(
+      `/reports/profit-loss?stationId=${foreignStation}&from=2026-10-01&to=2026-10-31`,
+      undefined,
+      ENV_ENABLED,
+    );
+    expect(res.status).toBe(403);
   });
 
   it('returns 400 for invalid period or missing stationId', async () => {
@@ -112,6 +130,7 @@ describe('GET /reports/profit-loss (R16)', () => {
         },
       ],
       [], // openDays
+      [], // productGstRows
       [
         {
           date: '2026-10-12',

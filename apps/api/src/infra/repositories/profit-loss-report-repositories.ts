@@ -38,7 +38,11 @@ export class DrizzleProfitLossReportReader implements ProfitLossStatementReader 
       string | number | null
     >`COALESCE(${schema.otherIncome.cgst}, 0) + COALESCE(${schema.otherIncome.sgst}, 0) + COALESCE(${schema.otherIncome.igst}, 0) + COALESCE(${schema.otherIncome.cess}, 0)`;
 
-    const [stationRows, snapshots, openDays, incomeRows, expenseRows, productRows] =
+    const productGstParts = sql<
+      string | number | null
+    >`COALESCE(${schema.saleItems.cgst}, 0) + COALESCE(${schema.saleItems.sgst}, 0) + COALESCE(${schema.saleItems.igst}, 0) + COALESCE(${schema.saleItems.cess}, 0)`;
+
+    const [stationRows, snapshots, openDays, productGstRows, incomeRows, expenseRows, productRows] =
       await Promise.all([
         this.db
           .select({ name: schema.stations.name })
@@ -70,6 +74,28 @@ export class DrizzleProfitLossReportReader implements ProfitLossStatementReader 
               eq(schema.businessDays.organizationId, org),
               eq(schema.businessDays.stationId, stationId),
               eq(schema.businessDays.status, 'OPEN'),
+              gte(schema.businessDays.businessDate, previousFrom),
+              lte(schema.businessDays.businessDate, to),
+            ),
+          ),
+        this.db
+          .select({
+            date: schema.businessDays.businessDate,
+            productId: schema.saleItems.productId,
+            gst: productGstParts,
+          })
+          .from(schema.saleItems)
+          .innerJoin(schema.sales, eq(schema.sales.id, schema.saleItems.saleId))
+          .innerJoin(
+            schema.businessDays,
+            and(
+              eq(schema.businessDays.id, schema.sales.businessDayId),
+              eq(schema.businessDays.organizationId, org),
+              eq(schema.businessDays.stationId, stationId),
+            ),
+          )
+          .where(
+            and(
               gte(schema.businessDays.businessDate, previousFrom),
               lte(schema.businessDays.businessDate, to),
             ),
@@ -186,9 +212,18 @@ export class DrizzleProfitLossReportReader implements ProfitLossStatementReader 
       if (p.id && p.unit) productUnits[p.id] = p.unit;
     }
 
+    const productGstLines = productGstRows
+      .map((row) => ({
+        date: row.date,
+        productId: row.productId,
+        gst: round2(num(row.gst)),
+      }))
+      .filter((row) => row.gst !== 0);
+
     return {
       stationName: text(stationRows[0]?.name, 'Station'),
       salesDays,
+      productGstLines,
       incomeLines,
       expenseLines,
       productUnits,

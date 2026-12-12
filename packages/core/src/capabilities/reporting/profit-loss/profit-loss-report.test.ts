@@ -195,6 +195,62 @@ describe('composeProfitLossStatement', () => {
     });
   });
 
+  it('strips merchandise output GST so Product Sales are reported net of GST while fuel remains VAT-inclusive', () => {
+    const report = composeProfitLossStatement(
+      {
+        stationName: 'Sree Lakshmi Fuels',
+        productUnits: { ms: 'L', oil: 'Nos' },
+        salesDays: [
+          {
+            date: '2026-10-05',
+            live: false,
+            pnl: {
+              byProduct: [
+                {
+                  productId: 'ms',
+                  name: 'Petrol (MS)',
+                  code: 'MS',
+                  kind: 'fuel',
+                  quantity: 100,
+                  revenue: 10000,
+                  cogs: 9600,
+                  margin: 400,
+                },
+                {
+                  productId: 'oil',
+                  name: 'Engine Oil 1L',
+                  code: 'OIL',
+                  kind: 'merchandise',
+                  quantity: 10,
+                  revenue: 11800,
+                  cogs: 8000,
+                  margin: 3800,
+                },
+              ],
+            },
+          },
+        ],
+        productGstLines: [{ date: '2026-10-05', productId: 'oil', gst: 1800 }],
+        incomeLines: [],
+        expenseLines: [],
+      },
+      {
+        organizationId: ORG,
+        stationId: STATION,
+        from: '2026-10-01',
+        to: '2026-10-31',
+        previousFrom: '2026-09-01',
+        previousTo: '2026-09-30',
+      },
+      NOW.toISOString(),
+    );
+
+    expect(report.revenue.fuel[0]).toMatchObject({ now: 10000 });
+    expect(report.revenue.products[0]).toMatchObject({ now: 10000 });
+    expect(report.totals.revenue).toMatchObject({ now: 20000 });
+    expect(report.totals.gross).toMatchObject({ now: 2400 });
+  });
+
   it('handles zero denominators safely, marks open-day previews, and falls back when byProduct is absent', () => {
     const source: ProfitLossStatementSource = {
       stationName: 'Highway Fuels',

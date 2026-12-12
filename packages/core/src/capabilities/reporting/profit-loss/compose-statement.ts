@@ -2,6 +2,7 @@ import {
   businessDateDiffDays,
   categoryKindOf,
   formatCalendarRange,
+  num,
   round2,
   shiftBusinessDate,
   unitLabel,
@@ -14,6 +15,7 @@ import type { ProfitLossSalesDay } from './compose.js';
 import type {
   ProfitLossExpenseHeadLine,
   ProfitLossOfficeHeadLine,
+  ProfitLossProductGstLine,
   ProfitLossStatementReadQuery,
   ProfitLossStatementSource,
 } from './ports.js';
@@ -21,10 +23,12 @@ import type {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const QTY_FMT = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 
-const num = (v: unknown): number => {
-  const n = Number(v ?? 0);
-  return Number.isFinite(n) ? n : 0;
-};
+interface PeriodWindow {
+  from: string;
+  to: string;
+  previousFrom: string;
+  previousTo: string;
+}
 
 const str = (v: unknown): string =>
   typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
@@ -146,10 +150,8 @@ const sortLines = (lines: ProfitLossLine[]): ProfitLossLine[] =>
 
 function aggregateProducts(
   salesDays: readonly ProfitLossSalesDay[],
-  from: string,
-  to: string,
-  previousFrom: string,
-  previousTo: string,
+  productGstLines: readonly ProfitLossProductGstLine[],
+  window: PeriodWindow,
   productUnits: Record<string, string>,
 ): {
   revenueFuel: ProfitLossLine[];
@@ -157,6 +159,7 @@ function aggregateProducts(
   cogsFuel: ProfitLossLine[];
   cogsProducts: ProfitLossLine[];
 } {
+  const { from, to, previousFrom, previousTo } = window;
   const buckets = new Map<string, ProductBucket>();
   const ensure = (id: string, label: string, kind: 'fuel' | 'merchandise'): ProductBucket => {
     const existing = buckets.get(id);
@@ -233,6 +236,19 @@ function aggregateProducts(
     }
   }
 
+  // Strip output GST from merchandise revenue so Product Sales are reported net of GST.
+  for (const row of productGstLines) {
+    const isNow = row.date >= from && row.date <= to;
+    const isPrev = !isNow && row.date >= previousFrom && row.date <= previousTo;
+    if (!isNow && !isPrev) continue;
+    const gst = round2(num(row.gst));
+    if (gst === 0) continue;
+    const target = buckets.get(row.productId) ?? buckets.get('__fallback_merch');
+    if (!target || target.kind !== 'merchandise') continue;
+    if (isNow) target.revNow = round2(target.revNow - gst);
+    else target.revPrev = round2(target.revPrev - gst);
+  }
+
   const revenueFuel: ProfitLossLine[] = [];
   const revenueProducts: ProfitLossLine[] = [];
   const cogsFuel: ProfitLossLine[] = [];
@@ -262,12 +278,10 @@ function aggregateProducts(
 
 function aggregateHeads(
   lines: readonly ProfitLossOfficeHeadLine[],
-  from: string,
-  to: string,
-  previousFrom: string,
-  previousTo: string,
+  window: PeriodWindow,
   prefix: string,
 ): ProfitLossLine[] {
+  const { from, to, previousFrom, previousTo } = window;
   const byHead = new Map<string, { id: string; label: string; now: number; prev: number }>();
   for (const row of lines) {
     const isNow = row.date >= from && row.date <= to;
@@ -304,18 +318,17 @@ export function composeProfitLossStatement(
   generatedAt: string,
 ): ProfitLossStatementReport {
   const { from, to, previousFrom, previousTo, stationId } = query;
+  const window: PeriodWindow = { from, to, previousFrom, previousTo };
   const stationName = source.stationName.trim() || 'Station';
 
   const productSets = aggregateProducts(
     source.salesDays,
-    from,
-    to,
-    previousFrom,
-    previousTo,
+    source.productGstLines ?? [],
+    window,
     source.productUnits ?? {},
   );
 
-  const otherIncome = aggregateHeads(source.incomeLines, from, to, previousFrom, previousTo, 'inc');
+  const otherIncome = aggregateHeads(source.incomeLines, window, 'inc');
 
   const directRaw: ProfitLossExpenseHeadLine[] = [];
   const indirectRaw: ProfitLossExpenseHeadLine[] = [];
@@ -324,15 +337,8 @@ export function composeProfitLossStatement(
     else indirectRaw.push(exp);
   }
 
-  const directExpenses = aggregateHeads(directRaw, from, to, previousFrom, previousTo, 'dir-exp');
-  const indirectExpenses = aggregateHeads(
-    indirectRaw,
-    from,
-    to,
-    previousFrom,
-    previousTo,
-    'ind-exp',
-  );
+  const directExpenses = aggregateHeads(directRaw, window, 'dir-exp');
+  const indirectExpenses = aggregateHeads(indirectRaw, window, 'ind-exp');
 
   const fuelRev = sumLines('total:fuelRev', 'Fuel sales', productSets.revenueFuel);
   const prodRev = sumLines('total:prodRev', 'Product sales', productSets.revenueProducts);

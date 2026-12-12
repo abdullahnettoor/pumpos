@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { screen, within } from '@testing-library/react';
 import type { ProfitLossLine, ProfitLossStatementReport } from '@pump/shared';
 import { renderWithProviders } from '../../test/renderWithProviders.js';
@@ -88,7 +88,13 @@ const STATION = { id: SAMPLE.stationId, name: SAMPLE.stationName, settings: {} }
 
 describe('ProfitLossReportView (R16)', () => {
   beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-31T10:00:00.000Z'));
     mockUseProfitLossReport.mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('renders KPIs, preview chip, Trading table, and Gross-to-Net table with exact values', () => {
@@ -101,9 +107,9 @@ describe('ProfitLossReportView (R16)', () => {
 
     renderWithProviders(<ProfitLossReportView selectedStation={STATION} />);
 
-    expect(screen.getByText('Preview · includes open day(s) 2026-10-31')).toBeTruthy();
-    const vsTile = screen.getByText('Net profit vs Sep 2026').parentElement!.parentElement!;
-    expect(within(vsTile).getByText('+44.3%')).toBeTruthy();
+    expect(screen.getByText('Preview · includes open Business Day(s) 2026-10-31')).toBeTruthy();
+    expect(screen.getByText('vs Sep 2026')).toBeTruthy();
+    expect(screen.getAllByText('+44.3%')).toHaveLength(2);
     expect(screen.getAllByText('12.73%')).toHaveLength(2);
 
     const trading = screen.getByRole('table', {

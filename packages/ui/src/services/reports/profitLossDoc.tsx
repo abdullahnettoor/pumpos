@@ -100,7 +100,7 @@ export function profitLossRows(data: ProfitLossStatementReport): PRow[] {
       kind: 'lead',
       cells: cells({ ...t.gross, label: 'Gross profit (from trading)' }, 'in'),
     },
-    { kind: 'group', label: 'Other income', detail: 'Income records by head, net of GST' },
+    { kind: 'group', label: 'Other income', detail: 'Income Office Records by head, net of GST' },
     ...data.otherIncome.map((l) => line(l, 'in')),
     subtotal(t.income, 'in'),
     { kind: 'group', label: 'Direct expenses', detail: 'by head' },
