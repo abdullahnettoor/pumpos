@@ -72,3 +72,6 @@ export * from './income-report/get-income-report.js';
 export * from './product-purchases/ports.js';
 export * from './product-purchases/compose.js';
 export * from './product-purchases/get-product-purchases-report.js';
+export * from './gstr-1/ports.js';
+export * from './gstr-1/compose.js';
+export * from './gstr-1/get-gstr1-report.js';

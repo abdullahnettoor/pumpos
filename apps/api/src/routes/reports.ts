@@ -10,6 +10,7 @@ import {
   GetDailyDebtorsPayables,
   GetExpenseReport,
   GetCustomerReceivable,
+  GetGstr1Report,
   GetInsightsAttendantVariance,
   GetInsightsCreditHealth,
   GetInsightsSales,
@@ -54,6 +55,7 @@ import { DrizzleProfitLossReportReader } from '../infra/repositories/profit-loss
 import { DrizzleCashBookReportReader } from '../infra/repositories/cash-book-report-repositories.js';
 import { DrizzleDayBookReportReader } from '../infra/repositories/day-book-report-repositories.js';
 import { DrizzleExpenseReportReader } from '../infra/repositories/expense-report-repositories.js';
+import { DrizzleGstr1ReportReader } from '../infra/repositories/gstr-1-report-repositories.js';
 import { DrizzleIncomeReportReader } from '../infra/repositories/income-report-repositories.js';
 import { DrizzleShiftCashVarianceReader } from '../infra/repositories/shift-cash-variance-repositories.js';
 import { DrizzleDecantationReportReader } from '../infra/repositories/decantation-report-repositories.js';
@@ -607,6 +609,35 @@ reportsRouter.post(
     return sendResult(c, result);
   },
 );
+
+/**
+ * GET /api/reports/gstr-1?stationId=&from=&to=
+ *
+ * GSTR-1 first version (R14, #751): B2B, B2C small, HSN and document summaries
+ * for GST sales; fuel excluded. Behind `reports.wave7`. Read-only;
+ * roles: Owner, Manager, Accountant (`reports.view`).
+ */
+reportsRouter.get('/gstr-1', featureFlagGuard('reports.wave7'), async (c) => {
+  const user = c.var.user;
+  const scope = requireStationRead(
+    c,
+    'reports.view',
+    'Insufficient permissions to view GSTR-1 Report',
+  );
+  if (scope instanceof Response) return scope;
+  const { stationId } = scope;
+  const result = await new GetGstr1Report({
+    reader: new DrizzleGstr1ReportReader(c.var.db),
+  }).execute(
+    {
+      stationId,
+      from: c.req.query('from') ?? '',
+      to: c.req.query('to') ?? '',
+    },
+    buildContext(user, { stationId }),
+  );
+  return sendResult(c, result);
+});
 
 /**
  * GET /api/reports/product-purchases?stationId=&from=&to=&supplierId=&productId=&category=

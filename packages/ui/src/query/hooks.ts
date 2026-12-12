@@ -104,6 +104,7 @@ import type {
   DayBookReportFilters,
   ExpenseReport,
   ExpenseReportQuery,
+  Gstr1ReportQuery,
   ProductPurchasesReport,
   ProductPurchasesReportQuery,
   IncomeReport,
@@ -312,6 +313,9 @@ export const queryKeys = {
   decantationReport: (stationId: string, from: string, to: string) =>
     ['decantation-report', stationId, from, to] as const,
   expenseReportPrefix: () => ['expense-report'] as const,
+  gstr1ReportPrefix: () => ['gstr-1-report'] as const,
+  gstr1Report: (stationId: string, from: string, to: string) =>
+    ['gstr-1-report', stationId, from, to] as const,
   expenseReport: (
     stationId: string,
     from: string,
@@ -1938,6 +1942,25 @@ export function useExpenseReport(
     enabled: !!stationId && !!from && !!to,
     ...TIER.operational,
     ...options,
+  });
+}
+
+export function useGstr1Report(
+  filters: Omit<Partial<Gstr1ReportQuery>, 'stationId'> & {
+    stationId: string | null | undefined;
+  },
+) {
+  const { stationId, from = '', to = '' } = filters;
+  return useQuery({
+    queryKey: queryKeys.gstr1Report(stationId ?? '', from, to),
+    queryFn: () =>
+      shiftService.getGstr1Report({
+        stationId: stationId!,
+        from,
+        to,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
   });
 }
 
