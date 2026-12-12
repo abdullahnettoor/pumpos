@@ -49,6 +49,8 @@ export type ReportDocContext = Pick<
 
 /** Money without the ₹ (the column header carries it): `1,23,456.50`, `−1,200.00`. */
 export const amt = (n: number) => formatSignedMoney(n, { symbol: false });
+/** Signed money without the ₹ (`+1,23,456.50`, `−1,200.00`) for change columns. */
+export const amtSigned = (n: number) => formatSignedMoney(n, { symbol: false, plus: true });
 /** Money with the ₹ (KPIs, notes): `₹1,23,456.50`. */
 export const rs = (n: number) => formatSignedMoney(n);
 /** Whole rupees with the ₹: `₹1,23,457`. */
