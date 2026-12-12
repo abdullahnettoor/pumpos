@@ -127,6 +127,7 @@ const SAMPLE_REPORT: IncomeReport = {
     direct: { taxable: 1500, gst: 270, amount: 1770 },
     indirect: { taxable: 2000, gst: 360, amount: 2360 },
     grand: { taxable: 3500, gst: 630, amount: 4130 },
+    taxableGst: 3500,
     entries: 3,
   },
 };
@@ -204,6 +205,20 @@ describe('IncomeReportDoc', () => {
     });
   });
 
+  it('labels mixed-rate heads instead of inferring a rate from only the first entry', () => {
+    const mixedRate: IncomeReport = {
+      ...SAMPLE_REPORT,
+      registerGroups: [
+        {
+          ...SAMPLE_REPORT.registerGroups[0]!,
+          entries: [E1, { ...E2, gstRate: 5 }],
+        },
+      ],
+    };
+    const group = incomeRows(mixedRate).find((row) => row.kind === 'group');
+    expect(group).toMatchObject({ kind: 'group', detail: 'Direct · mixed GST rates' });
+  });
+
   it('compiles a valid PDF document without runtime errors', async () => {
     const doc = (
       <IncomeReportDoc
@@ -246,6 +261,7 @@ describe('IncomeReportDoc', () => {
     expect(text).toContain('TOTAL INCOME');
     expect(text).toContain('DIRECT');
     expect(text).toContain('INDIRECT');
+    expect(text).toContain('TAXABLE AT 18% GST');
     expect(text).toContain('GST COLLECTED');
     expect(text).toContain('SUMMARY BY HEAD');
     expect(text).toContain('BY FUNDING ACCOUNT');
@@ -262,6 +278,7 @@ describe('IncomeReportDoc', () => {
         direct: { taxable: 0, gst: 0, amount: 0 },
         indirect: { taxable: 0, gst: 0, amount: 0 },
         grand: { taxable: 0, gst: 0, amount: 0 },
+        taxableGst: 0,
         entries: 0,
       },
     });

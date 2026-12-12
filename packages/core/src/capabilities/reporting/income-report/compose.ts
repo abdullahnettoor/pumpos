@@ -167,6 +167,10 @@ export function composeIncomeReport(
   const grandTotals = moneyTotals(filteredSorted);
   const directTotals = moneyTotals(filteredSorted.filter((entry) => entry.type === 'DIRECT'));
   const indirectTotals = moneyTotals(filteredSorted.filter((entry) => entry.type === 'INDIRECT'));
+  const taxableGst = sumField(
+    filteredSorted.filter((entry) => entry.gstRate > 0 || entry.gst > 0),
+    'taxable',
+  );
   const byHead = headTotals(registerGroups, grandTotals.amount);
   const byAccount = accountTotals(filteredSorted, grandTotals.amount);
 
@@ -184,6 +188,7 @@ export function composeIncomeReport(
       direct: directTotals,
       indirect: indirectTotals,
       grand: grandTotals,
+      taxableGst,
       entries: filteredSorted.length,
     },
   };

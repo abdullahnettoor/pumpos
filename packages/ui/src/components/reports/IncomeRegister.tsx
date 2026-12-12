@@ -56,7 +56,7 @@ const REGISTER_COLUMNS: TableColumn<IncomeReportEntry>[] = [
     kind: 'text',
     value: (entry) => entry.payer || '—',
   },
-  { id: 'account', header: 'Funding account', kind: 'text', value: (entry) => entry.account },
+  { id: 'account', header: 'Funding Account', kind: 'text', value: (entry) => entry.account },
   { id: 'taxable', header: 'Taxable', kind: 'money', value: (entry) => entry.taxable },
   { id: 'gst', header: 'GST', kind: 'money', value: (entry) => entry.gst },
   { id: 'amount', header: 'Amount', kind: 'money', value: (entry) => entry.amount },
@@ -67,7 +67,7 @@ const CSV_COLUMNS: CsvColumn<IncomeReportEntry>[] = [
   { header: 'Head', value: (entry) => entry.head },
   { header: 'Type', value: (entry) => HEAD_NATURE_LABEL[entry.type] },
   { header: 'Payer', value: (entry) => entry.payer },
-  { header: 'Funding account', value: (entry) => entry.account },
+  { header: 'Funding Account', value: (entry) => entry.account },
   { header: 'Taxable', value: (entry) => entry.taxable },
   { header: 'GST', value: (entry) => entry.gst },
   { header: 'Amount', value: (entry) => entry.amount },
@@ -95,7 +95,7 @@ const HEAD_SUMMARY_COLUMNS: TableColumn<IncomeReportHeadTotal>[] = [
 ];
 
 const ACCOUNT_COLUMNS: TableColumn<IncomeReportAccountTotal>[] = [
-  { id: 'account', header: 'Funding account', kind: 'text', value: (row) => row.account },
+  { id: 'account', header: 'Funding Account', kind: 'text', value: (row) => row.account },
   { id: 'entries', header: 'Entries', kind: 'text', value: (row) => row.entries },
   { id: 'amount', header: 'Amount', kind: 'money', value: (row) => row.amount },
   {
@@ -225,7 +225,7 @@ const IncomeReportRegister: React.FC<IncomeRegisterProps> = ({ selectedStation }
               <option value="INDIRECT">Indirect</option>
             </Select>
             <Select
-              aria-label="Funding account"
+              aria-label="Funding Account"
               value={fundingAccountId}
               onChange={(event) => setFundingAccountId(event.target.value)}
             >
@@ -261,7 +261,7 @@ const IncomeReportRegister: React.FC<IncomeRegisterProps> = ({ selectedStation }
             <EmptyState
               compact
               title="No income"
-              description="No Income in this period match the filters."
+              description="No income in this period matches the filters."
             />
           </div>
         }
@@ -342,18 +342,9 @@ const IncomeReportRegister: React.FC<IncomeRegisterProps> = ({ selectedStation }
               </Panel>
             </section>
 
-            <section className="flex flex-col gap-2">
-              <SectionHeader title="Direct / Indirect totals" />
-              <KpiStrip columns="auto">
-                <KpiTile label="Direct taxable" value={formatMoney(report.totals.direct.taxable)} />
-                <KpiTile label="Direct GST" value={formatMoney(report.totals.direct.gst)} />
-                <KpiTile
-                  label="Indirect taxable"
-                  value={formatMoney(report.totals.indirect.taxable)}
-                />
-                <KpiTile label="Indirect GST" value={formatMoney(report.totals.indirect.gst)} />
-              </KpiStrip>
-            </section>
+            <KpiStrip columns="auto">
+              <KpiTile label="Taxable at 18% GST" value={formatMoney(report.totals.taxableGst)} />
+            </KpiStrip>
           </div>
         )}
       </DataSection>

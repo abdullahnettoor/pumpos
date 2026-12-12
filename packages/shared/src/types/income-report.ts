@@ -71,6 +71,8 @@ export interface IncomeReportTotals {
   direct: IncomeReportMoneyTotal;
   indirect: IncomeReportMoneyTotal;
   grand: IncomeReportMoneyTotal;
+  /** Taxable value on Income records with GST, as printed in the approved report. */
+  taxableGst: number;
   entries: number;
 }
 

@@ -103,9 +103,19 @@ describe('GET /reports/income', () => {
     expect(body.data.totals.grand).toEqual({ taxable: 3500, gst: 630, amount: 4130 });
     expect(body.data.totals.direct).toEqual({ taxable: 1500, gst: 270, amount: 1770 });
     expect(body.data.totals.indirect).toEqual({ taxable: 2000, gst: 360, amount: 2360 });
-    expect(body.data.byHead.map((h: any) => h.head)).toContain('Commission');
-    expect(body.data.byHead[0]).toMatchObject({ taxable: 1500, gst: 270, amount: 1770 });
-    expect(body.data.byAccount.map((a: any) => a.account)).toContain('Bank');
+    expect(body.data.byHead).toContainEqual(
+      expect.objectContaining({
+        head: 'Commission',
+        type: 'DIRECT',
+        entries: 2,
+        taxable: 1500,
+        gst: 270,
+        amount: 1770,
+      }),
+    );
+    expect(body.data.byAccount).toContainEqual(
+      expect.objectContaining({ account: 'Bank', entries: 2, amount: 3540 }),
+    );
     expect(body.data.filters.head).toBe('All heads');
     expect(body.data.filters.type).toBe('All types');
     expect(body.data.filters.account).toBe('All Funding Accounts');

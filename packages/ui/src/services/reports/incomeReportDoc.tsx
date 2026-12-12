@@ -21,7 +21,7 @@ const COLS: PCol[] = [
   { header: 'Head', flex: 1.9 },
   { header: 'Type', flex: 0.7 },
   { header: 'Payer', flex: 3 },
-  { header: 'Funding account', flex: 1.3 },
+  { header: 'Funding Account', flex: 1.3 },
   { header: 'Taxable (₹)', flex: 1.2, align: 'right', mono: true },
   { header: 'GST (₹)', flex: 1, align: 'right', mono: true },
   { header: 'Amount (₹)', flex: 1.2, align: 'right', mono: true, strong: true },
@@ -37,7 +37,7 @@ const HEAD_COLS: PCol[] = [
 ];
 
 const ACCOUNT_COLS: PCol[] = [
-  { header: 'Funding account', flex: 1.8, strong: true },
+  { header: 'Funding Account', flex: 1.8, strong: true },
   { header: 'Entries', flex: 0.7, align: 'right', mono: true },
   { header: 'Amount (₹)', flex: 1.4, align: 'right', mono: true },
   { header: 'Share', flex: 0.8, align: 'right', mono: true },
@@ -49,11 +49,14 @@ const ZERO = { taxable: 0, gst: 0, amount: 0 };
 export function incomeRows(data: IncomeReport): PRow[] {
   const rows: PRow[] = [];
   for (const group of data.registerGroups) {
+    const rates = [...new Set(group.entries.map((entry) => entry.gstRate))];
     const firstRate = group.entries[0]?.gstRate ?? 0;
+    const rateDetail =
+      rates.length > 1 ? 'mixed GST rates' : firstRate ? `GST ${firstRate}%` : 'no GST';
     rows.push({
       kind: 'group',
       label: group.head,
-      detail: `${HEAD_NATURE_LABEL[group.type]} · ${firstRate ? `GST ${firstRate}%` : 'no GST'}`,
+      detail: `${HEAD_NATURE_LABEL[group.type]} · ${rateDetail}`,
     });
     rows.push(
       ...group.entries.map((entry) => ({
@@ -64,7 +67,7 @@ export function incomeRows(data: IncomeReport): PRow[] {
           entry.payer || '—',
           entry.account || '—',
           amt(entry.taxable),
-          entry.gstRate ? amt(entry.gst) : '—',
+          entry.gst ? amt(entry.gst) : '—',
           amt(entry.amount),
         ],
       })),
@@ -135,14 +138,14 @@ export const IncomeReportDoc = ({ data, ctx }: { data: IncomeReport; ctx: Report
           { label: 'Period', value: filters.period },
           { label: 'Head', value: filters.head },
           { label: 'Type', value: filters.type },
-          { label: 'Funding account', value: filters.account },
+          { label: 'Funding Account', value: filters.account },
         ],
         notes: [
           {
             text: 'Rows are Income Office Records, dated by their Entry Date (station calendar date); no Shift or Business Day. Customer Collections are not income and are left out.',
           },
           {
-            text: 'Taxable and GST are the split frozen when the Income was captured; CGST/SGST/IGST are summed into GST. Amount is total Income received.',
+            text: 'Taxable and GST are the split frozen when the Income was captured; CGST + SGST + IGST + Cess are summed into GST. Amount is total Income received.',
           },
           {
             text: 'Payer prints the record’s payer; when no payer was recorded, it prints the record’s description.',
@@ -159,13 +162,14 @@ export const IncomeReportDoc = ({ data, ctx }: { data: IncomeReport; ctx: Report
               { l: 'Total income', v: rs0(totals.grand.amount) },
               { l: 'Direct', v: rs0(totals.direct.amount) },
               { l: 'Indirect', v: rs0(totals.indirect.amount) },
+              { l: 'Taxable at 18% GST', v: rs0(totals.taxableGst) },
               { l: 'GST collected', v: rs0(totals.grand.gst) },
             ]}
           />
           <SectionTitle>Head-wise register</SectionTitle>
           <PTable cols={COLS} rows={incomeRows(data)} />
           <Columns>
-            <Column>
+            <Column flex={1.6}>
               <SectionTitle>Summary by head</SectionTitle>
               <PTable
                 cols={HEAD_COLS}
@@ -195,7 +199,7 @@ export const IncomeReportDoc = ({ data, ctx }: { data: IncomeReport; ctx: Report
               />
             </Column>
             <Column>
-              <SectionTitle>By funding account</SectionTitle>
+              <SectionTitle>By Funding Account</SectionTitle>
               <PTable
                 cols={ACCOUNT_COLS}
                 rows={[

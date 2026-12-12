@@ -623,7 +623,7 @@ describe('Reports → Income Report & feature flag (R13, #748)', () => {
     expect(item(/Income Report/)!.getAttribute('aria-current')).toBe('page');
     expect(screen.getByLabelText('Head')).toBeTruthy();
     expect(screen.getByLabelText('Type')).toBeTruthy();
-    expect(screen.getByLabelText('Funding account')).toBeTruthy();
+    expect(screen.getByLabelText('Funding Account')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Report period/ })).toBeTruthy();
   });
 });

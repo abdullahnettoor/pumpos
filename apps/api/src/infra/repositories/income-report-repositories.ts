@@ -28,7 +28,7 @@ export class DrizzleIncomeReportReader implements IncomeReportReader {
   }): Promise<IncomeReportSource> {
     const gstParts = sql<
       string | number | null
-    >`COALESCE(${schema.otherIncome.cgst}, 0) + COALESCE(${schema.otherIncome.sgst}, 0) + COALESCE(${schema.otherIncome.igst}, 0)`;
+    >`COALESCE(${schema.otherIncome.cgst}, 0) + COALESCE(${schema.otherIncome.sgst}, 0) + COALESCE(${schema.otherIncome.igst}, 0) + COALESCE(${schema.otherIncome.cess}, 0)`;
     const rows = await this.db
       .select({
         id: schema.otherIncome.id,

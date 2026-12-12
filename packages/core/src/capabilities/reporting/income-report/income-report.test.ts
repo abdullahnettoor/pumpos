@@ -87,6 +87,7 @@ describe('composeIncomeReport', () => {
       direct: { taxable: 1500, gst: 270, amount: 1770 },
       indirect: { taxable: 6200, gst: 1116, amount: 7316 },
       grand: { taxable: 7700, gst: 1386, amount: 9086 },
+      taxableGst: 7700,
       entries: 4,
     });
     expect(report.byHead).toEqual([
@@ -144,6 +145,7 @@ describe('composeIncomeReport', () => {
       direct: { taxable: 1000, gst: 180, amount: 1180 },
       indirect: { taxable: 0, gst: 0, amount: 0 },
       grand: { taxable: 1000, gst: 180, amount: 1180 },
+      taxableGst: 1000,
       entries: 1,
     });
     expect(report.byHead).toHaveLength(1);
@@ -176,6 +178,7 @@ describe('composeIncomeReport', () => {
       direct: { taxable: 0, gst: 0, amount: 0 },
       indirect: { taxable: 0, gst: 0, amount: 0 },
       grand: { taxable: 0, gst: 0, amount: 0 },
+      taxableGst: 0,
       entries: 0,
     });
     expect(report.filters).toEqual({

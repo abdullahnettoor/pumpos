@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import type { IncomeReport } from '@pump/shared';
 import { renderWithProviders } from '../../test/renderWithProviders.js';
 import { formatMoney } from '../../utils/format.js';
@@ -128,6 +128,7 @@ const REPORT: IncomeReport = {
     direct: { taxable: 1500, gst: 270, amount: 1770 },
     indirect: { taxable: 2000, gst: 360, amount: 2360 },
     grand: { taxable: 3500, gst: 630, amount: 4130 },
+    taxableGst: 3500,
     entries: 3,
   },
 };
@@ -184,28 +185,32 @@ describe('IncomeRegister', () => {
 
     expect(screen.getByLabelText('Head')).toBeTruthy();
     expect(screen.getByLabelText('Type')).toBeTruthy();
-    expect(screen.getByLabelText('Funding account')).toBeTruthy();
+    expect(screen.getByLabelText('Funding Account')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Report period/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Export Income Report' })).toBeTruthy();
 
-    expect(screen.getAllByText('Direct income').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Indirect income').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Grand total').length).toBeGreaterThan(0);
     expect(screen.getByText('GST collected')).toBeTruthy();
-    expect(screen.getAllByText('Summary by head').length).toBeGreaterThan(0);
-    expect(screen.getAllByText(formatMoney(1500)).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(formatMoney(270)).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(formatMoney(1770)).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(formatMoney(2000)).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(formatMoney(4130)).length).toBeGreaterThan(0);
-    expect(screen.getByText('Commission subtotal')).toBeTruthy();
-    expect(screen.getByText('Rent from ATM subtotal')).toBeTruthy();
+    expect(screen.getByText('Taxable at 18% GST')).toBeTruthy();
+    expect(screen.getByText('Summary by head')).toBeTruthy();
     expect(screen.getByText('Commission · Direct')).toBeTruthy();
     expect(screen.getByText('Rent from ATM · Indirect')).toBeTruthy();
-    expect(screen.getAllByText('Bank').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Cash in Hand').length).toBeGreaterThan(0);
     expect(screen.getByText('IOCL')).toBeTruthy();
     expect(screen.getByText('Fresh Mart')).toBeTruthy();
+
+    const register = screen.getByRole('table', { name: 'Income by head with subtotals' });
+    const table = within(register);
+    expect(screen.getByText('Direct income')).toBeTruthy();
+    expect(screen.getByText('Indirect income')).toBeTruthy();
+    expect(table.getByText('Grand total')).toBeTruthy();
+    expect(table.getByText('Commission subtotal')).toBeTruthy();
+    expect(table.getByText('Rent from ATM subtotal')).toBeTruthy();
+    expect(table.getAllByText('Bank')).toHaveLength(2);
+    expect(table.getByText('Cash in Hand')).toBeTruthy();
+    expect(table.getByText(formatMoney(1500))).toBeTruthy();
+    expect(table.getByText(formatMoney(270))).toBeTruthy();
+    expect(table.getByText(formatMoney(1770))).toBeTruthy();
+    expect(table.getAllByText(formatMoney(2000))).toHaveLength(2);
+    expect(table.getByText(formatMoney(4130))).toBeTruthy();
   });
 
   it('passes head, type, Funding Account, period, and station filters into the shared query hook', () => {
@@ -228,7 +233,7 @@ describe('IncomeRegister', () => {
       expect.objectContaining({ type: 'DIRECT' }),
     );
 
-    fireEvent.change(screen.getByLabelText('Funding account'), { target: { value: A1 } });
+    fireEvent.change(screen.getByLabelText('Funding Account'), { target: { value: A1 } });
     expect(mocks.incomeReport).toHaveBeenLastCalledWith(
       expect.objectContaining({ fundingAccountId: A1 }),
     );
@@ -249,7 +254,7 @@ describe('IncomeRegister', () => {
     );
     renderWithProviders(<IncomeRegister selectedStation={{ id: 'st-1' }} />);
     expect(screen.getByText('No income')).toBeTruthy();
-    expect(screen.getByText('No Income in this period match the filters.')).toBeTruthy();
+    expect(screen.getByText('No income in this period matches the filters.')).toBeTruthy();
   });
 
   it('renders failed query with Retry, never an empty report', () => {

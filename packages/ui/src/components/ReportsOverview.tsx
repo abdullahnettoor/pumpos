@@ -125,10 +125,10 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const showCashBook = isFeatureEnabled('reports.wave5') && canViewReports;
   const showDayBook = isFeatureEnabled('reports.wave5') && canViewReports;
   const showLedgerReport = isFeatureEnabled('reports.wave5') && canViewReports;
-  const expenseReportWaveEnabled = isFeatureEnabled('reports.wave6');
-  const showExpenseReport = expenseReportWaveEnabled && canViewReports;
-  const showIncomeReport = expenseReportWaveEnabled && canViewReports;
-  const showExpenseRegister = !expenseReportWaveEnabled || canViewReports;
+  const wave6ReportsEnabled = isFeatureEnabled('reports.wave6');
+  const showExpenseReport = wave6ReportsEnabled && canViewReports;
+  const showIncomeReport = wave6ReportsEnabled && canViewReports;
+  const showExpenseRegister = !wave6ReportsEnabled || canViewReports;
   /*
    * Two axes, as the server checks them. The Role must allow it, or the tab
    * would 403 on click. A locked report still shows, with a lock (#605): the
