@@ -104,6 +104,8 @@ import type {
   DayBookReportFilters,
   ExpenseReport,
   ExpenseReportQuery,
+  ProductPurchasesReport,
+  ProductPurchasesReportQuery,
   IncomeReport,
   IncomeReportQuery,
   LedgerReportData,
@@ -326,6 +328,22 @@ export const queryKeys = {
       filters?.fundingAccountId ?? '',
     ] as const,
   incomeReportPrefix: () => ['income-report'] as const,
+  productPurchasesReportPrefix: () => ['product-purchases-report'] as const,
+  productPurchasesReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: Pick<ProductPurchasesReportQuery, 'supplierId' | 'productId' | 'category'>,
+  ) =>
+    [
+      'product-purchases-report',
+      stationId,
+      from,
+      to,
+      filters?.supplierId ?? '',
+      filters?.productId ?? '',
+      filters?.category ?? '',
+    ] as const,
   incomeReport: (
     stationId: string,
     from: string,
@@ -1916,6 +1934,34 @@ export function useExpenseReport(
         headId,
         type,
         fundingAccountId,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+export function useProductPurchasesReport(
+  filters: Omit<Partial<ProductPurchasesReportQuery>, 'stationId'> & {
+    stationId: string | null | undefined;
+  },
+  options?: Options<ProductPurchasesReport>,
+) {
+  const { stationId, from = '', to = '', supplierId, productId, category } = filters;
+  return useQuery({
+    queryKey: queryKeys.productPurchasesReport(stationId ?? '', from, to, {
+      supplierId,
+      productId,
+      category,
+    }),
+    queryFn: () =>
+      shiftService.getProductPurchasesReport({
+        stationId: stationId!,
+        from,
+        to,
+        supplierId,
+        productId,
+        category,
       }),
     enabled: !!stationId && !!from && !!to,
     ...TIER.operational,

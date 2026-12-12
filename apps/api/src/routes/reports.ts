@@ -21,6 +21,7 @@ import {
   GetIncomeReport,
   GetLedgerReport,
   GetProductSalesReport,
+  GetProductPurchasesReport,
   GetProfitLossReport,
   GetReceivables,
   GetShiftCashVariance,
@@ -68,6 +69,7 @@ import { DrizzleInsightsSalesReader } from '../infra/repositories/insights-repos
 import { DrizzleLedgerReportReader } from '../infra/repositories/ledger-report-repositories.js';
 import { DrizzlePayablesReader } from '../infra/repositories/payables-repositories.js';
 import { DrizzleProductSalesReportReader } from '../infra/repositories/product-sales-report-repositories.js';
+import { DrizzleProductPurchasesReportReader } from '../infra/repositories/product-purchases-report-repositories.js';
 import { DrizzleStockStatementReportReader } from '../infra/repositories/stock-statement-report-repositories.js';
 import { DrizzleTankVariationReportReader } from '../infra/repositories/tank-variation-report-repositories.js';
 import { DrizzleReceivablesReader } from '../infra/repositories/receivables-repositories.js';
@@ -612,6 +614,31 @@ reportsRouter.post(
  * Product-wise Sales report (R01, #735). Behind the `reports.wave1` Feature
  * Flag (404 when off). Read-only; roles: Owner, Manager, Accountant (`reports.view`).
  */
+reportsRouter.get('/product-purchases', featureFlagGuard('reports.wave7'), async (c) => {
+  const user = c.var.user;
+  const scope = requireStationRead(
+    c,
+    'reports.view',
+    'Insufficient permissions to view Product-wise Purchases Report',
+  );
+  if (scope instanceof Response) return scope;
+  const { stationId } = scope;
+  const result = await new GetProductPurchasesReport({
+    reader: new DrizzleProductPurchasesReportReader(c.var.db),
+  }).execute(
+    {
+      stationId,
+      from: c.req.query('from') ?? '',
+      to: c.req.query('to') ?? '',
+      supplierId: c.req.query('supplierId') || undefined,
+      productId: c.req.query('productId') || undefined,
+      category: c.req.query('category') || undefined,
+    },
+    buildContext(user, { stationId }),
+  );
+  return sendResult(c, result);
+});
+
 reportsRouter.get('/product-sales', featureFlagGuard('reports.wave1'), async (c) => {
   const user = c.var.user;
   const scope = requireStationRead(

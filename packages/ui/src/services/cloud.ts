@@ -32,6 +32,8 @@ import {
   DecantationReportFilters,
   ExpenseReport,
   ExpenseReportQuery,
+  ProductPurchasesReport,
+  ProductPurchasesReportQuery,
   IncomeReport,
   IncomeReportQuery,
   ProfitLossStatementReport,
@@ -1182,6 +1184,21 @@ export class CloudShiftService {
     if (filters.mode) query.set('mode', filters.mode);
     if (filters.terminalId) query.set('terminalId', filters.terminalId);
     return request<PosReconciliationReport>(`/reports/pos-reconciliation?${query.toString()}`);
+  }
+
+  /** Product-wise Purchases Report (R02, behind `reports.wave7`). */
+  async getProductPurchasesReport(
+    filters: ProductPurchasesReportQuery,
+  ): Promise<ProductPurchasesReport> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    if (filters.supplierId) query.set('supplierId', filters.supplierId);
+    if (filters.productId) query.set('productId', filters.productId);
+    if (filters.category) query.set('category', filters.category);
+    return request<ProductPurchasesReport>(`/reports/product-purchases?${query.toString()}`);
   }
 
   /** Expense Report (R12, behind `reports.wave6`). */
