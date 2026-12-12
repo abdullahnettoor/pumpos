@@ -57,6 +57,9 @@ export const CategoryField: React.FC<CategoryFieldProps> = ({
       const key = kind === 'income' ? queryKeys.incomeCategories() : queryKeys.expenseCategories();
       qc.setQueryData<any[]>(key, (old) => [...(old ?? []), created]);
       void qc.invalidateQueries({ queryKey: key });
+      if (kind === 'income') {
+        void qc.invalidateQueries({ queryKey: queryKeys.incomeReportPrefix() });
+      }
       setAdding(null);
       if (created?.id) onChange(created.id);
     } catch (err: any) {

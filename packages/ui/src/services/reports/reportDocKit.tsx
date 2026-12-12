@@ -383,6 +383,6 @@ export const Columns = ({ children }: { children: React.ReactNode }) => (
   <View style={ps.columns}>{children}</View>
 );
 
-export const Column = ({ children }: { children: React.ReactNode }) => (
-  <View style={ps.column}>{children}</View>
+export const Column = ({ children, flex = 1 }: { children: React.ReactNode; flex?: number }) => (
+  <View style={[ps.column, { flex }]}>{children}</View>
 );

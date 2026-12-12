@@ -583,3 +583,47 @@ describe('Reports → Expense Report & feature flag (R12, #747)', () => {
     expect(screen.getByRole('button', { name: /Report period/ })).toBeTruthy();
   });
 });
+
+describe('Reports → Income Report & feature flag (R13, #748)', () => {
+  it('hides Income Report from nav and redirects bookmarked routes when reports.wave6 is off', () => {
+    const onRouteChange = vi.fn();
+    renderWithProviders(
+      <ReportsOverview
+        selectedStation={station}
+        userRole="Owner"
+        route="/reports/income"
+        onRouteChange={onRouteChange}
+      />,
+    );
+    expect(item(/Income Report/)).toBeNull();
+    expect(item('DSR')!.getAttribute('aria-current')).toBe('page');
+    expect(onRouteChange).toHaveBeenCalledWith('/reports', { replace: true });
+  });
+
+  it.each(['Owner', 'Manager', 'Accountant'] as const)(
+    'shows Income Report to %s when reports.wave6 is enabled',
+    (role) => {
+      __setFeatureFlagOverridesForTests('reports.wave6');
+      renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
+      expect(item(/Income Report/)).toBeTruthy();
+    },
+  );
+
+  it('keeps Income Report hidden from Staff even when reports.wave6 is enabled', () => {
+    __setFeatureFlagOverridesForTests('reports.wave6');
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Staff" />);
+    expect(item(/Income Report/)).toBeNull();
+  });
+
+  it('opens Income Report directly from a bookmarked route when reports.wave6 is enabled', () => {
+    __setFeatureFlagOverridesForTests('reports.wave6');
+    renderWithProviders(
+      <ReportsOverview selectedStation={station} userRole="Owner" route="/reports/income" />,
+    );
+    expect(item(/Income Report/)!.getAttribute('aria-current')).toBe('page');
+    expect(screen.getByLabelText('Head')).toBeTruthy();
+    expect(screen.getByLabelText('Type')).toBeTruthy();
+    expect(screen.getByLabelText('Funding Account')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Report period/ })).toBeTruthy();
+  });
+});

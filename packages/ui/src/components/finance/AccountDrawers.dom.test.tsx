@@ -117,6 +117,7 @@ const SAFE_RETRY = "Couldn't save. Check the connection and save again.Saving ag
 const MONEY_KEYS = [
   queryKeys.financialAccounts('st-1'),
   queryKeys.fundingAccountsAll(),
+  queryKeys.incomeReportPrefix(),
   ['account-ledger'],
   queryKeys.dailyCashBookPrefix(),
   queryKeys.cashBookReportPrefix(),
@@ -167,6 +168,7 @@ describe('New account drawer', () => {
       expect(invalidated(spy)).toEqual([
         queryKeys.financialAccounts('st-1'),
         queryKeys.fundingAccountsAll(),
+        queryKeys.incomeReportPrefix(),
         queryKeys.cashBookReportPrefix(),
       ]),
     );
