@@ -32,6 +32,8 @@ import {
   DecantationReportFilters,
   ExpenseReport,
   ExpenseReportQuery,
+  Gstr1Report,
+  Gstr1ReportQuery,
   ProductPurchasesReport,
   ProductPurchasesReportQuery,
   IncomeReport,
@@ -1184,6 +1186,16 @@ export class CloudShiftService {
     if (filters.mode) query.set('mode', filters.mode);
     if (filters.terminalId) query.set('terminalId', filters.terminalId);
     return request<PosReconciliationReport>(`/reports/pos-reconciliation?${query.toString()}`);
+  }
+
+  /** GSTR-1 first version (R14, behind `reports.wave7`). */
+  async getGstr1Report(filters: Gstr1ReportQuery): Promise<Gstr1Report> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    return request<Gstr1Report>(`/reports/gstr-1?${query.toString()}`);
   }
 
   /** Product-wise Purchases Report (R02, behind `reports.wave7`). */
