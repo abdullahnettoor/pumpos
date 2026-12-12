@@ -609,10 +609,11 @@ reportsRouter.post(
 );
 
 /**
- * GET /api/reports/product-sales?stationId=&from=&to=&category=&productId=&shiftId=&nozzleId=&attendantId=
+ * GET /api/reports/product-purchases?stationId=&from=&to=&supplierId=&productId=&category=
  *
- * Product-wise Sales report (R01, #735). Behind the `reports.wave1` Feature
- * Flag (404 when off). Read-only; roles: Owner, Manager, Accountant (`reports.view`).
+ * Product-wise Purchases report (R02, #750). Behind the `reports.wave7` Feature
+ * Flag (404 when off). Read-only; roles: Owner, Manager, Accountant
+ * (`reports.view`) plus `purchases.viewCosts`.
  */
 reportsRouter.get('/product-purchases', featureFlagGuard('reports.wave7'), async (c) => {
   const user = c.var.user;
@@ -651,6 +652,12 @@ reportsRouter.get('/product-purchases', featureFlagGuard('reports.wave7'), async
   return sendResult(c, result);
 });
 
+/**
+ * GET /api/reports/product-sales?stationId=&from=&to=&category=&productId=&shiftId=&nozzleId=&attendantId=
+ *
+ * Product-wise Sales report (R01, #735). Behind the `reports.wave1` Feature
+ * Flag (404 when off). Read-only; roles: Owner, Manager, Accountant (`reports.view`).
+ */
 reportsRouter.get('/product-sales', featureFlagGuard('reports.wave1'), async (c) => {
   const user = c.var.user;
   const scope = requireStationRead(

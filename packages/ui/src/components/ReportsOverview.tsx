@@ -124,7 +124,10 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const attendantReport = lockedFeatureState(access, ATTENDANT_REPORT_CAPABILITY);
   const canViewReports = can(principalFor(userRole), 'reports.view');
   const showProductSales = isFeatureEnabled('reports.wave1') && canViewReports;
-  const showProductPurchases = isFeatureEnabled('reports.wave7') && canViewReports;
+  const showProductPurchases =
+    isFeatureEnabled('reports.wave7') &&
+    canViewReports &&
+    can(principalFor(userRole), 'purchases.viewCosts');
   const showStockStatement = isFeatureEnabled('reports.wave2') && canViewReports;
   const showTankVariation = isFeatureEnabled('reports.wave2') && canViewReports;
   const showShiftCashVariance = isFeatureEnabled('reports.wave4') && canViewReports;
@@ -206,18 +209,18 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
                           : routeLedgerReport && showLedgerReport
                             ? 'ledger-report'
                             : (selectedTab === 'product-sales' && !showProductSales) ||
-                              (selectedTab === 'product-purchases' && !showProductPurchases) ||
-                              (selectedTab === 'stock-statement' && !showStockStatement) ||
-                              (selectedTab === 'tank-variation' && !showTankVariation) ||
-                              (selectedTab === 'shift-cash-variance' && !showShiftCashVariance) ||
-                              (selectedTab === 'pos-reconciliation' && !showPosReconciliation) ||
-                              (selectedTab === 'cash-book' && !showCashBook) ||
-                              (selectedTab === 'day-book' && !showDayBook) ||
-                              (selectedTab === 'expense-register' && !showExpenseRegister) ||
-                              (selectedTab === 'income-register' && !showIncomeReport) ||
-                              (selectedTab === 'ledger-report' && !showLedgerReport)
-                            ? 'daily-dssr'
-                            : selectedTab;
+                                (selectedTab === 'product-purchases' && !showProductPurchases) ||
+                                (selectedTab === 'stock-statement' && !showStockStatement) ||
+                                (selectedTab === 'tank-variation' && !showTankVariation) ||
+                                (selectedTab === 'shift-cash-variance' && !showShiftCashVariance) ||
+                                (selectedTab === 'pos-reconciliation' && !showPosReconciliation) ||
+                                (selectedTab === 'cash-book' && !showCashBook) ||
+                                (selectedTab === 'day-book' && !showDayBook) ||
+                                (selectedTab === 'expense-register' && !showExpenseRegister) ||
+                                (selectedTab === 'income-register' && !showIncomeReport) ||
+                                (selectedTab === 'ledger-report' && !showLedgerReport)
+                              ? 'daily-dssr'
+                              : selectedTab;
   const setActiveTab = (tab: ReportsTab) => {
     clearNavIntent();
     setSelectedTab(tab);

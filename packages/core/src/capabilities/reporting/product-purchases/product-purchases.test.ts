@@ -76,6 +76,10 @@ describe('GetProductPurchasesReport', () => {
     expect(result.data.fuelTotals.gst).toBe(0);
     expect(result.data.productTotals.gst).toBe(540);
     expect(result.data.productTotals.vat).toBe(0);
+    expect(result.data.byProduct).toEqual([
+      expect.objectContaining({ product: 'HSD', type: 'Fuel', qty: 1000, avgRate: 90 }),
+      expect.objectContaining({ product: 'Engine Oil', type: 'Product', qty: 10, avgRate: 300 }),
+    ]);
   });
 
   it('filters by supplier and product at the use-case seam', () => {

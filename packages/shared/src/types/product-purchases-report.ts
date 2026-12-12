@@ -9,7 +9,7 @@ export interface ProductPurchaseLine {
   product: string;
   category: string;
   type: 'Fuel' | 'Product';
-  unit: 'L' | 'Nos';
+  unit: string;
   qty: number;
   rate: number;
   taxable: number;
@@ -39,6 +39,18 @@ export interface ProductPurchasesTotals {
   gst: number;
 }
 
+export interface ProductPurchaseSummary {
+  productId: string;
+  product: string;
+  category: string;
+  type: 'Fuel' | 'Product';
+  unit: string;
+  invoices: number;
+  qty: number;
+  avgRate: number;
+  totals: ProductPurchasesTotals;
+}
+
 export interface ProductPurchasesReport {
   from: string;
   to: string;
@@ -50,4 +62,5 @@ export interface ProductPurchasesReport {
   fuelTotals: ProductPurchasesTotals;
   productTotals: ProductPurchasesTotals;
   invoices: number;
+  byProduct: ProductPurchaseSummary[];
 }

@@ -6,13 +6,14 @@ import type {
   ProductPurchasesReadQuery,
   ProductPurchasesSource,
 } from '@pump/core';
-import { num, round2 } from '@pump/shared';
+import { num, reportCategory, round2 } from '@pump/shared';
 export class DrizzleProductPurchasesReportReader implements ProductPurchasesReader {
   constructor(private readonly db: DbClient) {}
 
   async read(query: ProductPurchasesReadQuery): Promise<ProductPurchasesSource> {
     const { organizationId, stationId, from, to, supplierId, productId } = query;
-    const dateExpr = sql<string>`COALESCE(${schema.businessDays.businessDate}, ${schema.purchases.entryDate})`;
+    const fuelDateExpr = schema.purchases.entryDate;
+    const dateExpr = sql<string>`CASE WHEN ${schema.products.productType} = 'FUEL' THEN ${fuelDateExpr} ELSE COALESCE(${schema.businessDays.businessDate}, ${schema.purchases.entryDate}) END`;
     const conditions = [
       eq(schema.purchases.organizationId, organizationId),
       eq(schema.purchases.stationId, stationId),
@@ -64,7 +65,7 @@ export class DrizzleProductPurchasesReportReader implements ProductPurchasesRead
     return {
       lines: rows.flatMap((r) => {
         const fuel = r.productType === 'FUEL';
-        const date = r.businessDate ?? r.purchase.entryDate;
+        const date = fuel ? r.purchase.entryDate : (r.businessDate ?? r.purchase.entryDate);
         if (!date) return [];
         const gstin = (r.supplierGstin as Record<string, unknown> | null)?.gstin;
         return {
@@ -76,9 +77,12 @@ export class DrizzleProductPurchasesReportReader implements ProductPurchasesRead
           billDate: r.purchase.entryDate ?? date,
           productId: r.item.productId,
           product: r.productName ?? 'Product',
-          category: fuel ? 'Fuel' : (r.productCategory ?? 'Uncategorized'),
+          category: reportCategory({
+            productType: r.productType ?? '',
+            category: r.productCategory,
+          }),
           type: fuel ? 'Fuel' : 'Product',
-          unit: r.productUnit === 'L' ? 'L' : 'Nos',
+          unit: r.productUnit === 'L' ? 'L' : (r.productUnit ?? 'Nos'),
           qty: num(r.item.quantity),
           rate: num(r.item.unitPrice),
           taxable: num(r.item.taxableAmount),

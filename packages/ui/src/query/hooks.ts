@@ -2398,7 +2398,7 @@ export function useInvalidateOperational() {
       inv(['decantation-report']),
       // Product-wise Sales: closing shifts and product sales move it.
       inv(['product-sales-report']),
-      // Product-wise Purchases: purchases and supplier payments move it.
+      // Product-wise Purchases: recorded purchases move it; supplier payments are excluded.
       inv(queryKeys.productPurchasesReportPrefix()),
       // Stock Statement: sales, purchases, decantations and stock counts move it.
       inv(['stock-statement-report']),

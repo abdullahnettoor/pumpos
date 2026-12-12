@@ -1,4 +1,9 @@
-import { round2, type ProductPurchasesReport, type ProductPurchasesTotals } from '@pump/shared';
+import {
+  round2,
+  type ProductPurchaseSummary,
+  type ProductPurchasesReport,
+  type ProductPurchasesTotals,
+} from '@pump/shared';
 import type { ProductPurchaseLine, ProductPurchasesSource } from './ports.js';
 
 const totalsFor = (lines: ProductPurchaseLine[]): ProductPurchasesTotals => {
@@ -55,6 +60,24 @@ export function composeProductPurchasesReport(
   });
   const fuelLines = lines.filter((line) => line.type === 'Fuel');
   const productLines = lines.filter((line) => line.type === 'Product');
+  const byProduct: ProductPurchaseSummary[] = [];
+  for (const productId of [...new Set(lines.map((line) => line.productId))]) {
+    const productLinesForId = lines.filter((line) => line.productId === productId);
+    const first = productLinesForId[0];
+    const qty = round2(productLinesForId.reduce((sum, line) => sum + line.qty, 0));
+    const totals = totalsFor(productLinesForId);
+    byProduct.push({
+      productId,
+      product: first.product,
+      category: first.category,
+      type: first.type,
+      unit: first.unit,
+      invoices: new Set(productLinesForId.map((line) => `${line.supplierId}|${line.billNo}`)).size,
+      qty,
+      avgRate: qty > 0 ? round2(totals.taxable / qty) : 0,
+      totals,
+    });
+  }
   return {
     from,
     to,
@@ -66,5 +89,6 @@ export function composeProductPurchasesReport(
     fuelTotals: totalsFor(fuelLines),
     productTotals: totalsFor(productLines),
     invoices: new Set(lines.map((line) => `${line.supplierId}|${line.billNo}`)).size,
+    byProduct,
   };
 }

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import type { Station, ProductPurchaseLine } from '@pump/shared';
+import { FUEL_CATEGORY, UNCATEGORISED, type Station, type ProductPurchaseLine } from '@pump/shared';
 import {
   DataSection,
   EmptyState,
@@ -13,6 +13,7 @@ import {
   type DateRange,
   type TableColumn,
 } from '../../pump-ds/index.js';
+import type { ProductPurchaseSummary } from '@pump/shared';
 import { ReportRangeBar } from './ReportRangeBar.js';
 import { useProductPurchasesReport, useProducts, useSuppliers } from '../../query/hooks.js';
 import { exportCsv, type CsvColumn } from '../../services/exportCsv.js';
@@ -21,17 +22,34 @@ import {
   productPurchasesFileName,
 } from '../../services/reports/productPurchasePdf.js';
 import { useRunTask } from '../../utils/runTask.js';
+import { formatMoney } from '../../utils/format.js';
 
 const COLUMNS: TableColumn<ProductPurchaseLine>[] = [
   { id: 'date', header: 'Date', kind: 'date', value: (row) => row.date },
   { id: 'supplier', header: 'Supplier', kind: 'text', value: (row) => row.supplier },
   { id: 'billNo', header: 'Bill no', kind: 'text', value: (row) => row.billNo },
   { id: 'product', header: 'Product', kind: 'text', value: (row) => row.product },
+  { id: 'category', header: 'Category', kind: 'text', value: (row) => row.category },
   { id: 'qty', header: 'Qty', kind: 'qty', value: (row) => row.qty, unit: (row) => row.unit },
+  { id: 'rate', header: 'Rate', kind: 'money', value: (row) => row.rate, total: false },
   { id: 'taxable', header: 'Taxable', kind: 'money', value: (row) => row.taxable },
-  { id: 'gst', header: 'GST', kind: 'money', value: (row) => row.cgst + row.sgst + row.igst },
+  { id: 'cgst', header: 'CGST', kind: 'money', value: (row) => row.cgst },
+  { id: 'sgst', header: 'SGST', kind: 'money', value: (row) => row.sgst },
+  { id: 'igst', header: 'IGST', kind: 'money', value: (row) => row.igst },
   { id: 'vat', header: 'VAT', kind: 'money', value: (row) => row.vat },
   { id: 'total', header: 'Total', kind: 'money', value: (row) => row.total, emphasis: true },
+];
+
+const SUMMARY_COLUMNS: TableColumn<ProductPurchaseSummary>[] = [
+  { id: 'product', header: 'Product', kind: 'text', value: (row) => row.product },
+  { id: 'category', header: 'Category', kind: 'text', value: (row) => row.category },
+  { id: 'invoices', header: 'Invoices', kind: 'text', value: (row) => row.invoices },
+  { id: 'qty', header: 'Qty', kind: 'qty', value: (row) => row.qty, unit: (row) => row.unit },
+  { id: 'avgRate', header: 'Avg rate', kind: 'money', value: (row) => row.avgRate, total: false },
+  { id: 'taxable', header: 'Taxable', kind: 'money', value: (row) => row.totals.taxable },
+  { id: 'gst', header: 'GST/ITC', kind: 'money', value: (row) => row.totals.gst },
+  { id: 'vat', header: 'VAT', kind: 'money', value: (row) => row.totals.vat },
+  { id: 'total', header: 'Total', kind: 'money', value: (row) => row.totals.total, emphasis: true },
 ];
 
 const CSV_COLUMNS: CsvColumn<ProductPurchaseLine>[] = [
@@ -44,6 +62,7 @@ const CSV_COLUMNS: CsvColumn<ProductPurchaseLine>[] = [
   { header: 'Category', value: (row) => row.category },
   { header: 'Qty', value: (row) => row.qty },
   { header: 'Unit', value: (row) => row.unit },
+  { header: 'Rate', value: (row) => row.rate },
   { header: 'Taxable', value: (row) => row.taxable },
   { header: 'CGST', value: (row) => row.cgst },
   { header: 'SGST', value: (row) => row.sgst },
@@ -90,7 +109,14 @@ export function ProductPurchasesPanel({ selectedStation }: { selectedStation: St
     [productsQ.data],
   );
   const categories = useMemo(
-    () => [...new Set(products.map((row) => row.category).filter(Boolean))].sort(),
+    () =>
+      [
+        ...new Set([
+          FUEL_CATEGORY,
+          UNCATEGORISED,
+          ...products.map((row) => row.category).filter(Boolean),
+        ]),
+      ].sort(),
     [products],
   );
   const canExport = !!report && report.lines.length > 0;
@@ -192,19 +218,10 @@ export function ProductPurchasesPanel({ selectedStation }: { selectedStation: St
         {report && (
           <div className="flex flex-col gap-4 p-3">
             <KpiStrip columns="auto">
-              <KpiTile
-                label="Total purchases"
-                value={`₹${report.totals.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`}
-              />
+              <KpiTile label="Total purchases" value={formatMoney(report.totals.total)} />
               <KpiTile label="Invoices" value={String(report.invoices)} />
-              <KpiTile
-                label="Fuel VAT"
-                value={`₹${report.fuelTotals.vat.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`}
-              />
-              <KpiTile
-                label="ITC GST"
-                value={`₹${report.productTotals.gst.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`}
-              />
+              <KpiTile label="Fuel VAT" value={formatMoney(report.fuelTotals.vat)} />
+              <KpiTile label="ITC GST" value={formatMoney(report.productTotals.gst)} />
             </KpiStrip>
             <Panel flush>
               <InteractiveTable
@@ -222,6 +239,14 @@ export function ProductPurchasesPanel({ selectedStation }: { selectedStation: St
                   derive: false,
                 }}
                 title="Purchase register"
+              />
+            </Panel>
+            <Panel flush>
+              <InteractiveTable
+                columns={SUMMARY_COLUMNS}
+                rows={report.byProduct}
+                rowKey={(row) => row.productId}
+                title="Product-wise summary"
               />
             </Panel>
           </div>
