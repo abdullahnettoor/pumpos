@@ -2423,6 +2423,8 @@ export function useInvalidateOperational() {
       inv(['product-sales-report']),
       // Product-wise Purchases: recorded purchases move it; supplier payments are excluded.
       inv(queryKeys.productPurchasesReportPrefix()),
+      // GSTR-1: GST product sales, invoices, and GST income move it.
+      inv(queryKeys.gstr1ReportPrefix()),
       // Stock Statement: sales, purchases, decantations and stock counts move it.
       inv(['stock-statement-report']),
       // Tank Variation: decantations, sales, and daily tank dips move it.

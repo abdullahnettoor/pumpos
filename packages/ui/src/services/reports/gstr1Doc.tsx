@@ -1,5 +1,5 @@
 import React from 'react';
-import type { Gstr1B2bRow, Gstr1Data, Gstr1DocRow, Gstr1TaxSplit } from '@pump/shared';
+import type { Gstr1B2bRow, Gstr1Data, Gstr1DocRow, Gstr1TaxTotals } from '@pump/shared';
 import {
   Column,
   Columns,
@@ -17,21 +17,6 @@ import {
   type ReportDocContext,
 } from './reportDocKit.js';
 
-const tax = (t: Gstr1TaxSplit): number => t.igst + t.cgst + t.sgst + t.cess;
-
-const add = (xs: Gstr1TaxSplit[]): Gstr1TaxSplit => ({
-  taxable: sum(xs, (x) => x.taxable),
-  igst: sum(xs, (x) => x.igst),
-  cgst: sum(xs, (x) => x.cgst),
-  sgst: sum(xs, (x) => x.sgst),
-  cess: sum(xs, (x) => x.cess),
-});
-
-function sum<T>(xs: T[], pick: (x: T) => number): number {
-  const total = xs.reduce((acc, x) => acc + pick(x), 0);
-  return Math.round((total + Number.EPSILON) * 100) / 100;
-}
-
 const B2B_COLS: PCol[] = [
   { header: 'Customer GSTIN', flex: 1.4, mono: true },
   { header: 'Customer name', flex: 3, strong: true },
@@ -46,8 +31,7 @@ const B2B_COLS: PCol[] = [
   { header: 'Invoice value (₹)', flex: 1.3, align: 'right', mono: true, strong: true },
 ];
 
-export function b2bRows(rows: Gstr1B2bRow[]): PRow[] {
-  const t = add(rows);
+export function b2bRows(rows: Gstr1B2bRow[], totals: Gstr1Data['totals']['b2b']): PRow[] {
   return [
     ...rows.map((r) => ({
       cells: [
@@ -67,17 +51,17 @@ export function b2bRows(rows: Gstr1B2bRow[]): PRow[] {
     {
       kind: 'total' as const,
       cells: [
-        `B2B total · ${rows.length} invoices`,
+        `B2B total · ${totals.invoiceCount} invoices`,
         '',
         '',
         '',
         '',
-        amt(t.taxable),
+        amt(totals.taxable),
         '',
-        amt(t.cgst),
-        amt(t.sgst),
-        amt(t.igst),
-        amt(sum(rows, (r) => r.value)),
+        amt(totals.cgst),
+        amt(totals.sgst),
+        amt(totals.igst),
+        amt(totals.value),
       ],
     },
   ];
@@ -112,15 +96,15 @@ const HSN_COLS: PCol[] = [
   { header: 'Total tax (₹)', flex: 1.1, align: 'right', mono: true, strong: true },
 ];
 
-const hsnMoney = (t: Gstr1TaxSplit): string[] => [
+const hsnMoney = (t: Gstr1TaxTotals): string[] => [
   amt(t.taxable),
   amt(t.igst),
   amt(t.cgst),
   amt(t.sgst),
-  amt(tax(t)),
+  amt(t.totalTax),
 ];
 
-/** Table 12, in B2B and B2C, checked against Tables 4A + 7. */
+/** Table 12, in B2B and B2C tabs, checked against Tables 4A + 7 using core totals. */
 export function hsnRows(data: Gstr1Data): PRow[] {
   const rows: PRow[] = [];
   for (const tab of ['B2B', 'B2C'] as const) {
@@ -144,20 +128,13 @@ export function hsnRows(data: Gstr1Data): PRow[] {
     );
     rows.push({
       kind: 'subtotal',
-      cells: [`${tab} subtotal`, '', '', '', '', ...hsnMoney(add(inTab))],
+      cells: [`${tab} subtotal`, '', '', '', '', ...hsnMoney(data.totals.hsnByTab[tab])],
     });
   }
-  rows.push({ kind: 'total', cells: ['HSN total', '', '', '', '', ...hsnMoney(add(data.hsn))] });
+  rows.push({ kind: 'total', cells: ['HSN total', '', '', '', '', ...hsnMoney(data.totals.hsn)] });
   rows.push({
     kind: 'subtotal',
-    cells: [
-      'Check: Table 4A + Table 7 (must agree)',
-      '',
-      '',
-      '',
-      '',
-      ...hsnMoney(add([...data.b2b, ...data.b2cs])),
-    ],
+    cells: ['Check: Table 4A + Table 7 (must agree)', '', '', '', '', ...hsnMoney(data.totals.all)],
   });
   return rows;
 }
@@ -173,23 +150,13 @@ const DOC_COLS: PCol[] = [
 
 export function docRows(rows: Gstr1DocRow[]): PRow[] {
   return rows.map((d) => ({
-    cells: [
-      d.nature,
-      d.from,
-      d.to,
-      String(d.total),
-      String(d.cancelled),
-      String(d.total - d.cancelled),
-    ],
+    cells: [d.nature, d.from, d.to, String(d.total), String(d.cancelled), String(d.netIssued)],
   }));
 }
 
 export const Gstr1Doc = ({ data, ctx }: { data: Gstr1Data; ctx: ReportDocContext }) => {
   const f = data.filters;
-  const all = add([...data.b2b, ...data.b2cs]);
-  const b2cs = add(data.b2cs);
-  const buildTaxable = sum(data.b2csBuildUp, (b) => b.sign * b.taxable);
-  const buildTax = sum(data.b2csBuildUp, (b) => b.sign * b.tax);
+  const { all, b2b, b2cs, b2csBuildUp } = data.totals;
 
   return (
     <ReportDoc
@@ -206,13 +173,13 @@ export const Gstr1Doc = ({ data, ctx }: { data: Gstr1Data; ctx: ReportDocContext
         ],
         notes: [
           {
-            text: 'GST sales only: Product Sales recorded with GST. Fuel sales are outside GST and left out of every table.',
+            text: 'GST supplies only: Product Sales (lubes, coolant, grease, accessories) and Income recorded with GST. Fuel is outside GST and is left out of every table.',
           },
           {
-            text: 'Table 4A lists GST invoices to customers with a GSTIN; Table 7 is other GST sales (incl. Handover Product Sales) for B2C small, by place of supply and rate. GST is as frozen on each sale.',
+            text: 'Table 4A lists GST invoices to customers with a GSTIN; Table 7 is all other GST Product Sales (incl. Handover Product Sales) plus taxable Income for B2C small, by place of supply and rate. GST is as frozen on each sale / record.',
           },
           {
-            text: 'Table 12 groups the same lines by HSN / SAC + rate in B2B and B2C and must agree with 4A + 7. Table 13 counts documents for in-scope GST sales; no cancelled sales are recorded.',
+            text: 'Table 12 groups the same lines by HSN / SAC + UQC + rate in B2B and B2C tabs and must agree with 4A + 7. Table 13 counts in-scope GST document series; no cancelled documents are recorded.',
           },
           {
             text: 'First version: credit / debit notes, amendments, B2C large (inter-state unregistered) and portal JSON export are not included.',
@@ -224,13 +191,14 @@ export const Gstr1Doc = ({ data, ctx }: { data: Gstr1Data; ctx: ReportDocContext
           <KpiStrip
             items={[
               { l: 'Total taxable', v: rs0(all.taxable) },
-              { l: 'Total tax', v: rs0(tax(all)) },
-              { l: 'B2B invoice rows', v: String(data.b2b.length) },
+              { l: 'Total tax', v: rs0(all.totalTax) },
+              { l: 'B2B invoices', v: String(b2b.invoiceCount) },
               { l: 'B2CS taxable', v: rs0(b2cs.taxable) },
+              { l: 'Fuel (VAT, excluded)', v: rs0(data.fuelExcluded) },
             ]}
           />
           <SectionTitle>Table 4A — B2B invoices</SectionTitle>
-          <PTable cols={B2B_COLS} rows={b2bRows(data.b2b)} />
+          <PTable cols={B2B_COLS} rows={b2bRows(data.b2b, b2b)} />
           <Columns>
             <Column flex={1.3}>
               <SectionTitle>Table 7 — B2C (small)</SectionTitle>
@@ -271,7 +239,10 @@ export const Gstr1Doc = ({ data, ctx }: { data: Gstr1Data; ctx: ReportDocContext
                   ...data.b2csBuildUp.map((b) => ({
                     cells: [b.label, amt(b.sign * b.taxable), amt(b.sign * b.tax)],
                   })),
-                  { kind: 'total' as const, cells: ['= B2CS', amt(buildTaxable), amt(buildTax)] },
+                  {
+                    kind: 'total' as const,
+                    cells: ['= B2CS', amt(b2csBuildUp.taxable), amt(b2csBuildUp.tax)],
+                  },
                 ]}
               />
             </Column>

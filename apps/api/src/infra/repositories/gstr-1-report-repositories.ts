@@ -1,8 +1,14 @@
-import { and, eq, gte, isNull, lte, or } from 'drizzle-orm';
+import { and, eq, gte, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import type { DbClient } from '@pump/db';
 import * as schema from '@pump/db';
 import { num } from '@pump/shared';
-import type { Gstr1Reader, Gstr1ReadQuery, Gstr1Source, Gstr1SourceLine } from '@pump/core';
+import type {
+  Gstr1IncomeLine,
+  Gstr1Reader,
+  Gstr1ReadQuery,
+  Gstr1Source,
+  Gstr1SourceLine,
+} from '@pump/core';
 
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value)
@@ -56,7 +62,7 @@ export class DrizzleGstr1ReportReader implements Gstr1Reader {
     const organizationId = query.organizationId;
     const stationId = query.stationId;
 
-    const [stationRows, saleRows] = await Promise.all([
+    const [stationRows, saleRows, incomeRows, fuelRows] = await Promise.all([
       this.db
         .select({
           name: schema.stations.name,
@@ -134,6 +140,62 @@ export class DrizzleGstr1ReportReader implements Gstr1Reader {
           ),
         )
         .orderBy(schema.businessDays.businessDate, schema.sales.documentNumber),
+      this.db
+        .select({
+          incomeId: schema.otherIncome.id,
+          date: schema.otherIncome.entryDate,
+          taxCategory: schema.otherIncome.taxCategory,
+          categoryName: schema.incomeCategories.name,
+          description: schema.otherIncome.description,
+          hsnCode: schema.otherIncome.hsnCode,
+          gstRate: schema.otherIncome.gstRate,
+          taxable: schema.otherIncome.taxableAmount,
+          cgst: schema.otherIncome.cgst,
+          sgst: schema.otherIncome.sgst,
+          igst: schema.otherIncome.igst,
+          cess: schema.otherIncome.cess,
+          taxSnapshot: schema.otherIncome.taxSnapshot,
+        })
+        .from(schema.otherIncome)
+        .leftJoin(
+          schema.incomeCategories,
+          and(
+            eq(schema.incomeCategories.id, schema.otherIncome.categoryId),
+            eq(schema.incomeCategories.organizationId, organizationId),
+          ),
+        )
+        .where(
+          and(
+            eq(schema.otherIncome.organizationId, organizationId),
+            eq(schema.otherIncome.stationId, stationId),
+            eq(schema.otherIncome.taxCategory, 'GST'),
+            ne(schema.otherIncome.status, 'VOIDED'),
+            gte(schema.otherIncome.entryDate, query.from),
+            lte(schema.otherIncome.entryDate, query.to),
+          ),
+        )
+        .orderBy(schema.otherIncome.entryDate),
+      this.db
+        .select({
+          fuelTotal: sql<string>`coalesce(sum(${schema.saleItems.lineTotal}), 0)`,
+        })
+        .from(schema.saleItems)
+        .innerJoin(schema.sales, eq(schema.saleItems.saleId, schema.sales.id))
+        .innerJoin(schema.shifts, eq(schema.sales.shiftId, schema.shifts.id))
+        .innerJoin(schema.businessDays, eq(schema.sales.businessDayId, schema.businessDays.id))
+        .innerJoin(schema.products, eq(schema.saleItems.productId, schema.products.id))
+        .where(
+          and(
+            eq(schema.shifts.organizationId, organizationId),
+            eq(schema.shifts.stationId, stationId),
+            eq(schema.businessDays.organizationId, organizationId),
+            eq(schema.businessDays.stationId, stationId),
+            eq(schema.products.organizationId, organizationId),
+            or(eq(schema.products.productType, 'FUEL'), eq(schema.sales.saleType, 'fuel')),
+            gte(schema.businessDays.businessDate, query.from),
+            lte(schema.businessDays.businessDate, query.to),
+          ),
+        ),
     ]);
 
     const station = stationRows[0];
@@ -155,13 +217,11 @@ export class DrizzleGstr1ReportReader implements Gstr1Reader {
         (customerGstin ? 'Customer' : 'Walk-in');
       const productName = text(row.productName) || 'Product';
       const saleDocumentNumber = text(row.documentNumber) || row.saleId;
-      const documentNumber = customerGstin
-        ? text(row.invoiceNumber) || saleDocumentNumber
-        : saleDocumentNumber;
 
       return {
         saleId: row.saleId,
-        documentNumber,
+        documentNumber: saleDocumentNumber,
+        invoiceNumber: text(row.invoiceNumber) || undefined,
         createdAt: isoDateTime(row.createdAt),
         date: text(row.date),
         taxCategory: text(row.taxCategory),
@@ -193,11 +253,31 @@ export class DrizzleGstr1ReportReader implements Gstr1Reader {
       };
     });
 
+    const incomeLines: Gstr1IncomeLine[] = incomeRows.map((row) => {
+      const snap = record(row.taxSnapshot);
+      return {
+        incomeId: row.incomeId,
+        date: text(row.date),
+        taxCategory: text(row.taxCategory),
+        categoryName: text(row.categoryName) || 'Other Income',
+        description: text(row.description) || undefined,
+        hsnCode: text(row.hsnCode),
+        gstRate: num(row.gstRate),
+        taxable: num(row.taxable),
+        cgst: num(row.cgst),
+        sgst: num(row.sgst),
+        igst: num(row.igst),
+        cess: num(row.cess),
+        placeOfSupply: text(snap.buyer_state) || text(snap.supplier_state) || stationStateCode,
+      };
+    });
+
     return {
       lines,
+      incomeLines,
+      fuelExcluded: num(fuelRows[0]?.fuelTotal),
       stationName: text(station?.name) || 'Station',
       stationGstin: text(legal.gstin),
-      stationStateCode,
     };
   }
 }

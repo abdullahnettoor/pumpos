@@ -28,9 +28,6 @@ export interface Gstr1CsvRow {
   netIssued?: number;
 }
 
-const totalTax = (row: { igst: number; cgst: number; sgst: number; cess: number }): number =>
-  Math.round((row.igst + row.cgst + row.sgst + row.cess + Number.EPSILON) * 100) / 100;
-
 export function gstr1CsvRows(report: Gstr1Report): Gstr1CsvRow[] {
   const rows: Gstr1CsvRow[] = [];
   for (const row of report.b2b) {
@@ -75,7 +72,7 @@ export function gstr1CsvRows(report: Gstr1Report): Gstr1CsvRow[] {
       cgst: row.cgst,
       sgst: row.sgst,
       cess: row.cess,
-      totalTax: totalTax(row),
+      totalTax: row.totalTax,
     });
   }
   for (const row of report.docs) {
@@ -86,7 +83,7 @@ export function gstr1CsvRows(report: Gstr1Report): Gstr1CsvRow[] {
       to: row.to,
       total: row.total,
       cancelled: row.cancelled,
-      netIssued: row.total - row.cancelled,
+      netIssued: row.netIssued,
     });
   }
   return rows;

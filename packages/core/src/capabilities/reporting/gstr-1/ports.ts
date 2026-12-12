@@ -1,6 +1,8 @@
 export interface Gstr1SourceLine {
   saleId: string;
   documentNumber: string;
+  /** Generated GST invoice number from `invoices.invoice_number`, when present. */
+  invoiceNumber?: string;
   createdAt: string;
   /** Business Date `YYYY-MM-DD`. */
   date: string;
@@ -30,12 +32,34 @@ export interface Gstr1SourceLine {
   placeOfSupply?: string;
 }
 
+/** GST-bearing Income Office Record (`other_income`), anchored by Entry Date. */
+export interface Gstr1IncomeLine {
+  incomeId: string;
+  /** Entry Date `YYYY-MM-DD`. */
+  date: string;
+  /** Frozen tax category; only `GST` is in scope. */
+  taxCategory: string;
+  categoryName: string;
+  description?: string;
+  hsnCode?: string;
+  gstRate: number;
+  taxable: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  cess: number;
+  /** GST state code, e.g. `32`, or printable place-of-supply label. */
+  placeOfSupply?: string;
+}
+
 export interface Gstr1Source {
   lines: Gstr1SourceLine[];
+  /** Optional GST-bearing Income Office Records in the return period. */
+  incomeLines?: Gstr1IncomeLine[];
+  /** Fuel sales value in the period (outside GST, left out of every table). */
+  fuelExcluded?: number;
   stationName?: string;
   stationGstin?: string;
-  /** Station GST state code used when a sale has no customer place of supply. */
-  stationStateCode?: string;
 }
 
 export interface Gstr1ReadQuery {

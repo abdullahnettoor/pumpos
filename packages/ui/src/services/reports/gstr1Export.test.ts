@@ -41,11 +41,40 @@ const report: Gstr1Report = {
       sgst: 9,
       igst: 0,
       cess: 0,
+      totalTax: 18,
     },
   ],
   docs: [
-    { nature: 'Invoices for outward supply', from: 'SAL-1', to: 'SAL-1', total: 1, cancelled: 0 },
+    {
+      nature: 'Invoices for outward supply',
+      from: 'SAL-1',
+      to: 'SAL-1',
+      total: 1,
+      cancelled: 0,
+      netIssued: 1,
+    },
   ],
+  fuelExcluded: 0,
+  totals: {
+    all: { taxable: 200, igst: 0, cgst: 18, sgst: 18, cess: 0, totalTax: 36 },
+    b2b: {
+      taxable: 100,
+      igst: 0,
+      cgst: 9,
+      sgst: 9,
+      cess: 0,
+      totalTax: 18,
+      value: 118,
+      invoiceCount: 1,
+    },
+    b2cs: { taxable: 100, igst: 0, cgst: 9, sgst: 9, cess: 0, totalTax: 18 },
+    b2csBuildUp: { taxable: 100, tax: 18 },
+    hsn: { taxable: 100, igst: 0, cgst: 9, sgst: 9, cess: 0, totalTax: 18 },
+    hsnByTab: {
+      B2B: { taxable: 100, igst: 0, cgst: 9, sgst: 9, cess: 0, totalTax: 18 },
+      B2C: { taxable: 0, igst: 0, cgst: 0, sgst: 0, cess: 0, totalTax: 0 },
+    },
+  },
 };
 
 describe('GSTR-1 CSV export', () => {

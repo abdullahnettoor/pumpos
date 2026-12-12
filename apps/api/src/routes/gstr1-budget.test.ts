@@ -49,7 +49,7 @@ describe('GET /reports/gstr-1 R14 read budget', () => {
   it('answers from bounded reads regardless of period length', async () => {
     const periods = ['from=2026-12-01&to=2026-12-01', 'from=2026-07-01&to=2026-12-31'] as const;
     for (const period of periods) {
-      const { db, counter } = makeFakeDb([[], []]);
+      const { db, counter } = makeFakeDb([[], [], [], []]);
       const res = await makeApp(db, 'Owner', [STATION]).request(
         `/reports/gstr-1?stationId=${STATION}&${period}`,
         undefined,
@@ -58,9 +58,9 @@ describe('GET /reports/gstr-1 R14 read budget', () => {
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({
         success: true,
-        data: { b2b: [], b2cs: [], hsn: [], docs: [] },
+        data: { b2b: [], b2cs: [], hsn: [], docs: [], fuelExcluded: 0 },
       });
-      expect(counter.selects).toBe(2);
+      expect(counter.selects).toBe(4);
       expect(counter.inserts).toBe(0);
       expect(counter.updates).toBe(0);
       expect(counter.deletes).toBe(0);

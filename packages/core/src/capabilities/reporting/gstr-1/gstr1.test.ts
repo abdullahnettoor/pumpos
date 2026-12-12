@@ -230,6 +230,177 @@ describe('composeGstr1Report', () => {
         to: 'SAL-6',
         total: 5,
         cancelled: 0,
+        netIssued: 5,
+      },
+    ]);
+    expect(report.fuelExcluded).toBe(236);
+    expect(report.totals.hsn).toEqual(report.totals.all);
+    expect(report.totals.b2b.invoiceCount).toBe(1);
+    expect(report.totals.b2csBuildUp).toEqual({
+      taxable: report.totals.b2cs.taxable,
+      tax: report.totals.b2cs.totalTax,
+    });
+  });
+
+  it('includes GST income in B2CS, build-up, and HSN B2C, separates document series, and preserves HSN UQCs', () => {
+    const report = composeGstr1Report(
+      {
+        stationName: 'Sree Lakshmi Fuels',
+        stationGstin: '32AAKFS4821M1Z7',
+        fuelExcluded: 125000,
+        lines: [
+          line({
+            saleId: 's1',
+            documentNumber: 'SAL-001',
+            invoiceNumber: 'INV-2026-0001',
+            customerGstin: '32AAAAA1234A1Z5',
+            customerName: 'Kochi Metro',
+            hsnCode: '27101981',
+            uqc: 'LTR',
+            quantity: 5,
+            taxable: 500,
+            cgst: 45,
+            sgst: 45,
+            lineTotal: 590,
+          }),
+          line({
+            saleId: 's2',
+            documentNumber: 'SAL-002',
+            invoiceNumber: 'INV-2026-0002',
+            customerGstin: '32AAAAA1234A1Z5',
+            customerName: 'Kochi Metro',
+            hsnCode: '27101981',
+            uqc: 'NOS',
+            quantity: 2,
+            taxable: 200,
+            cgst: 18,
+            sgst: 18,
+            lineTotal: 236,
+          }),
+          line({
+            saleId: 's3',
+            documentNumber: 'SAL-003',
+            hsnCode: '27101981',
+            uqc: 'NOS',
+            quantity: 1,
+            taxable: 100,
+            cgst: 9,
+            sgst: 9,
+            lineTotal: 118,
+          }),
+        ],
+        incomeLines: [
+          {
+            incomeId: 'inc-1',
+            date: '2026-12-10',
+            taxCategory: 'GST',
+            categoryName: 'Air & Tyre Service',
+            hsnCode: '998729',
+            gstRate: 18,
+            taxable: 200,
+            cgst: 18,
+            sgst: 18,
+            igst: 0,
+            cess: 0,
+            placeOfSupply: '32',
+          },
+          {
+            incomeId: 'inc-non-gst',
+            date: '2026-12-11',
+            taxCategory: 'NON_TAXABLE',
+            categoryName: 'Scrap',
+            gstRate: 0,
+            taxable: 100,
+            cgst: 0,
+            sgst: 0,
+            igst: 0,
+            cess: 0,
+            placeOfSupply: '32',
+          },
+          {
+            incomeId: 'inc-old',
+            date: '2026-11-30',
+            taxCategory: 'GST',
+            categoryName: 'Old',
+            hsnCode: '998729',
+            gstRate: 18,
+            taxable: 50,
+            cgst: 4.5,
+            sgst: 4.5,
+            igst: 0,
+            cess: 0,
+            placeOfSupply: '32',
+          },
+        ],
+      },
+      query,
+      GENERATED,
+    );
+
+    expect(report.fuelExcluded).toBe(125000);
+    // Table 7 includes both B2CS product sale (100) and GST income (200)
+    expect(report.b2cs).toEqual([
+      { placeOfSupply: '32', rate: 18, taxable: 300, cgst: 27, sgst: 27, igst: 0, cess: 0 },
+    ]);
+    expect(report.b2csBuildUp).toEqual([
+      { label: 'Product Sales, GST', taxable: 800, tax: 144, sign: 1 },
+      { label: 'less: invoiced to GSTIN customers (4A)', taxable: 700, tax: 126, sign: -1 },
+      { label: 'Taxable Income, GST', taxable: 200, tax: 36, sign: 1 },
+    ]);
+    expect(report.totals.b2csBuildUp).toEqual({ taxable: 300, tax: 54 });
+    // Table 12 preserves distinct UQCs (LTR vs NOS) and includes SAC 998729 for income
+    expect(report.hsn).toEqual([
+      expect.objectContaining({
+        tab: 'B2B',
+        hsn: '27101981',
+        uqc: 'LTR',
+        qty: 5,
+        taxable: 500,
+        totalTax: 90,
+      }),
+      expect.objectContaining({
+        tab: 'B2B',
+        hsn: '27101981',
+        uqc: 'NOS',
+        qty: 2,
+        taxable: 200,
+        totalTax: 36,
+      }),
+      expect.objectContaining({
+        tab: 'B2C',
+        hsn: '27101981',
+        uqc: 'NOS',
+        qty: 1,
+        taxable: 100,
+        totalTax: 18,
+      }),
+      expect.objectContaining({
+        tab: 'B2C',
+        hsn: '998729',
+        uqc: 'OTH',
+        qty: 0,
+        taxable: 200,
+        totalTax: 36,
+      }),
+    ]);
+    expect(report.totals.hsn).toEqual(report.totals.all);
+    // Table 13 keeps INV-2026-* and SAL-* as separate series
+    expect(report.docs).toEqual([
+      {
+        nature: 'Invoices for outward supply',
+        from: 'INV-2026-0001',
+        to: 'INV-2026-0002',
+        total: 2,
+        cancelled: 0,
+        netIssued: 2,
+      },
+      {
+        nature: 'Invoices for outward supply',
+        from: 'SAL-003',
+        to: 'SAL-003',
+        total: 1,
+        cancelled: 0,
+        netIssued: 1,
       },
     ]);
   });
@@ -239,6 +410,7 @@ describe('composeGstr1Report', () => {
       reader: { read: async () => ({ lines: [] }) },
     }).execute({ stationId: STATION, from: '2026-12-31', to: '2026-12-01' }, ctx);
     expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.code).toBe('VALIDATION_ERROR');
   });
 
   it('validates inclusive business dates and passes only station + period to the reader', async () => {

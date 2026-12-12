@@ -35,7 +35,7 @@ export interface Gstr1B2csRow extends Gstr1TaxSplit {
   rate: number;
 }
 
-/** Table 12: one row per HSN / SAC + rate, in B2B or B2C. */
+/** Table 12: one row per HSN / SAC + UQC + rate, in B2B or B2C. */
 export interface Gstr1HsnRow extends Gstr1TaxSplit {
   tab: 'B2B' | 'B2C';
   hsn: string;
@@ -44,23 +44,51 @@ export interface Gstr1HsnRow extends Gstr1TaxSplit {
   qty: number;
   /** GST rate percentage, e.g. 18. */
   rate: number;
+  /** Core-computed total tax (IGST + CGST + SGST + Cess). */
+  totalTax: number;
 }
 
-/** Table 13: one invoice series. */
+/** Table 13: one invoice / document series. */
 export interface Gstr1DocRow {
   nature: string;
   from: string;
   to: string;
   total: number;
   cancelled: number;
+  /** Core-computed net issued (total - cancelled). */
+  netIssued: number;
 }
 
-/** How B2CS is reached from in-scope GST sales. */
+/** How B2CS is reached from in-scope GST supplies. */
 export interface Gstr1B2csBuildUp {
   label: string;
   taxable: number;
   tax: number;
   sign: 1 | -1;
+}
+
+/** Core-computed tax totals for a section or reconciliation check. */
+export interface Gstr1TaxTotals extends Gstr1TaxSplit {
+  totalTax: number;
+}
+
+/** Core-computed totals for KPI strip, table footers, and HSN ↔ 4A + 7 reconciliation. */
+export interface Gstr1Totals {
+  /** Table 4A + Table 7 combined. */
+  all: Gstr1TaxTotals;
+  /** Table 4A (B2B) totals. */
+  b2b: Gstr1TaxTotals & { value: number; invoiceCount: number };
+  /** Table 7 (B2CS) totals. */
+  b2cs: Gstr1TaxTotals;
+  /** B2CS build-up net total (= B2CS). */
+  b2csBuildUp: { taxable: number; tax: number };
+  /** Table 12 (HSN) overall totals. */
+  hsn: Gstr1TaxTotals;
+  /** Table 12 (HSN) subtotals per B2B / B2C tab. */
+  hsnByTab: {
+    B2B: Gstr1TaxTotals;
+    B2C: Gstr1TaxTotals;
+  };
 }
 
 export interface Gstr1Data {
@@ -75,6 +103,10 @@ export interface Gstr1Data {
   b2csBuildUp: Gstr1B2csBuildUp[];
   hsn: Gstr1HsnRow[];
   docs: Gstr1DocRow[];
+  /** Fuel sales value in the period: outside GST, left out of every table. */
+  fuelExcluded: number;
+  /** Core-computed totals and reconciliation figures. */
+  totals: Gstr1Totals;
 }
 
 export interface Gstr1Report extends Gstr1Data {

@@ -1,10 +1,19 @@
 import React, { useMemo, useState } from 'react';
-import type { Gstr1B2bRow, Gstr1B2csRow, Gstr1DocRow, Gstr1HsnRow, Station } from '@pump/shared';
+import type {
+  Gstr1B2bRow,
+  Gstr1B2csBuildUp,
+  Gstr1B2csRow,
+  Gstr1DocRow,
+  Gstr1HsnRow,
+  Station,
+} from '@pump/shared';
 import {
   DataSection,
   EmptyState,
   ExportMenu,
   InteractiveTable,
+  KpiStrip,
+  KpiTile,
   Panel,
   SectionHeader,
   computeRange,
@@ -15,12 +24,24 @@ import { useGstr1Report } from '../../query/hooks.js';
 import { exportCsv } from '../../services/exportCsv.js';
 import { GSTR1_CSV_COLUMNS, gstr1CsvRows } from '../../services/reports/gstr1Export.js';
 import { generateGstr1Pdf, gstr1FileName } from '../../services/reports/gstr1Pdf.js';
+import { formatMoney } from '../../utils/format.js';
 import { useRunTask } from '../../utils/runTask.js';
 import { ReportRangeBar } from './ReportRangeBar.js';
 
 const B2B_COLUMNS: TableColumn<Gstr1B2bRow>[] = [
   { id: 'gstin', header: 'Customer GSTIN', kind: 'text', value: (row) => row.gstin },
-  { id: 'name', header: 'Customer name', kind: 'text', value: (row) => row.name },
+  {
+    id: 'name',
+    header: 'Customer name',
+    kind: 'text',
+    value: (row) => row.name,
+    cell: (row) => (
+      <div className="flex flex-col">
+        <span className="font-medium text-ink">{row.name}</span>
+        {row.items ? <span className="text-xs text-ink-muted">{row.items}</span> : null}
+      </div>
+    ),
+  },
   { id: 'invoiceNo', header: 'Invoice no', kind: 'text', value: (row) => row.invoiceNo },
   { id: 'date', header: 'Date', kind: 'date', value: (row) => row.date },
   {
@@ -72,6 +93,22 @@ const B2CS_COLUMNS: TableColumn<Gstr1B2csRow>[] = [
   { id: 'cess', header: 'Cess', kind: 'money', value: (row) => row.cess },
 ];
 
+const BUILD_UP_COLUMNS: TableColumn<Gstr1B2csBuildUp>[] = [
+  { id: 'label', header: 'B2CS build-up', kind: 'text', value: (row) => row.label },
+  {
+    id: 'taxable',
+    header: 'Taxable',
+    kind: 'money',
+    value: (row) => row.sign * row.taxable,
+  },
+  {
+    id: 'tax',
+    header: 'Tax',
+    kind: 'money',
+    value: (row) => row.sign * row.tax,
+  },
+];
+
 const HSN_COLUMNS: TableColumn<Gstr1HsnRow>[] = [
   { id: 'tab', header: 'B2B / B2C', kind: 'text', value: (row) => row.tab },
   { id: 'hsn', header: 'HSN / SAC', kind: 'text', value: (row) => row.hsn },
@@ -90,7 +127,13 @@ const HSN_COLUMNS: TableColumn<Gstr1HsnRow>[] = [
   { id: 'igst', header: 'IGST', kind: 'money', value: (row) => row.igst },
   { id: 'cgst', header: 'CGST', kind: 'money', value: (row) => row.cgst },
   { id: 'sgst', header: 'SGST', kind: 'money', value: (row) => row.sgst },
-  { id: 'cess', header: 'Cess', kind: 'money', value: (row) => row.cess },
+  {
+    id: 'totalTax',
+    header: 'Total tax',
+    kind: 'money',
+    value: (row) => row.totalTax,
+    emphasis: true,
+  },
 ];
 
 const DOC_COLUMNS: TableColumn<Gstr1DocRow>[] = [
@@ -103,7 +146,7 @@ const DOC_COLUMNS: TableColumn<Gstr1DocRow>[] = [
     id: 'netIssued',
     header: 'Net issued',
     kind: 'text',
-    value: (row) => row.total - row.cancelled,
+    value: (row) => row.netIssued,
   },
 ];
 
@@ -164,7 +207,7 @@ export function Gstr1Panel({ selectedStation }: { selectedStation: Station | nul
             aria-label="Export GSTR-1"
           />
         }
-        note="Return period · inclusive. GST sales only; fuel, non-GST sales, B2C large, credit/debit notes and amendments are excluded. Figures are frozen on each sale."
+        note="Return period · inclusive. GST Product Sales and GST Income only; fuel, non-GST supplies, B2C large, credit/debit notes and amendments are excluded. Figures are frozen on each sale / record."
       />
       <DataSection
         title="GSTR-1"
@@ -178,13 +221,20 @@ export function Gstr1Panel({ selectedStation }: { selectedStation: Station | nul
             <EmptyState
               compact
               title="No GSTR-1 supplies"
-              description="No in-scope GST sales in this return period."
+              description="No in-scope GST supplies in this return period."
             />
           </div>
         }
       >
         {report && hasRows && (
           <div className="flex flex-col gap-4 p-3">
+            <KpiStrip>
+              <KpiTile label="Total taxable" value={formatMoney(report.totals.all.taxable)} />
+              <KpiTile label="Total tax" value={formatMoney(report.totals.all.totalTax)} />
+              <KpiTile label="B2B invoices" value={String(report.totals.b2b.invoiceCount)} />
+              <KpiTile label="B2CS taxable" value={formatMoney(report.totals.b2cs.taxable)} />
+              <KpiTile label="Fuel (VAT, excluded)" value={formatMoney(report.fuelExcluded)} />
+            </KpiStrip>
             <section className="flex flex-col gap-2">
               <SectionHeader title="Table 4A — B2B invoices" />
               <Panel flush>
@@ -192,34 +242,53 @@ export function Gstr1Panel({ selectedStation }: { selectedStation: Station | nul
                   columns={B2B_COLUMNS}
                   rows={report.b2b}
                   rowKey={(row) => `${row.invoiceNo}-${row.rate}`}
-                  totalRow={{ label: 'B2B total' }}
+                  totalRow={{ label: `B2B total · ${report.totals.b2b.invoiceCount} invoices` }}
                   title="B2B invoices"
                   bare
                   dense
                 />
               </Panel>
             </section>
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+              <section className="flex flex-col gap-2 lg:col-span-7">
+                <SectionHeader title="Table 7 — B2C small" />
+                <Panel flush>
+                  <InteractiveTable
+                    columns={B2CS_COLUMNS}
+                    rows={report.b2cs}
+                    rowKey={(row) => `${row.placeOfSupply}-${row.rate}`}
+                    totalRow={{ label: 'B2CS total' }}
+                    title="B2C small by rate"
+                    bare
+                    dense
+                  />
+                </Panel>
+              </section>
+              <section className="flex flex-col gap-2 lg:col-span-5">
+                <SectionHeader title="How Table 7 is reached" />
+                <Panel flush>
+                  <InteractiveTable
+                    columns={BUILD_UP_COLUMNS}
+                    rows={report.b2csBuildUp}
+                    rowKey={(row) => row.label}
+                    totalRow={{ label: '= B2CS' }}
+                    title="B2CS build-up"
+                    bare
+                    dense
+                  />
+                </Panel>
+              </section>
+            </div>
             <section className="flex flex-col gap-2">
-              <SectionHeader title="Table 7 — B2C small" />
-              <Panel flush>
-                <InteractiveTable
-                  columns={B2CS_COLUMNS}
-                  rows={report.b2cs}
-                  rowKey={(row) => `${row.placeOfSupply}-${row.rate}`}
-                  totalRow={{ label: 'B2CS total' }}
-                  title="B2C small by rate"
-                  bare
-                  dense
-                />
-              </Panel>
-            </section>
-            <section className="flex flex-col gap-2">
-              <SectionHeader title="Table 12 — HSN-wise summary" />
+              <SectionHeader
+                title="Table 12 — HSN-wise summary"
+                subtitle={`Check (Table 4A + Table 7): Taxable ${formatMoney(report.totals.all.taxable)} · Tax ${formatMoney(report.totals.all.totalTax)}`}
+              />
               <Panel flush>
                 <InteractiveTable
                   columns={HSN_COLUMNS}
                   rows={report.hsn}
-                  rowKey={(row) => `${row.tab}-${row.hsn}-${row.rate}`}
+                  rowKey={(row) => `${row.tab}-${row.hsn}-${row.uqc}-${row.rate}`}
                   totalRow={{ label: 'HSN total' }}
                   title="HSN summary"
                   bare
