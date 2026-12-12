@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { formatCalendarRange, isValidBusinessDate } from '@pump/shared';
 import { err, ok, validationError } from '../../../kernel/index.js';
 import type { ExecutionContext, Result, UseCase } from '../../../kernel/index.js';
-import { composeProductPurchasesReport, type ProductPurchasesReport } from './compose.js';
+import type { ProductPurchasesReport } from '@pump/shared';
+import { composeProductPurchasesReport } from './compose.js';
 import type { ProductPurchasesReader } from './ports.js';
 
 const optionalUuid = z
@@ -44,12 +45,23 @@ export class GetProductPurchasesReport implements UseCase<
       supplierId: q.supplierId,
       productId: q.productId,
     });
+    const supplierName = q.supplierId
+      ? (source.lines.find((line) => line.supplierId === q.supplierId)?.supplier ?? 'All')
+      : 'All';
+    const productName = q.productId
+      ? (source.lines.find((line) => line.productId === q.productId)?.product ?? 'All')
+      : 'All';
     return ok(
       composeProductPurchasesReport(
         source,
+        q.from,
+        q.to,
         formatCalendarRange(q.from, q.to),
-        q.supplierId ?? 'All',
-        q.productId ?? 'All',
+        ctx.clock.now().toISOString(),
+        q.supplierId,
+        supplierName,
+        q.productId,
+        productName,
         q.category ?? 'All',
       ),
     );

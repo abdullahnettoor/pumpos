@@ -6,8 +6,7 @@ import type {
   ProductPurchasesReadQuery,
   ProductPurchasesSource,
 } from '@pump/core';
-
-const n = (value: unknown) => Number(value ?? 0);
+import { num, round2 } from '@pump/shared';
 export class DrizzleProductPurchasesReportReader implements ProductPurchasesReader {
   constructor(private readonly db: DbClient) {}
 
@@ -38,7 +37,14 @@ export class DrizzleProductPurchasesReportReader implements ProductPurchasesRead
       })
       .from(schema.purchaseItems)
       .innerJoin(schema.purchases, eq(schema.purchaseItems.purchaseId, schema.purchases.id))
-      .leftJoin(schema.businessDays, eq(schema.purchases.businessDayId, schema.businessDays.id))
+      .leftJoin(
+        schema.businessDays,
+        and(
+          eq(schema.purchases.businessDayId, schema.businessDays.id),
+          eq(schema.businessDays.organizationId, organizationId),
+          eq(schema.businessDays.stationId, stationId),
+        ),
+      )
       .leftJoin(
         schema.suppliers,
         and(
@@ -56,11 +62,10 @@ export class DrizzleProductPurchasesReportReader implements ProductPurchasesRead
       .where(and(...conditions));
 
     return {
-      lines: rows.map((r) => {
-        const fuel =
-          r.productType === 'FUEL' || r.taxCategory === 'FUEL_VAT' || r.item.taxCategory === 'VAT';
-        const date =
-          r.businessDate ?? r.purchase.entryDate ?? r.purchase.createdAt.toISOString().slice(0, 10);
+      lines: rows.flatMap((r) => {
+        const fuel = r.productType === 'FUEL';
+        const date = r.businessDate ?? r.purchase.entryDate;
+        if (!date) return [];
         const gstin = (r.supplierGstin as Record<string, unknown> | null)?.gstin;
         return {
           date: fuel ? (r.purchase.entryDate ?? date) : date,
@@ -71,19 +76,23 @@ export class DrizzleProductPurchasesReportReader implements ProductPurchasesRead
           billDate: r.purchase.entryDate ?? date,
           productId: r.item.productId,
           product: r.productName ?? 'Product',
-          category: r.productCategory ?? (fuel ? 'Fuel' : 'Uncategorized'),
+          category: fuel ? 'Fuel' : (r.productCategory ?? 'Uncategorized'),
           type: fuel ? 'Fuel' : 'Product',
           unit: r.productUnit === 'L' ? 'L' : 'Nos',
-          qty: n(r.item.quantity),
-          rate: n(r.item.unitPrice),
-          taxable: n(r.item.taxableAmount),
-          cgst: fuel ? 0 : n(r.item.cgst),
-          sgst: fuel ? 0 : n(r.item.sgst),
-          igst: fuel ? 0 : n(r.item.igst),
-          vat: fuel ? n(r.item.vat) : 0,
-          total:
-            n(r.item.taxableAmount) +
-            (fuel ? n(r.item.vat) : n(r.item.cgst) + n(r.item.sgst) + n(r.item.igst)),
+          qty: num(r.item.quantity),
+          rate: num(r.item.unitPrice),
+          taxable: num(r.item.taxableAmount),
+          cgst: fuel ? 0 : num(r.item.cgst),
+          sgst: fuel ? 0 : num(r.item.sgst),
+          igst: fuel ? 0 : num(r.item.igst),
+          vat: fuel ? num(r.item.vat) : 0,
+          total: round2(
+            r.item.lineTotal != null
+              ? num(r.item.lineTotal)
+              : num(r.item.taxableAmount) +
+                  num(r.item.cess) +
+                  (fuel ? num(r.item.vat) : num(r.item.cgst) + num(r.item.sgst) + num(r.item.igst)),
+          ),
         };
       }),
     };

@@ -1,24 +1,6 @@
-export interface ProductPurchaseLine {
-  date: string;
-  supplierId: string;
-  supplier: string;
-  gstin: string;
-  billNo: string;
-  billDate: string;
-  productId: string;
-  product: string;
-  category: string;
-  type: 'Fuel' | 'Product';
-  unit: 'L' | 'Nos';
-  qty: number;
-  rate: number;
-  taxable: number;
-  cgst: number;
-  sgst: number;
-  igst: number;
-  vat: number;
-  total: number;
-}
+import type { ProductPurchaseLine } from '@pump/shared';
+
+export type { ProductPurchaseLine } from '@pump/shared';
 
 export interface ProductPurchasesSource {
   lines: ProductPurchaseLine[];

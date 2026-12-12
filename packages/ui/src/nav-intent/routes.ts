@@ -98,6 +98,50 @@ export interface ProductSalesRouteFilters {
 
 export const PRODUCT_SALES_ROUTE = `${ROUTES.reports}/product-sales`;
 export const LEDGER_REPORT_ROUTE = `${ROUTES.reports}/ledger`;
+export const PRODUCT_PURCHASES_ROUTE = `${ROUTES.reports}/product-purchases`;
+
+export interface ProductPurchasesRouteFilters {
+  from?: string;
+  to?: string;
+  supplierId?: string;
+  productId?: string;
+  category?: string;
+}
+
+export function productPurchasesRoute(filters?: ProductPurchasesRouteFilters): string {
+  if (!filters) return PRODUCT_PURCHASES_ROUTE;
+  const params = new URLSearchParams();
+  if (
+    filters.from &&
+    filters.to &&
+    isCalendarDate(filters.from) &&
+    isCalendarDate(filters.to) &&
+    filters.from <= filters.to
+  ) {
+    params.set('from', filters.from);
+    params.set('to', filters.to);
+  }
+  if (filters.supplierId) params.set('supplierId', filters.supplierId);
+  if (filters.productId) params.set('productId', filters.productId);
+  if (filters.category) params.set('category', filters.category);
+  const qs = params.toString();
+  return qs ? `${PRODUCT_PURCHASES_ROUTE}?${qs}` : PRODUCT_PURCHASES_ROUTE;
+}
+
+export function parseProductPurchasesRoute(path: string): ProductPurchasesRouteFilters | null {
+  const [bare, query = ''] = path.split('?');
+  if (bare !== PRODUCT_PURCHASES_ROUTE) return null;
+  const params = new URLSearchParams(query);
+  const from = params.get('from') ?? '';
+  const to = params.get('to') ?? '';
+  const hasRange = isCalendarDate(from) && isCalendarDate(to) && from <= to;
+  return {
+    ...(hasRange ? { from, to } : {}),
+    supplierId: params.get('supplierId') || undefined,
+    productId: params.get('productId') || undefined,
+    category: params.get('category') || undefined,
+  };
+}
 
 /** Product-wise Sales sub-route with optional filter query parameters (#735). */
 export function productSalesRoute(filters?: ProductSalesRouteFilters): string {

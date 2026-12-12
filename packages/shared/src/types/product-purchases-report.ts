@@ -29,8 +29,25 @@ export interface ProductPurchasesReportQuery {
   category?: string;
 }
 
+export interface ProductPurchasesTotals {
+  taxable: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  vat: number;
+  total: number;
+  gst: number;
+}
+
 export interface ProductPurchasesReport {
+  from: string;
+  to: string;
+  generatedAt: string;
   filters: { period: string; supplier: string; product: string; category: string };
   lines: ProductPurchaseLine[];
   productOrder: string[];
+  totals: ProductPurchasesTotals;
+  fuelTotals: ProductPurchasesTotals;
+  productTotals: ProductPurchasesTotals;
+  invoices: number;
 }

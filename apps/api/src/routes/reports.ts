@@ -622,6 +622,18 @@ reportsRouter.get('/product-purchases', featureFlagGuard('reports.wave7'), async
     'Insufficient permissions to view Product-wise Purchases Report',
   );
   if (scope instanceof Response) return scope;
+  if (!can(user, 'purchases.viewCosts')) {
+    return c.json(
+      {
+        success: false,
+        error: {
+          code: 'FORBIDDEN',
+          message: 'Insufficient permissions to view Product-wise Purchases Report',
+        },
+      },
+      403,
+    );
+  }
   const { stationId } = scope;
   const result = await new GetProductPurchasesReport({
     reader: new DrizzleProductPurchasesReportReader(c.var.db),

@@ -1,4 +1,5 @@
 import React from 'react';
+import type { ProductPurchaseLine, ProductPurchasesReport } from '@pump/shared';
 import {
   KpiStrip,
   PTable,
@@ -19,34 +20,8 @@ import {
  * Office Record: `date` is its Entry Date, VAT, no stock); a product line from
  * a product Purchase (`date` is its Business Date, GST, adds stock).
  */
-export interface PurchaseLine {
-  date: string;
-  supplier: string;
-  gstin: string;
-  billNo: string;
-  billDate: string;
-  product: string;
-  /** Group-B product category pick-list. */
-  category: string;
-  type: 'Fuel' | 'Product';
-  unit: 'L' | 'Nos';
-  qty: number;
-  /** Unit rate before tax. */
-  rate: number;
-  taxable: number;
-  cgst: number;
-  sgst: number;
-  igst: number;
-  vat: number;
-  total: number;
-}
-
-export interface ProductPurchaseData {
-  filters: { period: string; supplier: string; product: string; category: string };
-  lines: PurchaseLine[];
-  /** Product display order in the product-wise summary (fuel first, then the shelf). */
-  productOrder: string[];
-}
+export type PurchaseLine = ProductPurchaseLine;
+export type ProductPurchaseData = ProductPurchasesReport;
 
 type Totals = Pick<PurchaseLine, 'taxable' | 'cgst' | 'sgst' | 'igst' | 'vat' | 'total'>;
 const KEYS: (keyof Totals)[] = ['taxable', 'cgst', 'sgst', 'igst', 'vat', 'total'];
@@ -215,10 +190,10 @@ export const ProductPurchaseDoc = ({
   ctx: ReportDocContext;
 }) => {
   const f = data.filters;
-  const all = addTotals(data.lines);
-  const fuel = addTotals(data.lines.filter((l) => l.type === 'Fuel'));
-  const products = addTotals(data.lines.filter((l) => l.type === 'Product'));
-  const invoices = new Set(data.lines.map((l) => `${l.supplier}|${l.billNo}`)).size;
+  const all = data.totals;
+  const fuel = data.fuelTotals;
+  const products = data.productTotals;
+  const invoices = data.invoices;
 
   return (
     <ReportDoc
@@ -258,7 +233,7 @@ export const ProductPurchaseDoc = ({
               { l: 'Fuel (incl. VAT)', v: rs0(fuel.total) },
               { l: 'Fuel VAT', v: rs0(fuel.vat) },
               { l: 'Products taxable', v: rs0(products.taxable) },
-              { l: 'ITC (GST input)', v: rs0(gstOf(products)) },
+              { l: 'ITC (GST input)', v: rs0(products.gst) },
             ]}
           />
           <SectionTitle>Purchase register — by supplier</SectionTitle>

@@ -4,8 +4,9 @@ import { outputReactPdf, type PdfOutput } from '../exportPdf.js';
 import { paperFromStation } from './reportConfig.js';
 import { letterheadFromStation, showLogoFromStation } from './letterhead.js';
 
-export const productPurchasesFileName = (_report: Pick<ProductPurchasesReport, 'lines'>): string =>
-  'Product_Wise_Purchases';
+export const productPurchasesFileName = (
+  report: Pick<ProductPurchasesReport, 'from' | 'to'>,
+): string => `Product_Wise_Purchases_${report.from}_${report.to}`;
 
 export async function generateProductPurchasesPdf(
   station: { name?: string; settings?: unknown } | null,
