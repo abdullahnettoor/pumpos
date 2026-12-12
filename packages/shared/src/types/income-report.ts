@@ -65,14 +65,16 @@ export interface IncomeReportRegisterGroup extends IncomeReportMoneyTotal {
   head: string;
   type: HeadNature;
   entries: IncomeReportEntry[];
+  /** Core-derived GST-rate summary for the printed head band. */
+  gstRateSummary: string;
 }
 
 export interface IncomeReportTotals {
   direct: IncomeReportMoneyTotal;
   indirect: IncomeReportMoneyTotal;
   grand: IncomeReportMoneyTotal;
-  /** Taxable value on Income records with GST, as printed in the approved report. */
-  taxableGst: number;
+  /** Taxable value on Income records at the approved 18% GST rate. */
+  taxableAt18Gst: number;
   entries: number;
 }
 

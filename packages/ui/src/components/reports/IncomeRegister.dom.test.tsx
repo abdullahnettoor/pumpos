@@ -87,6 +87,7 @@ const REPORT: IncomeReport = {
       taxable: 1500,
       gst: 270,
       amount: 1770,
+      gstRateSummary: 'GST 18%',
     },
     {
       headId: H2,
@@ -96,6 +97,7 @@ const REPORT: IncomeReport = {
       taxable: 2000,
       gst: 360,
       amount: 2360,
+      gstRateSummary: 'GST 18%',
     },
   ],
   byHead: [
@@ -128,7 +130,7 @@ const REPORT: IncomeReport = {
     direct: { taxable: 1500, gst: 270, amount: 1770 },
     indirect: { taxable: 2000, gst: 360, amount: 2360 },
     grand: { taxable: 3500, gst: 630, amount: 4130 },
-    taxableGst: 3500,
+    taxableAt18Gst: 3500,
     entries: 3,
   },
 };
@@ -149,6 +151,7 @@ function emptyTotals() {
     direct: { taxable: 0, gst: 0, amount: 0 },
     indirect: { taxable: 0, gst: 0, amount: 0 },
     grand: { taxable: 0, gst: 0, amount: 0 },
+    taxableAt18Gst: 0,
     entries: 0,
   };
 }
@@ -191,6 +194,11 @@ describe('IncomeRegister', () => {
 
     expect(screen.getByText('GST collected')).toBeTruthy();
     expect(screen.getByText('Taxable at 18% GST')).toBeTruthy();
+    expect(screen.getByText('Direct / Indirect totals')).toBeTruthy();
+    expect(screen.getByText('Direct taxable')).toBeTruthy();
+    expect(screen.getByText('Direct GST')).toBeTruthy();
+    expect(screen.getByText('Indirect taxable')).toBeTruthy();
+    expect(screen.getByText('Indirect GST')).toBeTruthy();
     expect(screen.getByText('Summary by head')).toBeTruthy();
     expect(screen.getByText('Commission · Direct')).toBeTruthy();
     expect(screen.getByText('Rent from ATM · Indirect')).toBeTruthy();
@@ -211,6 +219,13 @@ describe('IncomeRegister', () => {
     expect(table.getByText(formatMoney(1770))).toBeTruthy();
     expect(table.getAllByText(formatMoney(2000))).toHaveLength(2);
     expect(table.getByText(formatMoney(4130))).toBeTruthy();
+
+    const summaryByHead = screen.getByText('Summary by head').closest('section');
+    expect(summaryByHead).not.toBeNull();
+    expect(within(summaryByHead!).getByText(String(REPORT.totals.entries))).toBeTruthy();
+    const summaryByAccount = screen.getByText('By Funding Account').closest('section');
+    expect(summaryByAccount).not.toBeNull();
+    expect(within(summaryByAccount!).getByText(String(REPORT.totals.entries))).toBeTruthy();
   });
 
   it('passes head, type, Funding Account, period, and station filters into the shared query hook', () => {

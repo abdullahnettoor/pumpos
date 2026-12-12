@@ -275,6 +275,26 @@ const IncomeReportRegister: React.FC<IncomeRegisterProps> = ({ selectedStation }
               <KpiTile label="GST collected" value={formatMoney(report.totals.grand.gst)} />
             </KpiStrip>
 
+            <KpiStrip columns="auto">
+              <KpiTile
+                label="Taxable at 18% GST"
+                value={formatMoney(report.totals.taxableAt18Gst)}
+              />
+            </KpiStrip>
+
+            <section className="flex flex-col gap-2">
+              <SectionHeader title="Direct / Indirect totals" />
+              <KpiStrip columns="auto">
+                <KpiTile label="Direct taxable" value={formatMoney(report.totals.direct.taxable)} />
+                <KpiTile label="Direct GST" value={formatMoney(report.totals.direct.gst)} />
+                <KpiTile
+                  label="Indirect taxable"
+                  value={formatMoney(report.totals.indirect.taxable)}
+                />
+                <KpiTile label="Indirect GST" value={formatMoney(report.totals.indirect.gst)} />
+              </KpiStrip>
+            </section>
+
             <section className="flex flex-col gap-2">
               <SectionHeader title="Income by head" />
               <Panel flush>
@@ -312,8 +332,14 @@ const IncomeReportRegister: React.FC<IncomeRegisterProps> = ({ selectedStation }
                       gst: report.totals.grand.gst,
                       amount: report.totals.grand.amount,
                     },
-                    cells: { share: formatPercent(report.totals.grand.amount > 0 ? 100 : 0) },
-                    texts: { share: formatPercent(report.totals.grand.amount > 0 ? 100 : 0) },
+                    cells: {
+                      entries: String(report.totals.entries),
+                      share: formatPercent(report.totals.grand.amount > 0 ? 100 : 0),
+                    },
+                    texts: {
+                      entries: String(report.totals.entries),
+                      share: formatPercent(report.totals.grand.amount > 0 ? 100 : 0),
+                    },
                     derive: false,
                   }}
                   title="Summary by head"
@@ -333,18 +359,20 @@ const IncomeReportRegister: React.FC<IncomeRegisterProps> = ({ selectedStation }
                   totalRow={{
                     label: 'Total',
                     values: { amount: report.totals.grand.amount },
-                    cells: { share: formatPercent(report.totals.grand.amount > 0 ? 100 : 0) },
-                    texts: { share: formatPercent(report.totals.grand.amount > 0 ? 100 : 0) },
+                    cells: {
+                      entries: String(report.totals.entries),
+                      share: formatPercent(report.totals.grand.amount > 0 ? 100 : 0),
+                    },
+                    texts: {
+                      entries: String(report.totals.entries),
+                      share: formatPercent(report.totals.grand.amount > 0 ? 100 : 0),
+                    },
                     derive: false,
                   }}
                   title="Funding Account totals"
                 />
               </Panel>
             </section>
-
-            <KpiStrip columns="auto">
-              <KpiTile label="Taxable at 18% GST" value={formatMoney(report.totals.taxableGst)} />
-            </KpiStrip>
           </div>
         )}
       </DataSection>

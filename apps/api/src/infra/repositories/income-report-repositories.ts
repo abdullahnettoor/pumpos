@@ -4,7 +4,7 @@ import type { IncomeReportReader, IncomeReportSource, IncomeReportSourceLine } f
 import { categoryKindOf, num, round2 } from '@pump/shared';
 
 const FALLBACK_HEAD = 'General';
-const FALLBACK_ACCOUNT = 'Funding account';
+const FALLBACK_ACCOUNT = 'Funding Account';
 
 function text(value: unknown, fallback = ''): string {
   return typeof value === 'string' && value.trim() ? value : fallback;

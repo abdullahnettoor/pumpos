@@ -87,7 +87,7 @@ describe('composeIncomeReport', () => {
       direct: { taxable: 1500, gst: 270, amount: 1770 },
       indirect: { taxable: 6200, gst: 1116, amount: 7316 },
       grand: { taxable: 7700, gst: 1386, amount: 9086 },
-      taxableGst: 7700,
+      taxableAt18Gst: 7700,
       entries: 4,
     });
     expect(report.byHead).toEqual([
@@ -145,7 +145,7 @@ describe('composeIncomeReport', () => {
       direct: { taxable: 1000, gst: 180, amount: 1180 },
       indirect: { taxable: 0, gst: 0, amount: 0 },
       grand: { taxable: 1000, gst: 180, amount: 1180 },
-      taxableGst: 1000,
+      taxableAt18Gst: 1000,
       entries: 1,
     });
     expect(report.byHead).toHaveLength(1);
@@ -178,7 +178,7 @@ describe('composeIncomeReport', () => {
       direct: { taxable: 0, gst: 0, amount: 0 },
       indirect: { taxable: 0, gst: 0, amount: 0 },
       grand: { taxable: 0, gst: 0, amount: 0 },
-      taxableGst: 0,
+      taxableAt18Gst: 0,
       entries: 0,
     });
     expect(report.filters).toEqual({
@@ -187,6 +187,32 @@ describe('composeIncomeReport', () => {
       type: 'Direct',
       account: 'Bank',
     });
+  });
+
+  it('derives actual 18% taxable value and per-head GST-rate summaries for non-GST, non-18%, mixed, and Cess-only entries', () => {
+    const report = composeIncomeReport(
+      [
+        sourceLine({ id: 'i18', headId: H1, taxable: 100, gstRate: 18, gst: 18, amount: 118 }),
+        sourceLine({ id: 'i5', headId: H1, taxable: 200, gstRate: 5, gst: 10, amount: 210 }),
+        sourceLine({ id: 'i0', headId: H2, taxable: 300, gstRate: 0, gst: 0, amount: 300 }),
+        sourceLine({ id: 'cess', headId: H3, taxable: 400, gstRate: 0, gst: 5, amount: 405 }),
+      ],
+      query(),
+      '2026-12-31T06:00:00.000Z',
+    );
+
+    expect(report.totals.taxableAt18Gst).toBe(100);
+    expect(report.totals.grand.taxable).toBe(1000);
+    expect(report.totals.grand.gst).toBe(33);
+    expect(
+      report.registerGroups.map((group) => [group.headId, group.gstRateSummary]),
+    ).toContainEqual([H1, 'mixed GST rates']);
+    expect(report.registerGroups).toContainEqual(
+      expect.objectContaining({ headId: H2, gstRateSummary: 'no GST' }),
+    );
+    expect(report.registerGroups).toContainEqual(
+      expect.objectContaining({ headId: H3, gstRateSummary: 'GST output · no GST rate' }),
+    );
   });
 
   it('rounds money to paise without hidden fake values', () => {

@@ -86,6 +86,7 @@ const SAMPLE_REPORT: IncomeReport = {
       taxable: 1500,
       gst: 270,
       amount: 1770,
+      gstRateSummary: 'GST 18%',
     },
     {
       headId: 'h2',
@@ -95,6 +96,7 @@ const SAMPLE_REPORT: IncomeReport = {
       taxable: 2000,
       gst: 360,
       amount: 2360,
+      gstRateSummary: 'GST 18%',
     },
   ],
   byHead: [
@@ -127,7 +129,7 @@ const SAMPLE_REPORT: IncomeReport = {
     direct: { taxable: 1500, gst: 270, amount: 1770 },
     indirect: { taxable: 2000, gst: 360, amount: 2360 },
     grand: { taxable: 3500, gst: 630, amount: 4130 },
-    taxableGst: 3500,
+    taxableAt18Gst: 3500,
     entries: 3,
   },
 };
@@ -212,6 +214,7 @@ describe('IncomeReportDoc', () => {
         {
           ...SAMPLE_REPORT.registerGroups[0]!,
           entries: [E1, { ...E2, gstRate: 5 }],
+          gstRateSummary: 'mixed GST rates',
         },
       ],
     };
@@ -278,7 +281,7 @@ describe('IncomeReportDoc', () => {
         direct: { taxable: 0, gst: 0, amount: 0 },
         indirect: { taxable: 0, gst: 0, amount: 0 },
         grand: { taxable: 0, gst: 0, amount: 0 },
-        taxableGst: 0,
+        taxableAt18Gst: 0,
         entries: 0,
       },
     });

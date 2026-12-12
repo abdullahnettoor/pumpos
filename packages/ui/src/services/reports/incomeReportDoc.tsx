@@ -49,14 +49,10 @@ const ZERO = { taxable: 0, gst: 0, amount: 0 };
 export function incomeRows(data: IncomeReport): PRow[] {
   const rows: PRow[] = [];
   for (const group of data.registerGroups) {
-    const rates = [...new Set(group.entries.map((entry) => entry.gstRate))];
-    const firstRate = group.entries[0]?.gstRate ?? 0;
-    const rateDetail =
-      rates.length > 1 ? 'mixed GST rates' : firstRate ? `GST ${firstRate}%` : 'no GST';
     rows.push({
       kind: 'group',
       label: group.head,
-      detail: `${HEAD_NATURE_LABEL[group.type]} · ${rateDetail}`,
+      detail: `${HEAD_NATURE_LABEL[group.type]} · ${group.gstRateSummary}`,
     });
     rows.push(
       ...group.entries.map((entry) => ({
@@ -162,7 +158,7 @@ export const IncomeReportDoc = ({ data, ctx }: { data: IncomeReport; ctx: Report
               { l: 'Total income', v: rs0(totals.grand.amount) },
               { l: 'Direct', v: rs0(totals.direct.amount) },
               { l: 'Indirect', v: rs0(totals.indirect.amount) },
-              { l: 'Taxable at 18% GST', v: rs0(totals.taxableGst) },
+              { l: 'Taxable at 18% GST', v: rs0(totals.taxableAt18Gst) },
               { l: 'GST collected', v: rs0(totals.grand.gst) },
             ]}
           />

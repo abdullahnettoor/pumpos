@@ -54,6 +54,14 @@ function moneyTotals(entries: IncomeReportEntry[]): IncomeReportMoneyTotal {
   };
 }
 
+function gstRateSummary(entries: IncomeReportEntry[]): string {
+  const rates = [...new Set(entries.map((entry) => entry.gstRate))];
+  if (rates.length > 1) return 'mixed GST rates';
+  const rate = rates[0] ?? 0;
+  if (rate > 0) return `GST ${rate}%`;
+  return entries.some((entry) => entry.gst > 0) ? 'GST output · no GST rate' : 'no GST';
+}
+
 function groupRegister(entries: IncomeReportEntry[]): IncomeReportRegisterGroup[] {
   const groups = new Map<string, IncomeReportRegisterGroup>();
   for (const entry of entries) {
@@ -67,6 +75,7 @@ function groupRegister(entries: IncomeReportEntry[]): IncomeReportRegisterGroup[
         taxable: 0,
         gst: 0,
         amount: 0,
+        gstRateSummary: 'no GST',
       };
       groups.set(entry.headId, group);
     }
@@ -75,6 +84,7 @@ function groupRegister(entries: IncomeReportEntry[]): IncomeReportRegisterGroup[
   for (const group of groups.values()) {
     group.entries.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
     Object.assign(group, moneyTotals(group.entries));
+    group.gstRateSummary = gstRateSummary(group.entries);
   }
   return [...groups.values()].sort(
     (a, b) =>
@@ -167,8 +177,8 @@ export function composeIncomeReport(
   const grandTotals = moneyTotals(filteredSorted);
   const directTotals = moneyTotals(filteredSorted.filter((entry) => entry.type === 'DIRECT'));
   const indirectTotals = moneyTotals(filteredSorted.filter((entry) => entry.type === 'INDIRECT'));
-  const taxableGst = sumField(
-    filteredSorted.filter((entry) => entry.gstRate > 0 || entry.gst > 0),
+  const taxableAt18Gst = sumField(
+    filteredSorted.filter((entry) => entry.gstRate === 18),
     'taxable',
   );
   const byHead = headTotals(registerGroups, grandTotals.amount);
@@ -188,7 +198,7 @@ export function composeIncomeReport(
       direct: directTotals,
       indirect: indirectTotals,
       grand: grandTotals,
-      taxableGst,
+      taxableAt18Gst,
       entries: filteredSorted.length,
     },
   };
