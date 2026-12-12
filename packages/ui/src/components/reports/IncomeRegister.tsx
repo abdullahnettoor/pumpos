@@ -195,6 +195,13 @@ const IncomeReportRegister: React.FC<IncomeRegisterProps> = ({ selectedStation }
     );
   };
 
+  const summaryTotalCells = report
+    ? {
+        entries: String(report.totals.entries),
+        share: formatPercent(report.totals.grand.amount > 0 ? 100 : 0),
+      }
+    : undefined;
+
   return (
     <div className="flex flex-col gap-4">
       <ReportRangeBar
@@ -332,14 +339,8 @@ const IncomeReportRegister: React.FC<IncomeRegisterProps> = ({ selectedStation }
                       gst: report.totals.grand.gst,
                       amount: report.totals.grand.amount,
                     },
-                    cells: {
-                      entries: String(report.totals.entries),
-                      share: formatPercent(report.totals.grand.amount > 0 ? 100 : 0),
-                    },
-                    texts: {
-                      entries: String(report.totals.entries),
-                      share: formatPercent(report.totals.grand.amount > 0 ? 100 : 0),
-                    },
+                    cells: summaryTotalCells,
+                    texts: summaryTotalCells,
                     derive: false,
                   }}
                   title="Summary by head"
@@ -359,14 +360,8 @@ const IncomeReportRegister: React.FC<IncomeRegisterProps> = ({ selectedStation }
                   totalRow={{
                     label: 'Total',
                     values: { amount: report.totals.grand.amount },
-                    cells: {
-                      entries: String(report.totals.entries),
-                      share: formatPercent(report.totals.grand.amount > 0 ? 100 : 0),
-                    },
-                    texts: {
-                      entries: String(report.totals.entries),
-                      share: formatPercent(report.totals.grand.amount > 0 ? 100 : 0),
-                    },
+                    cells: summaryTotalCells,
+                    texts: summaryTotalCells,
                     derive: false,
                   }}
                   title="Funding Account totals"

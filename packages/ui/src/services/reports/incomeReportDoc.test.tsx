@@ -207,7 +207,7 @@ describe('IncomeReportDoc', () => {
     });
   });
 
-  it('labels mixed-rate heads instead of inferring a rate from only the first entry', () => {
+  it('renders core-supplied gstRateSummary on mixed-rate heads', () => {
     const mixedRate: IncomeReport = {
       ...SAMPLE_REPORT,
       registerGroups: [

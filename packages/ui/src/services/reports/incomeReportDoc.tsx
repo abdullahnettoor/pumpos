@@ -43,8 +43,6 @@ const ACCOUNT_COLS: PCol[] = [
   { header: 'Share', flex: 0.8, align: 'right', mono: true },
 ];
 
-const ZERO = { taxable: 0, gst: 0, amount: 0 };
-
 /** The register: a band per head (Direct first), each with a subtotal; then Direct, Indirect, Grand. */
 export function incomeRows(data: IncomeReport): PRow[] {
   const rows: PRow[] = [];
@@ -82,9 +80,7 @@ export function incomeRows(data: IncomeReport): PRow[] {
       ],
     });
   }
-  const direct = data.totals.direct ?? ZERO;
-  const indirect = data.totals.indirect ?? ZERO;
-  const grand = data.totals.grand ?? ZERO;
+  const { direct, indirect, grand } = data.totals;
   rows.push({
     kind: 'subtotal',
     cells: [
