@@ -57,7 +57,6 @@ export function gstr3bCsvRows(report: Gstr3bReport): Gstr3bCsvRow[] {
   });
 
   for (const row of report.itcAvailable) {
-    if (row.unsupported) continue;
     rows.push({
       section: '4(A) ITC available',
       code: row.code,

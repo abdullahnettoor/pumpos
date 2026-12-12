@@ -67,6 +67,24 @@ export interface Gstr3bOutputSource {
 
 export type Gstr3bPaymentHead = Gstr3bTaxHead;
 
+export interface Gstr3bOutputSourceTotals {
+  taxable: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  cess: number;
+  /** Core-computed total tax (IGST + CGST + SGST + Cess). */
+  totalTax: number;
+}
+
+export interface Gstr3bItcSourceTotals {
+  taxable: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  cess: number;
+}
+
 export interface Gstr3bPaymentLine {
   head: Gstr3bPaymentHead;
   /** Tax payable for this head in rupees. */
@@ -120,6 +138,10 @@ export interface Gstr3bData {
   itcReversed: Gstr3bItcRow[];
   itcSources: Gstr3bItcSource[];
   outputSources: Gstr3bOutputSource[];
+  /** Core-computed totals for the output-source breakdown. */
+  outputSourceTotals: Gstr3bOutputSourceTotals;
+  /** Core-computed totals for the per-purchase ITC source list. */
+  itcSourceTotals: Gstr3bItcSourceTotals;
   /** Net ITC per head after reversals. */
   itcNet: Gstr3bTaxHeads;
   /** 6.1 payment of tax, per head. Same-head ITC is set off first; rest is paid in cash. */

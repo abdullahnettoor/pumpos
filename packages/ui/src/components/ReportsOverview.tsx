@@ -131,7 +131,10 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const canViewReports = can(principalFor(userRole), 'reports.view');
   const showProductSales = isFeatureEnabled('reports.wave1') && canViewReports;
   const showGstr1 = isFeatureEnabled('reports.wave7') && canViewReports;
-  const showGstr3b = isFeatureEnabled('reports.wave7') && canViewReports;
+  const showGstr3b =
+    isFeatureEnabled('reports.wave7') &&
+    canViewReports &&
+    can(principalFor(userRole), 'purchases.viewCosts');
   const showProductPurchases =
     isFeatureEnabled('reports.wave7') &&
     canViewReports &&

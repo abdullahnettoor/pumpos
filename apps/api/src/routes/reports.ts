@@ -646,7 +646,7 @@ reportsRouter.get('/gstr-1', featureFlagGuard('reports.wave7'), async (c) => {
  *
  * GSTR-3B first version (R15, #752): outward GST + product-purchase ITC +
  * payment per head. Behind `reports.wave7`. Read-only; roles: Owner, Manager,
- * Accountant (`reports.view`).
+ * Accountant (`reports.view` + `purchases.viewCosts`).
  */
 reportsRouter.get('/gstr-3b', featureFlagGuard('reports.wave7'), async (c) => {
   const user = c.var.user;
@@ -656,6 +656,18 @@ reportsRouter.get('/gstr-3b', featureFlagGuard('reports.wave7'), async (c) => {
     'Insufficient permissions to view GSTR-3B Report',
   );
   if (scope instanceof Response) return scope;
+  if (!can(user, 'purchases.viewCosts')) {
+    return c.json(
+      {
+        success: false,
+        error: {
+          code: 'FORBIDDEN',
+          message: 'Insufficient permissions to view GSTR-3B Report',
+        },
+      },
+      403,
+    );
+  }
   const { stationId } = scope;
   const result = await new GetGstr3bReport({
     reader: new DrizzleGstr3bReportReader(c.var.db),

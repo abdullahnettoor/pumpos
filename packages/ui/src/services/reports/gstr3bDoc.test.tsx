@@ -2,61 +2,8 @@ import React from 'react';
 import path from 'node:path';
 import { Font, renderToBuffer } from '@react-pdf/renderer';
 import { describe, expect, it } from 'vite-plus/test';
-import { composeGstr3bReport } from '@pump/core';
+import { gstr3bTestReport as report } from '../../test/gstr3bFixture.js';
 import { Gstr3bDoc, itcRows, outwardRows, paymentLines } from './gstr3bDoc.js';
-
-const query = {
-  stationId: '22222222-2222-4222-8222-222222222222',
-  from: '2026-12-01',
-  to: '2026-12-31',
-  period: '1–31 Dec 2026',
-};
-
-const report = composeGstr3bReport(
-  {
-    lines: [
-      {
-        saleId: 'sale-1',
-        documentNumber: 'SAL-1',
-        createdAt: '2026-12-01T10:00:00.000Z',
-        date: '2026-12-01',
-        taxCategory: 'GST',
-        productType: 'LUBRICANT',
-        saleType: 'Product',
-        productName: 'Engine Oil',
-        quantity: 1,
-        gstRate: 18,
-        taxable: 100,
-        cgst: 9,
-        sgst: 9,
-        igst: 0,
-        cess: 0,
-        lineTotal: 118,
-        customerGstin: '32AAAAA1234A1Z5',
-        customerName: 'Kochi Metro',
-      },
-    ],
-    incomeLines: [],
-    fuelExcluded: 500,
-    stationName: 'Sree Lakshmi Fuels',
-    stationGstin: '32AAKFS4821M1Z7',
-  },
-  [
-    {
-      date: '2026-12-02',
-      supplier: 'Kerala Auto Accessories',
-      gstin: '32AAAAA1234A1Z5',
-      invoiceNo: 'PUR-1',
-      taxable: 50,
-      cgst: 4.5,
-      sgst: 4.5,
-      igst: 0,
-      cess: 0,
-    },
-  ],
-  query,
-  '2026-12-12T06:00:00.000Z',
-);
 
 function cells(row: ReturnType<typeof outwardRows>[number] | undefined): unknown[] {
   return row && 'cells' in row ? row.cells : [];

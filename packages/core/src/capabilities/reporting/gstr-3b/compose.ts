@@ -5,6 +5,8 @@ import type {
   Gstr3bItcSource,
   Gstr3bOutwardRow,
   Gstr3bOutputSource,
+  Gstr3bOutputSourceTotals,
+  Gstr3bItcSourceTotals,
   Gstr3bPaymentLine,
   Gstr3bPaymentTotals,
   Gstr3bReport,
@@ -177,40 +179,47 @@ function paymentTotals(payment: Gstr3bPaymentLine[]): Gstr3bPaymentTotals {
   );
 }
 
+function outputSourceTotals(sources: Gstr3bOutputSource[]): Gstr3bOutputSourceTotals {
+  return sources.reduce<Gstr3bOutputSourceTotals>(
+    (acc, row) => ({
+      taxable: r2(acc.taxable + row.taxable),
+      cgst: r2(acc.cgst + row.cgst),
+      sgst: r2(acc.sgst + row.sgst),
+      igst: r2(acc.igst + (row.igst ?? 0)),
+      cess: r2(acc.cess + (row.cess ?? 0)),
+      totalTax: r2(acc.totalTax + row.totalTax),
+    }),
+    { taxable: 0, cgst: 0, sgst: 0, igst: 0, cess: 0, totalTax: 0 },
+  );
+}
+
+function itcSourceTotals(sources: Gstr3bItcSource[]): Gstr3bItcSourceTotals {
+  return sources.reduce<Gstr3bItcSourceTotals>(
+    (acc, row) => ({
+      taxable: r2(acc.taxable + row.taxable),
+      cgst: r2(acc.cgst + row.cgst),
+      sgst: r2(acc.sgst + row.sgst),
+      igst: r2(acc.igst + (row.igst ?? 0)),
+      cess: r2(acc.cess + (row.cess ?? 0)),
+    }),
+    { taxable: 0, cgst: 0, sgst: 0, igst: 0, cess: 0 },
+  );
+}
+
 function outputSourcesReconciliation(
   outwardA: Gstr3bOutwardRow | undefined,
   sources: Gstr3bOutputSource[],
 ): boolean {
   const payable = outwardA?.tax ?? zero();
   const payableTaxable = r2(outwardA?.taxable ?? 0);
-  const sourceTotals = sources.reduce<Gstr3bOutputSource>(
-    (acc, row) => ({
-      ...acc,
-      taxable: r2(acc.taxable + row.taxable),
-      cgst: r2(acc.cgst + row.cgst),
-      sgst: r2(acc.sgst + row.sgst),
-      igst: r2((acc.igst ?? 0) + (row.igst ?? 0)),
-      cess: r2((acc.cess ?? 0) + (row.cess ?? 0)),
-      totalTax: r2(acc.totalTax + row.totalTax),
-    }),
-    {
-      label: '',
-      gstr1Table: '',
-      taxable: 0,
-      cgst: 0,
-      sgst: 0,
-      igst: 0,
-      cess: 0,
-      totalTax: 0,
-    },
-  );
+  const sourceTotals = outputSourceTotals(sources);
 
   return (
     payableTaxable === sourceTotals.taxable &&
-    payable.igst === (sourceTotals.igst ?? 0) &&
+    payable.igst === sourceTotals.igst &&
     payable.cgst === sourceTotals.cgst &&
     payable.sgst === sourceTotals.sgst &&
-    payable.cess === (sourceTotals.cess ?? 0)
+    payable.cess === sourceTotals.cess
   );
 }
 
@@ -253,13 +262,14 @@ export function composeGstr3bReport(
     },
   ];
 
+  const periodItcSources = itcSources.filter((row) => inPeriod(row, query));
   const itcAvailable: Gstr3bItcRow[] = [
     {
       code: '(1)–(4)',
       label: 'Imports, reverse charge, ISD — not supported yet',
       unsupported: true,
     },
-    { code: '(5)', label: 'All other ITC — product Purchases', tax: itcTotals(itcSources) },
+    { code: '(5)', label: 'All other ITC — product Purchases', tax: itcTotals(periodItcSources) },
   ];
   const itcReversed: Gstr3bItcRow[] = [
     { code: '(1)', label: 'As per rules 38, 42 & 43 and section 17(5)', tax: zero() },
@@ -284,7 +294,7 @@ export function composeGstr3bReport(
   const outwardA = outward.find((row) => row.code === 'a');
   const outwardE = outward.find((row) => row.code === 'e');
   const sourceBreakdown = outputSources(source, query);
-  const normalizedItcSources = itcSources
+  const normalizedItcSources = periodItcSources
     .map((sourceRow) => ({
       date: trim(sourceRow.date),
       supplier: trim(sourceRow.supplier),
@@ -306,6 +316,8 @@ export function composeGstr3bReport(
     itcReversed,
     itcSources: normalizedItcSources,
     outputSources: sourceBreakdown,
+    outputSourceTotals: outputSourceTotals(sourceBreakdown),
+    itcSourceTotals: itcSourceTotals(periodItcSources),
     itcNet,
     payment,
     paymentTotals: paymentTotalsValue,

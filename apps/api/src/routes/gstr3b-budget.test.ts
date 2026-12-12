@@ -114,6 +114,25 @@ describe('GET /reports/gstr-3b R15 read budget', () => {
     expect(counter.selects).toBe(0);
   });
 
+  it('refuses purchases.viewCosts independently of reports.view without reading', async () => {
+    const { db, counter } = makeFakeDb([[]]);
+    const permissions = [...defaultPermissionsFor('Manager')].filter(
+      (permission) => permission !== 'purchases.viewCosts',
+    );
+    expect(permissions).toContain('reports.view');
+    const res = await makeApp(db, 'Manager', [STATION], permissions).request(
+      `/reports/gstr-3b?stationId=${STATION}&from=2026-12-01&to=2026-12-31`,
+      undefined,
+      ENV_ENABLED,
+    );
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      success: false,
+      error: { code: 'FORBIDDEN' },
+    });
+    expect(counter.selects).toBe(0);
+  });
+
   it('refuses an unassigned station without reading', async () => {
     const { db, counter } = makeFakeDb([[]]);
     const res = await makeApp(

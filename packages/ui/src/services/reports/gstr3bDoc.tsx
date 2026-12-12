@@ -29,8 +29,6 @@ const HEAD_LABEL: Record<(typeof HEADS)[number], string> = {
 };
 const taxCells = (tax?: Gstr3bTaxHeads, unsupported?: boolean): PCell[] =>
   HEADS.map((head) => (unsupported ? '—' : amt(tax?.[head] ?? 0)));
-const sum = <T,>(rows: T[], pick: (row: T) => number): number =>
-  rows.reduce((a, r) => a + pick(r), 0);
 
 const OUT_COLS: PCol[] = [
   { header: 'Nature of supplies', flex: 4.4 },
@@ -213,10 +211,10 @@ export const Gstr3bDoc = ({ data, ctx }: { data: Gstr3bReport; ctx: ReportDocCon
                 cells: [
                   '= 3.1(a)',
                   '',
-                  amt(sum(data.outputSources, (o) => o.taxable)),
-                  amt(sum(data.outputSources, (o) => o.cgst)),
-                  amt(sum(data.outputSources, (o) => o.sgst)),
-                  amt(sum(data.outputSources, (o) => o.totalTax)),
+                  amt(data.outputSourceTotals.taxable),
+                  amt(data.outputSourceTotals.cgst),
+                  amt(data.outputSourceTotals.sgst),
+                  amt(data.outputSourceTotals.totalTax),
                 ],
               },
             ]}
@@ -243,9 +241,9 @@ export const Gstr3bDoc = ({ data, ctx }: { data: Gstr3bReport; ctx: ReportDocCon
                   '',
                   '',
                   '',
-                  amt(sum(source, (s) => s.taxable)),
-                  amt(sum(source, (s) => s.cgst)),
-                  amt(sum(source, (s) => s.sgst)),
+                  amt(data.itcSourceTotals.taxable),
+                  amt(data.itcSourceTotals.cgst),
+                  amt(data.itcSourceTotals.sgst),
                 ],
               },
             ]}

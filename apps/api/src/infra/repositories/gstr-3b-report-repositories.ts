@@ -1,4 +1,4 @@
-import { and, eq, gte, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, eq, gte, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import type { DbClient } from '@pump/db';
 import * as schema from '@pump/db';
 import { num, round2, type Gstr3bItcSource } from '@pump/shared';
@@ -74,6 +74,13 @@ export class DrizzleGstr3bReportReader implements Gstr3bReader {
       .from(schema.purchaseItems)
       .innerJoin(schema.purchases, eq(schema.purchaseItems.purchaseId, schema.purchases.id))
       .innerJoin(
+        schema.products,
+        and(
+          eq(schema.purchaseItems.productId, schema.products.id),
+          eq(schema.products.organizationId, organizationId),
+        ),
+      )
+      .leftJoin(
         schema.suppliers,
         and(
           eq(schema.suppliers.id, schema.purchases.supplierId),
@@ -94,6 +101,7 @@ export class DrizzleGstr3bReportReader implements Gstr3bReader {
           eq(schema.purchases.organizationId, organizationId),
           eq(schema.purchases.stationId, stationId),
           eq(schema.purchaseItems.taxCategory, 'GST'),
+          ne(schema.products.productType, 'FUEL'),
           gte(purchaseDate, query.from),
           lte(purchaseDate, query.to),
         ),

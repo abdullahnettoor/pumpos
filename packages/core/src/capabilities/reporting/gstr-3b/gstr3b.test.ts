@@ -211,6 +211,19 @@ describe('composeGstr3bReport', () => {
     expect(report.kpis.nonGstFuel).toBe(900);
 
     expect(report.itcSources).toHaveLength(2);
+    expect(report.itcSourceTotals).toMatchObject({
+      taxable: 50,
+      cgst: 4.5,
+      sgst: 4.5,
+      igst: 0,
+      cess: 0,
+    });
+    expect(report.outputSourceTotals).toMatchObject({
+      taxable: 170,
+      cgst: 15.3,
+      sgst: 15.3,
+      totalTax: 30.6,
+    });
     expect(report.itcAvailable.find((row) => row.code === '(5)')?.tax).toEqual({
       igst: 0,
       cgst: 4.5,
@@ -235,6 +248,28 @@ describe('composeGstr3bReport', () => {
       netItc: 9,
       payableInCash: 21.6,
     });
+  });
+
+  it('includes only in-scope inclusive-period ITC purchases; out-of-period purchases contribute nothing', () => {
+    const report = composeGstr3bReport(
+      { lines: [], incomeLines: [], fuelExcluded: 0 },
+      [
+        itcSource({ invoiceNo: 'BEFORE', date: '2026-11-30', cgst: 100, sgst: 100 }),
+        itcSource({ invoiceNo: 'FIRST', date: '2026-12-01', cgst: 1, sgst: 1, taxable: 10 }),
+        itcSource({ invoiceNo: 'LAST', date: '2026-12-31', cgst: 2, sgst: 2, taxable: 20 }),
+        itcSource({ invoiceNo: 'AFTER', date: '2027-01-01', cgst: 100, sgst: 100 }),
+      ],
+      query,
+      GENERATED,
+    );
+
+    expect(report.itcSources.map((row) => row.invoiceNo)).toEqual(['FIRST', 'LAST']);
+    expect(report.itcSources[0]?.date).toBe('2026-12-01');
+    expect(report.itcSources.at(-1)?.date).toBe('2026-12-31');
+    expect(report.itcNet.cgst).toBe(3);
+    expect(report.itcNet.sgst).toBe(3);
+    expect(report.itcSourceTotals.taxable).toBe(30);
+    expect(report.itcAvailable.find((row) => row.code === '(5)')?.tax?.cgst).toBe(3);
   });
 
   it('settles each head only against its own ITC; excess ITC and output heads do not cross-settle', () => {

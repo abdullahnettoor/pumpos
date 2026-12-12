@@ -201,14 +201,7 @@ export function Gstr3bPanel({ selectedStation }: { selectedStation: Station | nu
     runTask(generateGstr3bPdf(selectedStation, report, 'print'), 'Could not print GSTR-3B.');
   };
 
-  const outputSourceTotals = report
-    ? {
-        taxable: report.gstr1.taxable,
-        cgst: report.gstr1.tax.cgst,
-        sgst: report.gstr1.tax.sgst,
-        totalTax: report.kpis.outputGst,
-      }
-    : {};
+  const outputSourceTotals = report?.outputSourceTotals ?? {};
 
   return (
     <div className="flex flex-col gap-4">
