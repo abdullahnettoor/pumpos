@@ -8,7 +8,10 @@ const ORG = '11111111-1111-4111-8111-111111111111';
 const STATION = '22222222-2222-4222-8222-222222222222';
 const ctx: ExecutionContext = {
   organizationId: ORG,
-  userId: '33333333-3333-4333-8333-333333333333',
+  stationId: STATION,
+  businessDayId: null,
+  actorId: '33333333-3333-4333-8333-333333333333',
+  correlationId: null,
   clock: new FixedClock(new Date('2026-12-12T06:00:00.000Z')),
   ids: new SequentialIdGenerator(),
 };
@@ -84,19 +87,36 @@ describe('GetProductPurchasesReport', () => {
 
   it('filters by supplier and product at the use-case seam', () => {
     const report = composeProductPurchasesReport(
-      { lines: [fuel, product] },
-      '2026-12-01',
-      '2026-12-31',
-      'Dec 1–31, 2026',
-      '2026-12-12T06:00:00.000Z',
-      fuel.supplierId,
-      'IOCL',
-      undefined,
-      'All',
-      'All',
+      { lines: [product, fuel] },
+      {
+        from: '2026-12-01',
+        to: '2026-12-31',
+        period: 'Dec 1–31, 2026',
+        generatedAt: '2026-12-12T06:00:00.000Z',
+        supplierId: fuel.supplierId,
+        supplier: 'IOCL',
+      },
     );
     expect(report.lines).toEqual([fuel]);
     expect(report.filters.supplier).toBe('IOCL');
+    expect(report.bySupplier).toEqual([
+      expect.objectContaining({ supplier: 'IOCL', invoices: 1, hasFuel: true, hasProduct: false }),
+    ]);
+  });
+
+  it('sorts byProduct fuel-first and populates type summaries', () => {
+    const report = composeProductPurchasesReport(
+      { lines: [product, fuel] },
+      {
+        from: '2026-12-01',
+        to: '2026-12-31',
+        period: 'Dec 1–31, 2026',
+        generatedAt: '2026-12-12T06:00:00.000Z',
+      },
+    );
+    expect(report.byProduct.map((p) => p.product)).toEqual(['HSD', 'Engine Oil']);
+    expect(report.fuelSummary).toMatchObject({ type: 'Fuel', invoices: 1, qty: 1000 });
+    expect(report.productSummary).toMatchObject({ type: 'Product', invoices: 1, qty: 10 });
   });
 
   it('rejects reversed periods', async () => {

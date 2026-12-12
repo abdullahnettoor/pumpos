@@ -52,18 +52,17 @@ export class GetProductPurchasesReport implements UseCase<
       ? (source.lines.find((line) => line.productId === q.productId)?.product ?? 'All')
       : 'All';
     return ok(
-      composeProductPurchasesReport(
-        source,
-        q.from,
-        q.to,
-        formatCalendarRange(q.from, q.to),
-        ctx.clock.now().toISOString(),
-        q.supplierId,
-        supplierName,
-        q.productId,
-        productName,
-        q.category ?? 'All',
-      ),
+      composeProductPurchasesReport(source, {
+        from: q.from,
+        to: q.to,
+        period: formatCalendarRange(q.from, q.to),
+        generatedAt: ctx.clock.now().toISOString(),
+        supplierId: q.supplierId,
+        supplier: supplierName,
+        productId: q.productId,
+        product: productName,
+        category: q.category ?? 'All',
+      }),
     );
   }
 }

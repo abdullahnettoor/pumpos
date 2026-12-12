@@ -652,7 +652,11 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
           )}
 
           {activeTab === 'product-purchases' && showProductPurchases && (
-            <ProductPurchasesPanel selectedStation={selectedStation} />
+            <ProductPurchasesPanel
+              selectedStation={selectedStation}
+              route={route}
+              onRouteChange={onRouteChange}
+            />
           )}
           {activeTab === 'product-sales' && showProductSales && (
             <ProductSalesPanel

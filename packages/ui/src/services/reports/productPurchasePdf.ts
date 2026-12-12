@@ -22,7 +22,7 @@ export async function generateProductPurchasesPdf(
         letterhead: letterheadFromStation(station),
         paper: paperFromStation(station),
         showLogo: showLogoFromStation(station),
-        generatedAt: new Date().toISOString(),
+        generatedAt: report.generatedAt,
       },
     }),
     productPurchasesFileName(report),

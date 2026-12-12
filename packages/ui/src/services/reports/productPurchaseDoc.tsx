@@ -24,14 +24,6 @@ export type PurchaseLine = ProductPurchaseLine;
 export type ProductPurchaseData = ProductPurchasesReport;
 
 type Totals = Pick<PurchaseLine, 'taxable' | 'cgst' | 'sgst' | 'igst' | 'vat' | 'total'>;
-const KEYS: (keyof Totals)[] = ['taxable', 'cgst', 'sgst', 'igst', 'vat', 'total'];
-export const addTotals = (xs: Totals[]): Totals => {
-  const t: Totals = { taxable: 0, cgst: 0, sgst: 0, igst: 0, vat: 0, total: 0 };
-  for (const x of xs) for (const k of KEYS) t[k] += x[k];
-  for (const k of KEYS) t[k] = Math.round(t[k] * 100) / 100;
-  return t;
-};
-const gstOf = (t: Totals) => Math.round((t.cgst + t.sgst + t.igst) * 100) / 100;
 const blank = (n: number) => Array.from({ length: n }, () => '');
 
 const REG_COLS: PCol[] = [
@@ -61,20 +53,14 @@ const moneyCells = (t: Totals, gst: boolean, vat: boolean) => [
 ];
 
 /** The register: one band per supplier, its invoice lines by date, a supplier subtotal. */
-export function registerRows(lines: PurchaseLine[]): PRow[] {
+export function registerRows(data: ProductPurchaseData): PRow[] {
   const rows: PRow[] = [];
-  const suppliers = [...new Set(lines.map((l) => l.supplier))];
-  for (const name of suppliers) {
-    const ls = lines
-      .filter((l) => l.supplier === name)
-      .sort((a, b) => a.date.localeCompare(b.date) || a.billNo.localeCompare(b.billNo));
-    const hasFuel = ls.some((l) => l.type === 'Fuel');
-    const hasProduct = ls.some((l) => l.type === 'Product');
-    const bills = new Set(ls.map((l) => l.billNo)).size;
+  for (const supplier of data.bySupplier) {
+    const ls = data.lines.filter((l) => l.supplierId === supplier.supplierId);
     rows.push({
       kind: 'group',
-      label: name,
-      detail: `GSTIN ${ls[0].gstin} · ${bills} invoices · ${hasFuel ? 'Fuel Purchases (VAT, Entry Date)' : 'Product Purchases (GST, Business Date)'}`,
+      label: supplier.supplier,
+      detail: `GSTIN ${supplier.gstin} · ${supplier.invoices} invoices · ${supplier.hasFuel ? 'Fuel Purchases (VAT, Entry Date)' : 'Product Purchases (GST, Business Date)'}`,
     });
     for (const l of ls) {
       const fuel = l.type === 'Fuel';
@@ -93,12 +79,16 @@ export function registerRows(lines: PurchaseLine[]): PRow[] {
     }
     rows.push({
       kind: 'subtotal',
-      cells: [`${name} — subtotal`, ...blank(6), ...moneyCells(addTotals(ls), hasProduct, hasFuel)],
+      cells: [
+        `${supplier.supplier} — subtotal`,
+        ...blank(6),
+        ...moneyCells(supplier.totals, supplier.hasProduct, supplier.hasFuel),
+      ],
     });
   }
   rows.push({
     kind: 'total',
-    cells: ['Grand total', ...blank(6), ...moneyCells(addTotals(lines), true, true)],
+    cells: ['Grand total', ...blank(6), ...moneyCells(data.totals, true, true)],
   });
   return rows;
 }
@@ -116,67 +106,74 @@ const SUM_COLS: PCol[] = [
 ];
 
 /** The product-wise summary: one line per product, a subtotal per type, a grand total. */
-export function productSummaryRows(lines: PurchaseLine[], order: string[]): PRow[] {
+export function productSummaryRows(data: ProductPurchaseData): PRow[] {
   const rows: PRow[] = [];
-  const types: { type: PurchaseLine['type']; label: string; detail: string }[] = [
-    { type: 'Fuel', label: 'Fuel', detail: 'VAT, outside GST — not claimable as ITC' },
-    { type: 'Product', label: 'Products', detail: 'GST — input tax credit' },
+  const types: {
+    type: PurchaseLine['type'];
+    label: string;
+    detail: string;
+    summary: ProductPurchaseData['fuelSummary'];
+  }[] = [
+    {
+      type: 'Fuel',
+      label: 'Fuel',
+      detail: 'VAT, outside GST — not claimable as ITC',
+      summary: data.fuelSummary,
+    },
+    {
+      type: 'Product',
+      label: 'Products',
+      detail: 'GST — input tax credit',
+      summary: data.productSummary,
+    },
   ];
   for (const t of types) {
-    const ofType = lines.filter((l) => l.type === t.type);
-    if (!ofType.length) continue;
+    const items = data.byProduct.filter((item) => item.type === t.type);
+    if (!items.length) continue;
+    const fuel = t.type === 'Fuel';
     rows.push({ kind: 'group', label: t.label, detail: t.detail });
-    const products = order.filter((p) => ofType.some((l) => l.product === p));
-    for (const p of products) {
-      const ls = ofType.filter((l) => l.product === p);
-      const sum = addTotals(ls);
-      const q = Math.round(ls.reduce((a, l) => a + l.qty, 0) * 100) / 100;
-      const fuel = t.type === 'Fuel';
+    for (const item of items) {
       rows.push({
         cells: [
-          p,
-          ls[0].category,
-          String(new Set(ls.map((l) => l.billNo)).size),
-          qty(q, ls[0].unit, fuel ? 0 : undefined),
-          num(sum.taxable / q),
-          amt(sum.taxable),
-          fuel ? '' : amt(gstOf(sum)),
-          fuel ? amt(sum.vat) : '',
-          amt(sum.total),
+          item.product,
+          item.category,
+          String(item.invoices),
+          qty(item.qty, item.unit, fuel ? 0 : undefined),
+          num(item.avgRate),
+          amt(item.totals.taxable),
+          fuel ? '' : amt(item.totals.gst),
+          fuel ? amt(item.totals.vat) : '',
+          amt(item.totals.total),
         ],
       });
     }
-    const sum = addTotals(ofType);
-    const fuel = t.type === 'Fuel';
-    const q = Math.round(ofType.reduce((a, l) => a + l.qty, 0) * 100) / 100;
     rows.push({
       kind: 'subtotal',
       cells: [
         `${t.label} subtotal`,
         '',
-        String(new Set(ofType.map((l) => l.billNo)).size),
-        qty(q, fuel ? 'L' : 'Nos', fuel ? 0 : undefined),
+        String(t.summary.invoices),
+        qty(t.summary.qty, fuel ? 'L' : 'Nos', fuel ? 0 : undefined),
         '',
-        amt(sum.taxable),
-        fuel ? '' : amt(gstOf(sum)),
-        fuel ? amt(sum.vat) : '',
-        amt(sum.total),
+        amt(t.summary.totals.taxable),
+        fuel ? '' : amt(t.summary.totals.gst),
+        fuel ? amt(t.summary.totals.vat) : '',
+        amt(t.summary.totals.total),
       ],
     });
   }
-  const all = addTotals(lines);
   rows.push({
     kind: 'total',
     cells: [
       'Grand total',
       '',
-      String(new Set(lines.map((l) => l.billNo)).size),
+      String(data.invoices),
       '',
       '',
-      amt(all.taxable),
-      amt(gstOf(all)),
-      amt(all.vat),
-      amt(all.total),
+      amt(data.totals.taxable),
+      amt(data.totals.gst),
+      amt(data.totals.vat),
+      amt(data.totals.total),
     ],
   });
   return rows;
@@ -237,11 +234,11 @@ export const ProductPurchaseDoc = ({
             ]}
           />
           <SectionTitle>Purchase register — by supplier</SectionTitle>
-          <PTable cols={REG_COLS} rows={registerRows(data.lines)} />
+          <PTable cols={REG_COLS} rows={registerRows(data)} />
         </React.Fragment>,
         <React.Fragment key="p2">
           <SectionTitle>Product-wise summary</SectionTitle>
-          <PTable cols={SUM_COLS} rows={productSummaryRows(data.lines, data.productOrder)} />
+          <PTable cols={SUM_COLS} rows={productSummaryRows(data)} />
         </React.Fragment>,
       ]}
     />

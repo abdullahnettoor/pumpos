@@ -51,6 +51,23 @@ export interface ProductPurchaseSummary {
   totals: ProductPurchasesTotals;
 }
 
+export interface ProductPurchaseSupplierSummary {
+  supplierId: string;
+  supplier: string;
+  gstin: string;
+  invoices: number;
+  hasFuel: boolean;
+  hasProduct: boolean;
+  totals: ProductPurchasesTotals;
+}
+
+export interface ProductPurchaseTypeSummary {
+  type: 'Fuel' | 'Product';
+  invoices: number;
+  qty: number;
+  totals: ProductPurchasesTotals;
+}
+
 export interface ProductPurchasesReport {
   from: string;
   to: string;
@@ -61,6 +78,9 @@ export interface ProductPurchasesReport {
   totals: ProductPurchasesTotals;
   fuelTotals: ProductPurchasesTotals;
   productTotals: ProductPurchasesTotals;
+  fuelSummary: ProductPurchaseTypeSummary;
+  productSummary: ProductPurchaseTypeSummary;
   invoices: number;
   byProduct: ProductPurchaseSummary[];
+  bySupplier: ProductPurchaseSupplierSummary[];
 }

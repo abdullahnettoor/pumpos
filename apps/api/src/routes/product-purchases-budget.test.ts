@@ -2,13 +2,15 @@ import { describe, expect, it } from 'vite-plus/test';
 import { Hono } from 'hono';
 import { defaultPermissionsFor } from '@pump/shared';
 import { reportsRouter } from './reports.js';
+import { makeFakeDb } from './test-fakes.js';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const STATION = '22222222-2222-4222-8222-222222222222';
 const OTHER = '99999999-9999-4999-8999-999999999999';
+const ENV_ENABLED = { FEATURE_FLAGS: 'reports.wave7' };
 
 function makeApp(
-  featureFlags = '',
+  db: unknown,
   role = 'Manager',
   assignedStationIds = [STATION],
   permissions?: string[],
@@ -18,7 +20,7 @@ function makeApp(
     Variables: { db: unknown; user: unknown };
   }>();
   server.use('*', async (c, next) => {
-    c.set('db', {});
+    c.set('db', db);
     c.set('user', {
       id: '33333333-3333-4333-8333-333333333333',
       organizationId: ORG,
@@ -32,52 +34,82 @@ function makeApp(
   return server;
 }
 
-describe('GET /reports/product-purchases', () => {
+describe('GET /reports/product-purchases R02 read budget', () => {
   it('answers 404 when reports.wave7 is off without reading tenant data', async () => {
-    const res = await makeApp().request(
+    const { db, counter } = makeFakeDb([[]]);
+    const res = await makeApp(db).request(
       `/reports/product-purchases?stationId=${STATION}&from=2026-12-01&to=2026-12-31`,
       undefined,
       {},
     );
     expect(res.status).toBe(404);
+    expect(counter).toMatchObject({ selects: 0, inserts: 0, updates: 0, deletes: 0 });
   });
 
-  it('returns a validation envelope for a missing station when enabled', async () => {
-    const res = await makeApp('reports.wave7').request(
+  it('answers from one station-scoped read regardless of period length', async () => {
+    const periods = ['from=2026-12-01&to=2026-12-01', 'from=2026-07-01&to=2026-12-31'] as const;
+    for (const period of periods) {
+      const { db, counter } = makeFakeDb([[]]);
+      const res = await makeApp(db, 'Owner', [STATION]).request(
+        `/reports/product-purchases?stationId=${STATION}&${period}`,
+        undefined,
+        ENV_ENABLED,
+      );
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        success: true,
+        data: { lines: [], totals: { total: 0 } },
+      });
+      expect(counter.selects).toBe(1);
+      expect(counter.inserts).toBe(0);
+      expect(counter.updates).toBe(0);
+      expect(counter.deletes).toBe(0);
+      expect(counter.executes).toBe(0);
+    }
+  });
+
+  it('returns a validation envelope for a missing station when enabled without reading', async () => {
+    const { db, counter } = makeFakeDb([[]]);
+    const res = await makeApp(db).request(
       '/reports/product-purchases?from=2026-12-01&to=2026-12-31',
       undefined,
-      { FEATURE_FLAGS: 'reports.wave7' },
+      ENV_ENABLED,
     );
     expect(res.status).toBe(400);
+    expect(counter.selects).toBe(0);
   });
 
-  it('refuses purchases.viewCosts independently of reports.view', async () => {
+  it('refuses purchases.viewCosts independently of reports.view without reading', async () => {
+    const { db, counter } = makeFakeDb([[]]);
     const permissions = [...defaultPermissionsFor('Manager')].filter(
       (permission) => permission !== 'purchases.viewCosts',
     );
-    const res = await makeApp('reports.wave7', 'Manager', [STATION], permissions).request(
+    const res = await makeApp(db, 'Manager', [STATION], permissions).request(
       `/reports/product-purchases?stationId=${STATION}&from=2026-12-01&to=2026-12-31`,
       undefined,
-      { FEATURE_FLAGS: 'reports.wave7' },
+      ENV_ENABLED,
     );
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({
       success: false,
       error: { code: 'FORBIDDEN' },
     });
+    expect(counter.selects).toBe(0);
   });
 
-  it('refuses an unassigned station with the cost permission present', async () => {
+  it('refuses an unassigned station with the cost permission present without reading', async () => {
+    const { db, counter } = makeFakeDb([[]]);
     const res = await makeApp(
-      'reports.wave7',
+      db,
       'Manager',
       [STATION],
       [...defaultPermissionsFor('Manager')],
     ).request(
       `/reports/product-purchases?stationId=${OTHER}&from=2026-12-01&to=2026-12-31`,
       undefined,
-      { FEATURE_FLAGS: 'reports.wave7' },
+      ENV_ENABLED,
     );
     expect(res.status).toBe(403);
+    expect(counter.selects).toBe(0);
   });
 });

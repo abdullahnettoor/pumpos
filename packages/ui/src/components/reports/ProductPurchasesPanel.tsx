@@ -1,5 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { FUEL_CATEGORY, UNCATEGORISED, type Station, type ProductPurchaseLine } from '@pump/shared';
+import {
+  FUEL_CATEGORY,
+  UNCATEGORISED,
+  reportCategory,
+  type ProductPurchaseLine,
+  type ProductPurchaseSummary,
+  type Station,
+} from '@pump/shared';
 import {
   DataSection,
   EmptyState,
@@ -13,8 +20,12 @@ import {
   type DateRange,
   type TableColumn,
 } from '../../pump-ds/index.js';
-import type { ProductPurchaseSummary } from '@pump/shared';
 import { ReportRangeBar } from './ReportRangeBar.js';
+import {
+  parseProductPurchasesRoute,
+  productPurchasesRoute,
+  type ProductPurchasesRouteFilters,
+} from '../../nav-intent/routes.js';
 import { useProductPurchasesReport, useProducts, useSuppliers } from '../../query/hooks.js';
 import { exportCsv, type CsvColumn } from '../../services/exportCsv.js';
 import {
@@ -71,17 +82,74 @@ const CSV_COLUMNS: CsvColumn<ProductPurchaseLine>[] = [
   { header: 'Total', value: (row) => row.total },
 ];
 
-export function ProductPurchasesPanel({ selectedStation }: { selectedStation: Station | null }) {
+interface FilterState {
+  supplierId: string;
+  productId: string;
+  category: string;
+}
+
+export function ProductPurchasesPanel({
+  selectedStation,
+  route,
+  onRouteChange,
+}: {
+  selectedStation: Station | null;
+  route?: string;
+  onRouteChange?: (next: string, options?: { replace?: boolean }) => void;
+}) {
   const stationId = selectedStation?.id ?? null;
   const timeZone =
     typeof selectedStation?.settings?.timezone === 'string'
       ? selectedStation.settings.timezone
       : undefined;
   const clock = useMemo(() => ({ timeZone }), [timeZone]);
-  const [range, setRange] = useState<DateRange>(() => computeRange('this-month', clock));
-  const [supplierId, setSupplierId] = useState('');
-  const [productId, setProductId] = useState('');
-  const [category, setCategory] = useState('');
+  const parsedRoute = useMemo(() => (route ? parseProductPurchasesRoute(route) : null), [route]);
+  const [ownRange, setOwnRange] = useState<DateRange>(() =>
+    parsedRoute?.from && parsedRoute?.to
+      ? { from: parsedRoute.from, to: parsedRoute.to }
+      : computeRange('this-month', clock),
+  );
+  const [ownFilters, setOwnFilters] = useState<FilterState>(() => ({
+    supplierId: parsedRoute?.supplierId ?? '',
+    productId: parsedRoute?.productId ?? '',
+    category: parsedRoute?.category ?? '',
+  }));
+  const range: DateRange = useMemo(
+    () =>
+      parsedRoute?.from && parsedRoute?.to
+        ? { from: parsedRoute.from, to: parsedRoute.to }
+        : ownRange,
+    [parsedRoute, ownRange],
+  );
+  const filters: FilterState = useMemo(
+    () =>
+      parsedRoute
+        ? {
+            supplierId: parsedRoute.supplierId ?? '',
+            productId: parsedRoute.productId ?? '',
+            category: parsedRoute.category ?? '',
+          }
+        : ownFilters,
+    [parsedRoute, ownFilters],
+  );
+  const commitRoute = (nextRange: DateRange, nextFilters: FilterState) => {
+    setOwnRange(nextRange);
+    setOwnFilters(nextFilters);
+    if (!onRouteChange) return;
+    const payload: ProductPurchasesRouteFilters = {
+      from: nextRange.from,
+      to: nextRange.to,
+      supplierId: nextFilters.supplierId || undefined,
+      productId: nextFilters.productId || undefined,
+      category: nextFilters.category || undefined,
+    };
+    onRouteChange(productPurchasesRoute(payload), { replace: true });
+  };
+  const setRange = (next: DateRange) => commitRoute(next, filters);
+  const setSupplierId = (supplierId: string) => commitRoute(range, { ...filters, supplierId });
+  const setProductId = (productId: string) => commitRoute(range, { ...filters, productId });
+  const setCategory = (category: string) => commitRoute(range, { ...filters, category });
+  const { supplierId, productId, category } = filters;
   const suppliersQ = useSuppliers();
   const productsQ = useProducts();
   const reportQ = useProductPurchasesReport({
@@ -104,7 +172,11 @@ export function ProductPurchasesPanel({ selectedStation }: { selectedStation: St
   const products = useMemo(
     () =>
       (productsQ.data ?? [])
-        .map((row) => ({ id: row.id, name: row.name, category: row.category ?? '' }))
+        .map((row) => ({
+          id: row.id,
+          name: row.name,
+          category: reportCategory({ productType: row.productType, category: row.category }),
+        }))
         .sort((a, b) => a.name.localeCompare(b.name)),
     [productsQ.data],
   );
@@ -232,7 +304,9 @@ export function ProductPurchasesPanel({ selectedStation }: { selectedStation: St
                   label: 'Grand total',
                   values: {
                     taxable: report.totals.taxable,
-                    gst: report.totals.gst,
+                    cgst: report.totals.cgst,
+                    sgst: report.totals.sgst,
+                    igst: report.totals.igst,
                     vat: report.totals.vat,
                     total: report.totals.total,
                   },
@@ -246,6 +320,17 @@ export function ProductPurchasesPanel({ selectedStation }: { selectedStation: St
                 columns={SUMMARY_COLUMNS}
                 rows={report.byProduct}
                 rowKey={(row) => row.productId}
+                totalRow={{
+                  label: 'Grand total',
+                  values: {
+                    invoices: report.invoices,
+                    taxable: report.totals.taxable,
+                    gst: report.totals.gst,
+                    vat: report.totals.vat,
+                    total: report.totals.total,
+                  },
+                  derive: false,
+                }}
                 title="Product-wise summary"
               />
             </Panel>
