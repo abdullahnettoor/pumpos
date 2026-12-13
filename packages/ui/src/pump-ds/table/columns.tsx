@@ -28,6 +28,12 @@ interface ColumnBase<T> {
   /** Fraction of the table width (`'16%'`); defaults to an equal share. */
   width?: string;
   /**
+   * Override horizontal alignment for header, body, and total cells.
+   * Defaults to the column's `kind` alignment (`right` for `money`/`qty`, `left` otherwise).
+   * Set `'right'` on `kind: 'text'` columns that render right-aligned numeric/percentage cells.
+   */
+  align?: 'left' | 'right';
+  /**
    * `false` makes the header plain, not a sort button: a column of inputs (a
    * grid the operator fills in), where sorting would reorder rows mid-entry.
    */
@@ -248,11 +254,18 @@ const kindOf = <T,>(col: TableColumn<T>): KindDef<Kind> => KINDS[col.kind] as Ki
 const totalOf = <T,>(col: TableColumn<T>): KindDef<Kind>['total'] =>
   (col as { total?: boolean }).total === false ? undefined : kindOf(col).total;
 
+const alignOf = <T,>(col: TableColumn<T>): 'text-left' | 'text-right' =>
+  col.align === 'right' ? 'text-right' : col.align === 'left' ? 'text-left' : kindOf(col).align;
+
 /** Alignment and font for a column's body and total cells. */
-export const kindClass = <T,>(col: TableColumn<T>): string => kindOf(col).className;
+export const kindClass = <T,>(col: TableColumn<T>): string => {
+  const base = kindOf(col).className;
+  if (!col.align) return base;
+  return cn(base.replace(/\btext-(?:left|right)\b/g, ''), alignOf(col));
+};
 
 /** A column's header: the one header style, aligned with its column. */
-export const headerClass = <T,>(col: TableColumn<T>): string => cn(HEADER, kindOf(col).align);
+export const headerClass = <T,>(col: TableColumn<T>): string => cn(HEADER, alignOf(col));
 
 /** Cell classes shared by both adapters: kind alignment plus emphasis. */
 export const columnClass = <T,>(col: TableColumn<T>): string =>

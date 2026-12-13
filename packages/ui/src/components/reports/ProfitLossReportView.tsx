@@ -257,6 +257,7 @@ function makeColumns(nowLabel: string, prevLabel: string): TableColumn<DisplayRo
       id: 'now',
       header: `${nowLabel} (₹)`,
       kind: 'text',
+      align: 'right',
       value: (r) => r.nowText,
       cell: (r) => (
         <span className={cn('block text-right font-mono tabular-nums', figureWeight(r))}>
@@ -268,6 +269,7 @@ function makeColumns(nowLabel: string, prevLabel: string): TableColumn<DisplayRo
       id: 'prev',
       header: `${prevLabel} (₹)`,
       kind: 'text',
+      align: 'right',
       value: (r) => r.prevText,
       cell: (r) => (
         <span className={cn('block text-right font-mono tabular-nums', figureWeight(r))}>
@@ -279,6 +281,7 @@ function makeColumns(nowLabel: string, prevLabel: string): TableColumn<DisplayRo
       id: 'change',
       header: 'Change (₹)',
       kind: 'text',
+      align: 'right',
       value: (r) => r.changeText,
       cell: (r) => (
         <span
@@ -296,6 +299,7 @@ function makeColumns(nowLabel: string, prevLabel: string): TableColumn<DisplayRo
       id: 'changePct',
       header: 'Change %',
       kind: 'text',
+      align: 'right',
       value: (r) => r.changePctText,
       cell: (r) => (
         <span

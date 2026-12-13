@@ -14,7 +14,7 @@ import {
 import { ChartContainer } from './ChartContainer.js';
 import { ChartTooltip, ChartTooltipContent } from './ChartTooltip.js';
 import { ChartTypeSwitch } from './ChartTypeSwitch.js';
-import { useChartType, type ChartTypeControlProps } from './useChartType.js';
+import { estimateYAxisWidth, useChartType, type ChartTypeControlProps } from './useChartType.js';
 
 export interface VariancePoint {
   label: string;
@@ -75,6 +75,7 @@ export const VarianceChart: React.FC<VarianceChartProps> = ({
   const fmt = (n: number) => `${n > 0 ? '+' : ''}${n}${unit ? ` ${unit}` : ''}`;
   const bandLabels = new Set(abnormalBandLabels(points));
   const dailyMax = niceCeil(Math.max(...points.map((point) => Math.abs(point.value))));
+  const yAxisWidth = estimateYAxisWidth([-dailyMax, dailyMax], fmt, 72);
 
   return (
     <div className={className ? `w-full ${className}` : 'w-full'}>
@@ -125,7 +126,7 @@ export const VarianceChart: React.FC<VarianceChartProps> = ({
               }}
               axisLine={false}
               tickLine={false}
-              width={72}
+              width={yAxisWidth}
               domain={[-dailyMax, dailyMax]}
             />
             <YAxis yAxisId="cumulative" orientation="right" hide domain={['auto', 'auto']} />

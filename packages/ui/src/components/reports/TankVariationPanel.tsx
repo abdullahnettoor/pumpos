@@ -173,6 +173,7 @@ const SUMMARY_COLUMNS: TableColumn<TankVariationTankSummary>[] = [
     id: 'variancePct',
     header: '% of sales',
     kind: 'text',
+    align: 'right',
     value: (t) => fmtVarPct(t.variancePct, t.netL),
     cell: (t) => (
       <span className="block text-right font-mono tabular-nums">
@@ -197,6 +198,7 @@ const SUMMARY_COLUMNS: TableColumn<TankVariationTankSummary>[] = [
     id: 'daysOver',
     header: 'Days over',
     kind: 'text',
+    align: 'right',
     value: (t) => t.daysOver,
     text: (t) => String(t.daysOver),
     cell: (t) => (
@@ -287,6 +289,7 @@ const REGISTER_COLUMNS: TableColumn<TankVariationDayRow>[] = [
     id: 'variancePct',
     header: 'Var. %',
     kind: 'text',
+    align: 'right',
     value: (d) => fmtVarPct(d.variancePct, d.varianceL),
     cell: (d) => (
       <span className="block text-right font-mono tabular-nums">

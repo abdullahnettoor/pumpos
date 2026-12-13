@@ -224,6 +224,7 @@ const CATEGORY_COLUMNS: TableColumn<StockStatementCategoryRow>[] = [
     id: 'itemCount',
     header: 'Items',
     kind: 'text',
+    align: 'right',
     value: (c) => String(c.itemCount),
     cell: (c) => <span className="block text-right font-mono tabular-nums">{c.itemCount}</span>,
   },
@@ -231,6 +232,7 @@ const CATEGORY_COLUMNS: TableColumn<StockStatementCategoryRow>[] = [
     id: 'closingQty',
     header: 'Closing qty',
     kind: 'text',
+    align: 'right',
     value: (c) => (c.closingQty !== null && c.unit ? formatQuantity(c.closingQty, c.unit) : '—'),
     cell: (c) => (
       <span className="block text-right font-mono tabular-nums">
@@ -253,6 +255,7 @@ const CATEGORY_COLUMNS: TableColumn<StockStatementCategoryRow>[] = [
     id: 'sharePct',
     header: 'Share',
     kind: 'text',
+    align: 'right',
     value: (c) => (c.sharePct === null ? '—' : formatPercent(c.sharePct, { decimals: 1 })),
     cell: (c) => (
       <span className="block text-right font-mono tabular-nums">
@@ -264,6 +267,7 @@ const CATEGORY_COLUMNS: TableColumn<StockStatementCategoryRow>[] = [
     id: 'belowReorderCount',
     header: 'Below reorder',
     kind: 'text',
+    align: 'right',
     value: (c) => String(c.belowReorderCount),
     cell: (c) =>
       c.belowReorderCount > 0 ? (
@@ -308,6 +312,7 @@ const BELOW_REORDER_COLUMNS: TableColumn<StockStatementBelowReorderRow>[] = [
     id: 'daysLeft',
     header: 'Days left',
     kind: 'text',
+    align: 'right',
     value: (r) => (r.daysLeft !== null ? formatNumber(r.daysLeft, { decimals: 1 }) : '—'),
     cell: (r) => (
       <span className="block text-right font-mono tabular-nums">

@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { VarianceChart, abnormalBandLabels, cumulative, niceCeil } from './VarianceChart.js';
 import { TrendChart } from './TrendChart.js';
 import { ChartTooltipContent } from './ChartTooltip.js';
+import { estimateYAxisWidth } from './useChartType.js';
 
 beforeAll(() => {
   vi.stubGlobal(
@@ -66,6 +67,13 @@ describe('chart helpers', () => {
 
   it('keeps a running total to two decimals', () => {
     expect(cumulative([-9.32, -4.24, 4.72])).toEqual([-9.32, -13.56, -8.84]);
+  });
+
+  it('expands Y-axis width for large formatted currency labels so they do not clip', () => {
+    const fmtInr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+    expect(estimateYAxisWidth([100, 500], fmtInr, 64)).toBe(64);
+    expect(estimateYAxisWidth([12_00_000, 38_00_000], fmtInr, 64)).toBeGreaterThanOrEqual(96);
+    expect(estimateYAxisWidth([1_25_00_000], fmtInr, 64)).toBeGreaterThanOrEqual(112);
   });
 });
 

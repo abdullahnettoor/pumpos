@@ -372,7 +372,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
               {
                 id: 'shift-cash-variance',
                 label: 'Shift cash variance',
-                concept: 'attendant-handovers',
+                concept: 'shift-cash-variance',
               } satisfies ReportsNavItem<ReportsTab>,
               {
                 id: 'pos-reconciliation',
@@ -439,19 +439,19 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
         {
           id: 'debtors-ageing',
           label: 'Sundry debtors',
-          concept: 'ledgers',
+          concept: 'sundry-debtors',
         } satisfies ReportsNavItem<ReportsTab>,
         {
           id: 'creditors-ageing',
           label: 'Sundry creditors',
-          concept: 'ledgers',
+          concept: 'sundry-creditors',
         } satisfies ReportsNavItem<ReportsTab>,
         ...(canManageAccounts
           ? [
               {
                 id: 'daily-debtors-payables',
                 label: 'Debtors & payables',
-                concept: 'ledgers',
+                concept: 'debtors-payables',
               } satisfies ReportsNavItem<ReportsTab>,
             ]
           : []),
@@ -466,7 +466,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
               {
                 id: 'gstr-1',
                 label: 'GSTR-1',
-                concept: 'gst',
+                concept: 'gstr-1',
               } satisfies ReportsNavItem<ReportsTab>,
             ]
           : []),
@@ -475,7 +475,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
               {
                 id: 'gstr-3b',
                 label: 'GSTR-3B',
-                concept: 'gst',
+                concept: 'gstr-3b',
               } satisfies ReportsNavItem<ReportsTab>,
             ]
           : []),

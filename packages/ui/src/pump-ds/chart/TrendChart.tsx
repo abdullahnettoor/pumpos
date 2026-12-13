@@ -12,7 +12,7 @@ import {
 import { ChartContainer } from './ChartContainer.js';
 import { ChartTooltip, ChartTooltipContent } from './ChartTooltip.js';
 import { ChartTypeSwitch } from './ChartTypeSwitch.js';
-import { useChartType, type ChartTypeControlProps } from './useChartType.js';
+import { estimateYAxisWidth, useChartType, type ChartTypeControlProps } from './useChartType.js';
 
 export type TrendTone = 'brand' | 'warning' | 'danger' | 'info' | 'success';
 
@@ -62,6 +62,11 @@ export const TrendChart: React.FC<TrendChartProps> = ({
     label,
     ...Object.fromEntries(series.map((item) => [item.name, item.values[index] ?? 0])),
   }));
+  const yAxisWidth = estimateYAxisWidth(
+    series.flatMap((item) => item.values),
+    format,
+    64,
+  );
 
   return (
     <div className={className ? `w-full ${className}` : 'w-full'}>
@@ -91,7 +96,7 @@ export const TrendChart: React.FC<TrendChartProps> = ({
               }}
               axisLine={false}
               tickLine={false}
-              width={64}
+              width={yAxisWidth}
             />
             <ChartTooltip
               cursor={

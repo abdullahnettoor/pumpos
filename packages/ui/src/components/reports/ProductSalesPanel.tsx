@@ -99,6 +99,7 @@ const SUMMARY_COLUMNS: TableColumn<ProductSalesLine>[] = [
     id: 'ratePerDay',
     header: 'Rate / day',
     kind: 'text',
+    align: 'right',
     value: (l) => formatRateRange(l.minRate, l.maxRate),
     cell: (l) => (
       <span className="block text-right font-mono tabular-nums">
@@ -468,6 +469,7 @@ export const ProductSalesPanel: React.FC<ProductSalesPanelProps> = ({
           id: 'fuelL',
           header: 'Fuel vol',
           kind: 'text',
+          align: 'right',
           value: () => '—',
           cell: () => <span className="block text-right font-mono tabular-nums">—</span>,
         };

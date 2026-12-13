@@ -34,6 +34,7 @@ export const ATTENDANT_COLUMNS: TableColumn<AttendantReportEntry>[] = [
     id: 'shifts',
     header: 'Shifts',
     kind: 'text',
+    align: 'right',
     // A count, not a quantity: no unit, and the tile hint carries the total.
     value: (a) => a.shiftsWorked,
     text: (a) => String(a.shiftsWorked),
