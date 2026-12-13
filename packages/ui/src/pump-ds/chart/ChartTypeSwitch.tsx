@@ -1,7 +1,8 @@
 import React from 'react';
 import { SegmentedControl } from '../segmented/index.js';
+import type { ChartType } from './useChartType.js';
 
-export type ChartType = 'line' | 'bar';
+export type { ChartType, ChartTypeControlProps } from './useChartType.js';
 
 const CHART_TYPE_OPTIONS: ReadonlyArray<{ value: ChartType; label: string }> = [
   { value: 'line', label: 'Line' },

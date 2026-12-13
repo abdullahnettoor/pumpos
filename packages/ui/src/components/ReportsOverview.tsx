@@ -114,6 +114,37 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const canViewProfitLoss = can(principalFor(userRole), 'finance.viewProfitLoss');
   const canViewAttendantReport = can(principalFor(userRole), 'reports.attendant');
   const canManageAccounts = can(principalFor(userRole), 'accounts.manage');
+  const canAccessTab = (tab: ReportsTab): boolean => {
+    switch (tab) {
+      case 'product-purchases':
+      case 'gstr-3b':
+        return canViewCostReports;
+      case 'pnl':
+        return canViewProfitLoss;
+      case 'attendant-handovers':
+        return canViewAttendantReport;
+      case 'daily-debtors-payables':
+        return canManageAccounts;
+      case 'product-sales':
+      case 'gstr-1':
+      case 'stock-statement':
+      case 'tank-variation':
+      case 'shift-cash-variance':
+      case 'pos-reconciliation':
+      case 'decantations':
+      case 'cash-book':
+      case 'day-book':
+      case 'expense-register':
+      case 'income-register':
+      case 'ledger-report':
+        return canViewReports;
+      case 'daily-dssr':
+      case 'debtors-ageing':
+      case 'creditors-ageing':
+      case 'invoices':
+        return true;
+    }
+  };
   const { intent, token: intentToken } = useNavIntentEntry();
   const routeProductSales = !!route && parseProductSalesRoute(route) !== null;
   const routeProductPurchases = !!route && parseProductPurchasesRoute(route) !== null;
@@ -178,28 +209,9 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
                             ? 'pnl'
                             : routeLedgerReport && canViewReports
                               ? 'ledger-report'
-                              : (!canViewReports &&
-                                    (selectedTab === 'product-sales' ||
-                                      selectedTab === 'gstr-1' ||
-                                      selectedTab === 'stock-statement' ||
-                                      selectedTab === 'tank-variation' ||
-                                      selectedTab === 'shift-cash-variance' ||
-                                      selectedTab === 'pos-reconciliation' ||
-                                      selectedTab === 'decantations' ||
-                                      selectedTab === 'cash-book' ||
-                                      selectedTab === 'day-book' ||
-                                      selectedTab === 'expense-register' ||
-                                      selectedTab === 'income-register' ||
-                                      selectedTab === 'ledger-report')) ||
-                                  (!canViewCostReports &&
-                                    (selectedTab === 'product-purchases' ||
-                                      selectedTab === 'gstr-3b')) ||
-                                  (!canViewProfitLoss && selectedTab === 'pnl') ||
-                                  (!canViewAttendantReport &&
-                                    selectedTab === 'attendant-handovers') ||
-                                  (!canManageAccounts && selectedTab === 'daily-debtors-payables')
-                                ? 'daily-dssr'
-                                : selectedTab;
+                              : canAccessTab(selectedTab)
+                                ? selectedTab
+                                : 'daily-dssr';
   const setActiveTab = (tab: ReportsTab) => {
     clearNavIntent();
     setSelectedTab(tab);

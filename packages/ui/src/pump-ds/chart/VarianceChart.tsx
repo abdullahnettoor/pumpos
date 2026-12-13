@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { round2 } from '@pump/shared';
 import {
   Bar,
@@ -13,7 +13,8 @@ import {
 } from 'recharts';
 import { ChartContainer } from './ChartContainer.js';
 import { ChartTooltip, ChartTooltipContent } from './ChartTooltip.js';
-import { ChartTypeSwitch, type ChartType } from './ChartTypeSwitch.js';
+import { ChartTypeSwitch } from './ChartTypeSwitch.js';
+import { useChartType, type ChartTypeControlProps } from './useChartType.js';
 
 export interface VariancePoint {
   label: string;
@@ -21,19 +22,12 @@ export interface VariancePoint {
   abnormal?: boolean;
 }
 
-export interface VarianceChartProps {
+export interface VarianceChartProps extends ChartTypeControlProps {
   points: VariancePoint[];
   unit?: string;
   height?: number;
   className?: string;
   'aria-label'?: string;
-  /** Initial chart type when uncontrolled. Defaults to `'line'`. */
-  defaultChartType?: ChartType;
-  /** Controlled chart type (`'line'` | `'bar'`). */
-  chartType?: ChartType;
-  onChartTypeChange?: (type: ChartType) => void;
-  /** Show the compact Line / Bar switcher above the chart. Defaults to `true`. */
-  showTypeSwitch?: boolean;
 }
 
 export function niceCeil(n: number): number {
@@ -64,14 +58,12 @@ export const VarianceChart: React.FC<VarianceChartProps> = ({
   onChartTypeChange,
   showTypeSwitch = true,
 }) => {
-  const [uncontrolledType, setUncontrolledType] = useState<ChartType>(defaultChartType);
+  const [activeType, handleTypeChange] = useChartType({
+    defaultChartType,
+    chartType,
+    onChartTypeChange,
+  });
   if (points.length === 0) return null;
-
-  const activeType = chartType ?? uncontrolledType;
-  const handleTypeChange = (next: ChartType) => {
-    if (chartType === undefined) setUncontrolledType(next);
-    onChartTypeChange?.(next);
-  };
 
   const cum = cumulative(points.map((point) => point.value));
   const data = points.map((point, index) => ({
