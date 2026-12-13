@@ -2013,8 +2013,6 @@ transactionsRouter.get('/purchases/:id/items', async (c) => {
   });
 });
 
-// GST input-tax-credit (ITC) register: GST purchase lines over a date range.
-// Fuel (VAT) and exempt lines carry no input credit and are excluded.
 /**
  * GET /transactions/supplier-payments?stationId=&from=&to= — the Supplier
  * Payments, newest Entry Date first, each with its supplier and the Funding

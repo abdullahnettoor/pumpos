@@ -20,8 +20,6 @@ import type { PurchaseClock } from './purchases/supplierFigures.js';
 
 interface PurchasesListProps {
   selectedStation: any | null;
-  /** Shell navigation, for the link to Reports → GST (purchase ITC lives there). */
-  onNavigate?: (path: string, intent?: NavIntent) => void;
 }
 
 type TabType = 'registry' | 'transactions' | 'payments';

@@ -331,6 +331,24 @@ describe('GetProfitLossReport', () => {
     expect(reads).toBe(0);
   });
 
+  it('accepts Postgres-valid non-RFC-4122 station UUIDs', async () => {
+    let seenStationId: string | undefined;
+    const reader: ProfitLossStatementReader = {
+      async read(q) {
+        seenStationId = q.stationId;
+        return { stationName: 'Main Station', salesDays: [], incomeLines: [], expenseLines: [] };
+      },
+    };
+    const uc = new GetProfitLossReport({ reader });
+    const nonRfcUuid = '00000000-0000-0000-0000-00000000c102';
+    const res = await uc.execute(
+      { stationId: nonRfcUuid, from: '2026-10-01', to: '2026-10-31' },
+      ctx,
+    );
+    expect(res.success).toBe(true);
+    expect(seenStationId).toBe(nonRfcUuid);
+  });
+
   it('passes resolved previous period to reader and returns composed report', async () => {
     let seen: unknown;
     const reader: ProfitLossStatementReader = {

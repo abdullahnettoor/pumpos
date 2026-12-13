@@ -1118,10 +1118,6 @@ export class CloudShiftService {
     return data || [];
   }
 
-  /**
-   * Attendant Handover Report for a Business-Date range. Gated server-side on
-   * the `reports.attendant` Product Capability.
-   */
   async getDecantationReport(filters: DecantationReportFilters): Promise<DecantationReport> {
     const query = new URLSearchParams({
       stationId: filters.stationId,
@@ -1131,6 +1127,7 @@ export class CloudShiftService {
     return request<DecantationReport>(`/reports/decantations?${query.toString()}`);
   }
 
+  /** Attendant Handover Report for a Business-Date range (requires `reports.attendant`). */
   async getAttendantHandoverReport(
     filters: AttendantReportFilters,
   ): Promise<AttendantHandoverReport> {
@@ -1382,10 +1379,7 @@ export class CloudShiftService {
     );
   }
 
-  /**
-   * Cash variance by Attendant over the same range (#402). Refused with
-   * CAPABILITY_NOT_ENTITLED unless the Organization has `reports.attendant`.
-   */
+  /** Cash variance by Attendant over the same range (#402, requires `reports.attendant`). */
   async getInsightsAttendantVariance(
     stationId: string,
     days: InsightsRangeDays,

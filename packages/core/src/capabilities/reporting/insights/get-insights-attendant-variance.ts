@@ -15,8 +15,8 @@ export interface GetInsightsAttendantVarianceDeps {
  * Drawers in closed Shift Summaries. It is never added to the office count
  * variance.
  *
- * Who may see it (the `reports.attendant` Product Capability and the Role)
- * is the route's to enforce, as for the Attendant Handover Report.
+ * Who may see it (the `reports.attendant` Role permission) is the route's to
+ * enforce, as for the Attendant Handover Report.
  */
 export class GetInsightsAttendantVariance implements UseCase<
   InsightsQueryCommand,

@@ -2262,11 +2262,8 @@ export function useSupplierPayable(
 /**
  * Insights part 2 (#402): the blocks beside the sales block. Same range, same
  * range end and the same cache rules as `useInsightsSales` (operational tier,
- * invalidated with it, never persisted).
- *
- * The attendant block is gated on the `reports.attendant` Product Capability:
- * mount it only where that is entitled (the screen puts it behind a
- * `CapabilityGate`), so a Station without it never sends the request.
+ * invalidated with it, never persisted). Gated server-side on the
+ * `reports.attendant` Role permission.
  */
 export function useInsightsAttendantVariance(
   stationId: string | null | undefined,
