@@ -6,17 +6,12 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { renderWithProviders } from '../../../test/renderWithProviders.js';
 
 const updateStation = vi.fn(async (_id: string, body: any) => ({ id: 'st-1', ...body }));
-let capability: 'enabled' | 'hidden' = 'enabled';
 
 vi.mock('../../../services/cloud.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   CloudStationService: class {
     updateStation = updateStation;
   },
-}));
-vi.mock('../../../access/CapabilityGate.js', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  useCapability: () => ({ status: capability }),
 }));
 
 /** Each document the preview draws: the element handed to the PDF renderer. */
@@ -48,7 +43,6 @@ const station = {
 };
 
 beforeEach(() => {
-  capability = 'enabled';
   updateStation.mockClear();
   drawn.elements = [];
 });
@@ -76,13 +70,9 @@ describe('Templates cards', () => {
     expect(within(card('shiftSummary')).getByText('Printed when a shift is closed')).toBeTruthy();
   });
 
-  it('offers the Attendant Handover card only with the Attendant Report capability', () => {
+  it('always offers the Attendant Handover card across all plans (#796)', () => {
     renderWithProviders(<ReportTemplatesPanel selectedStation={station} />);
     expect(screen.queryByTestId('template-card-attendantReport')).toBeTruthy();
-    cleanup();
-    capability = 'hidden';
-    renderWithProviders(<ReportTemplatesPanel selectedStation={station} />);
-    expect(screen.queryByTestId('template-card-attendantReport')).toBeNull();
   });
 });
 

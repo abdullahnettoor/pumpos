@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  isUuid,
   isValidBusinessDate,
   type ProfitLossStatementQuery,
   type ProfitLossStatementReport,
@@ -10,7 +11,7 @@ import { composeProfitLossStatement, resolvePreviousPeriod } from './compose-sta
 import type { ProfitLossStatementReader } from './ports.js';
 
 const querySchema = z.object({
-  stationId: z.string().uuid('stationId must be a valid UUID'),
+  stationId: z.string().refine(isUuid, 'stationId must be a valid UUID'),
   from: z.string().refine(isValidBusinessDate, 'from must be a valid YYYY-MM-DD date'),
   to: z.string().refine(isValidBusinessDate, 'to must be a valid YYYY-MM-DD date'),
 });

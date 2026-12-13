@@ -2,7 +2,6 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { DbClient } from '@pump/db';
 import {
-  ATTENDANT_REPORT_CAPABILITY,
   GetAttendantHandoverReport,
   GetDecantationReport,
   GetDebtorsAgeing,
@@ -48,8 +47,6 @@ import {
 import { buildContext } from '../infra/context.js';
 import { validateParams } from '../utils/validator.js';
 import type { AuthenticatedPrincipal } from '../infra/authenticated-principal.js';
-import { requireCapabilityGuard } from '../infra/capability-guard.js';
-import { featureFlagGuard } from '../infra/feature-flag-guard.js';
 import { DrizzleAttendantHandoverReportReader } from '../infra/repositories/attendant-report-repositories.js';
 import { DrizzlePosReconciliationReader } from '../infra/repositories/pos-reconciliation-repositories.js';
 import { DrizzleProfitLossReportReader } from '../infra/repositories/profit-loss-report-repositories.js';
@@ -94,10 +91,10 @@ export const reportsRouter = new Hono<{ Variables: Variables }>();
 
 /**
  * GET /api/reports/attendant-handovers?stationId=&from=&to=&attendantId=&duId=&nonZeroOnly=
+ * GET /api/reports/attendant-variance?stationId=&from=&to=&attendantId=&duId=&nonZeroOnly=
  *
- * Existing Attendant Handover Report route. Read-only and always available under
- * the reports.attendant capability/Role checks; the new R07 variance view is
- * separately gated by reports.wave4 and lives at /attendant-variance.
+ * Attendant Handover / Variance Report (R07). Read-only; gated on the
+ * `reports.attendant` Role permission (Owner, Manager, Accountant).
  */
 const attendantHandoverHandler = async (c: any) => {
   const user = c.var.user;
@@ -122,19 +119,9 @@ const attendantHandoverHandler = async (c: any) => {
   return sendResult(c, result);
 };
 
-reportsRouter.get(
-  '/attendant-handovers',
-  requireCapabilityGuard(ATTENDANT_REPORT_CAPABILITY),
-  attendantHandoverHandler,
-);
+reportsRouter.get('/attendant-handovers', attendantHandoverHandler);
 
-/** R07 is exposed only while the Wave 4 report flag is enabled. */
-reportsRouter.get(
-  '/attendant-variance',
-  featureFlagGuard('reports.wave4'),
-  requireCapabilityGuard(ATTENDANT_REPORT_CAPABILITY),
-  attendantHandoverHandler,
-);
+reportsRouter.get('/attendant-variance', attendantHandoverHandler);
 /**
  * GET /api/reports/decantations?stationId=&from=&to=
  *
@@ -223,7 +210,7 @@ reportsRouter.get('/receivables', async (c) => {
 });
 
 /** Sundry Debtors with Ageing (R09). */
-reportsRouter.get('/debtors-ageing', featureFlagGuard('reports.wave3'), async (c) => {
+reportsRouter.get('/debtors-ageing', async (c) => {
   const user = c.var.user;
   const scope = requireStationRead(
     c,
@@ -279,7 +266,7 @@ reportsRouter.get('/debtors-ageing', featureFlagGuard('reports.wave3'), async (c
 });
 
 /** Sundry Creditors with Ageing (R10). */
-reportsRouter.get('/creditors-ageing', featureFlagGuard('reports.wave3'), async (c) => {
+reportsRouter.get('/creditors-ageing', async (c) => {
   const user = c.var.user;
   const scope = requireStationRead(
     c,
@@ -319,7 +306,7 @@ reportsRouter.get('/creditors-ageing', featureFlagGuard('reports.wave3'), async 
 });
 
 /** Daily Debtors & Payables Statement (R18). */
-reportsRouter.get('/daily-debtors-payables', featureFlagGuard('reports.wave3'), async (c) => {
+reportsRouter.get('/daily-debtors-payables', async (c) => {
   const user = c.var.user;
   const scope = requireStationRead(
     c,
@@ -407,31 +394,26 @@ reportsRouter.get('/receivables/:customerId', async (c) => {
  * GET /api/reports/insights/attendant-variance?stationId=&days=7|30|90
  *
  * Cash variance by Attendant (the attendant level of the two-level drawer
- * variance, ADR 0005) from the Drawers of closed Shift Summaries. Gated exactly
- * like `/attendant-handovers`: the Organization's `reports.attendant`
- * entitlement first (CAPABILITY_NOT_ENTITLED), then the attendant-report Role.
+ * variance, ADR 0005) from the Drawers of closed Shift Summaries. Gated on the
+ * `reports.attendant` Role permission.
  */
-reportsRouter.get(
-  '/insights/attendant-variance',
-  requireCapabilityGuard(ATTENDANT_REPORT_CAPABILITY),
-  async (c) => {
-    const user = c.var.user;
-    const scope = requireStationRead(
-      c,
-      'reports.attendant',
-      'Insufficient permissions to view the Attendant Handover Report',
-    );
-    if (scope instanceof Response) return scope;
-    const { stationId } = scope;
+reportsRouter.get('/insights/attendant-variance', async (c) => {
+  const user = c.var.user;
+  const scope = requireStationRead(
+    c,
+    'reports.attendant',
+    'Insufficient permissions to view the Attendant Handover Report',
+  );
+  if (scope instanceof Response) return scope;
+  const { stationId } = scope;
 
-    const days = Number(c.req.query('days'));
-    const result = await new GetInsightsAttendantVariance({
-      reader: new DrizzleInsightsAttendantVarianceReader(c.var.db),
-    }).execute({ stationId, days }, buildContext(user, { stationId }));
+  const days = Number(c.req.query('days'));
+  const result = await new GetInsightsAttendantVariance({
+    reader: new DrizzleInsightsAttendantVarianceReader(c.var.db),
+  }).execute({ stationId, days }, buildContext(user, { stationId }));
 
-    return sendResult(c, result);
-  },
-);
+  return sendResult(c, result);
+});
 
 /**
  * GET /api/reports/insights/stock-loss?stationId=&days=7|30|90
@@ -616,10 +598,10 @@ reportsRouter.post(
  * GET /api/reports/gstr-1?stationId=&from=&to=
  *
  * GSTR-1 first version (R14, #751): B2B, B2C small, HSN and document summaries
- * for GST sales; fuel excluded. Behind `reports.wave7`. Read-only;
+ * for GST sales; fuel excluded. Read-only;
  * roles: Owner, Manager, Accountant (`reports.view`).
  */
-reportsRouter.get('/gstr-1', featureFlagGuard('reports.wave7'), async (c) => {
+reportsRouter.get('/gstr-1', async (c) => {
   const user = c.var.user;
   const scope = requireStationRead(
     c,
@@ -645,10 +627,10 @@ reportsRouter.get('/gstr-1', featureFlagGuard('reports.wave7'), async (c) => {
  * GET /api/reports/gstr-3b?stationId=&from=&to=
  *
  * GSTR-3B first version (R15, #752): outward GST + product-purchase ITC +
- * payment per head. Behind `reports.wave7`. Read-only; roles: Owner, Manager,
+ * payment per head. Read-only; roles: Owner, Manager,
  * Accountant (`reports.view` + `purchases.viewCosts`).
  */
-reportsRouter.get('/gstr-3b', featureFlagGuard('reports.wave7'), async (c) => {
+reportsRouter.get('/gstr-3b', async (c) => {
   const user = c.var.user;
   const scope = requireStationRead(
     c,
@@ -685,11 +667,10 @@ reportsRouter.get('/gstr-3b', featureFlagGuard('reports.wave7'), async (c) => {
 /**
  * GET /api/reports/product-purchases?stationId=&from=&to=&supplierId=&productId=&category=
  *
- * Product-wise Purchases report (R02, #750). Behind the `reports.wave7` Feature
- * Flag (404 when off). Read-only; roles: Owner, Manager, Accountant
- * (`reports.view`) plus `purchases.viewCosts`.
+ * Product-wise Purchases report (R02, #750). Read-only; roles: Owner, Manager,
+ * Accountant (`reports.view`) plus `purchases.viewCosts`.
  */
-reportsRouter.get('/product-purchases', featureFlagGuard('reports.wave7'), async (c) => {
+reportsRouter.get('/product-purchases', async (c) => {
   const user = c.var.user;
   const scope = requireStationRead(
     c,
@@ -729,10 +710,10 @@ reportsRouter.get('/product-purchases', featureFlagGuard('reports.wave7'), async
 /**
  * GET /api/reports/product-sales?stationId=&from=&to=&category=&productId=&shiftId=&nozzleId=&attendantId=
  *
- * Product-wise Sales report (R01, #735). Behind the `reports.wave1` Feature
- * Flag (404 when off). Read-only; roles: Owner, Manager, Accountant (`reports.view`).
+ * Product-wise Sales report (R01, #735). Read-only; roles: Owner, Manager,
+ * Accountant (`reports.view`).
  */
-reportsRouter.get('/product-sales', featureFlagGuard('reports.wave1'), async (c) => {
+reportsRouter.get('/product-sales', async (c) => {
   const user = c.var.user;
   const scope = requireStationRead(
     c,
@@ -765,10 +746,10 @@ reportsRouter.get('/product-sales', featureFlagGuard('reports.wave1'), async (c)
  *
  * Expense Report (R12, #747): Expenses by head with per-head subtotals,
  * Direct / Indirect / Grand totals, Funding Account totals, and filters.
- * Office Records are scoped by inclusive Entry Date. Behind `reports.wave6`.
+ * Office Records are scoped by inclusive Entry Date.
  * Read-only; roles: Owner, Manager, Accountant (`reports.view`).
  */
-reportsRouter.get('/expense', featureFlagGuard('reports.wave6'), async (c) => {
+reportsRouter.get('/expense', async (c) => {
   const user = c.var.user;
   const scope = requireStationRead(
     c,
@@ -801,10 +782,10 @@ reportsRouter.get('/expense', featureFlagGuard('reports.wave6'), async (c) => {
  *
  * Income Report (R13, #748): Income by head with taxable, GST and total;
  * Direct / Indirect / Grand totals, Funding Account totals, and filters.
- * Office Records are scoped by inclusive Entry Date. Behind `reports.wave6`.
+ * Office Records are scoped by inclusive Entry Date.
  * Read-only; roles: Owner, Manager, Accountant (`reports.view`).
  */
-reportsRouter.get('/income', featureFlagGuard('reports.wave6'), async (c) => {
+reportsRouter.get('/income', async (c) => {
   const user = c.var.user;
   const scope = requireStationRead(
     c,
@@ -835,10 +816,10 @@ reportsRouter.get('/income', featureFlagGuard('reports.wave6'), async (c) => {
 /**
  * GET /api/reports/stock-statement?stationId=&from=&to=&category=&productId=&lowStockOnly=
  *
- * Stock Statement (period) report (R03, #737). Behind the `reports.wave2` Feature
- * Flag (404 when off). Read-only; roles: Owner, Manager, Accountant (`reports.view`).
+ * Stock Statement (period) report (R03, #737). Read-only; roles: Owner,
+ * Manager, Accountant (`reports.view`).
  */
-reportsRouter.get('/stock-statement', featureFlagGuard('reports.wave2'), async (c) => {
+reportsRouter.get('/stock-statement', async (c) => {
   const user = c.var.user;
   const scope = requireStationRead(
     c,
@@ -872,7 +853,7 @@ reportsRouter.get('/stock-statement', featureFlagGuard('reports.wave2'), async (
  * GET /api/reports/tank-variation?stationId=&from=&to=&tankId=&productId=
  * Fuel Tank Stock & Variation Register (R04, #736).
  */
-reportsRouter.get('/tank-variation', featureFlagGuard('reports.wave2'), async (c) => {
+reportsRouter.get('/tank-variation', async (c) => {
   const user = c.var.user;
   const scope = requireStationRead(
     c,
@@ -897,10 +878,10 @@ reportsRouter.get('/tank-variation', featureFlagGuard('reports.wave2'), async (c
 /**
  * GET /api/reports/shift-cash-variance?stationId=&from=&to=&shiftId=&attendantId=&duId=&varianceOnly=
  *
- * Shift Cash Variance Report (R06, #742). Behind the `reports.wave4` Feature
- * Flag (404 when off). Read-only; roles: Owner, Manager, Accountant (`reports.view`).
+ * Shift Cash Variance Report (R06, #742). Read-only; roles: Owner, Manager,
+ * Accountant (`reports.view`).
  */
-reportsRouter.get('/shift-cash-variance', featureFlagGuard('reports.wave4'), async (c) => {
+reportsRouter.get('/shift-cash-variance', async (c) => {
   const user = c.var.user;
   const scope = requireStationRead(
     c,
@@ -931,10 +912,10 @@ reportsRouter.get('/shift-cash-variance', featureFlagGuard('reports.wave4'), asy
 /**
  * GET /api/reports/pos-reconciliation?stationId=&from=&to=&settledTo=&mode=&terminalId=
  *
- * POS Collection & Reconciliation Report (R08, #743). Behind the `reports.wave4`
- * Feature Flag (404 when off). Read-only; roles: Owner, Manager, Accountant (`reports.view`).
+ * POS Collection & Reconciliation Report (R08, #743). Read-only; roles: Owner,
+ * Manager, Accountant (`reports.view`).
  */
-reportsRouter.get('/pos-reconciliation', featureFlagGuard('reports.wave4'), async (c) => {
+reportsRouter.get('/pos-reconciliation', async (c) => {
   const user = c.var.user;
   const scope = requireStationRead(
     c,
@@ -965,7 +946,7 @@ reportsRouter.get('/pos-reconciliation', featureFlagGuard('reports.wave4'), asyn
 });
 
 /** R05 Cash Book: cash ledger balances by station calendar Entry Date. */
-reportsRouter.get('/cash-book', featureFlagGuard('reports.wave5'), async (c) => {
+reportsRouter.get('/cash-book', async (c) => {
   const user = c.var.user;
   const scope = requireStationRead(c, 'reports.view', 'Insufficient permissions to view Cash Book');
   if (scope instanceof Response) return scope;
@@ -986,7 +967,7 @@ reportsRouter.get('/cash-book', featureFlagGuard('reports.wave5'), async (c) => 
 });
 
 /** R11 Ledger Report: one ledger with period opening, running balance and closing. */
-reportsRouter.get('/ledger', featureFlagGuard('reports.wave5'), async (c) => {
+reportsRouter.get('/ledger', async (c) => {
   const user = c.var.user;
   const scope = requireStationRead(c, 'reports.view', 'Insufficient permissions to view Ledger');
   if (scope instanceof Response) return scope;
@@ -1053,7 +1034,7 @@ reportsRouter.get('/ledger', featureFlagGuard('reports.wave5'), async (c) => {
 });
 
 /** R17 Day Book: every voucher for one sales-day/calendar-date join. */
-reportsRouter.get('/day-book', featureFlagGuard('reports.wave5'), async (c) => {
+reportsRouter.get('/day-book', async (c) => {
   const user = c.var.user;
   const scope = requireStationRead(c, 'reports.view', 'Insufficient permissions to view Day Book');
   if (scope instanceof Response) return scope;
@@ -1087,10 +1068,10 @@ reportsRouter.get('/day-book', featureFlagGuard('reports.wave5'), async (c) => {
 /**
  * GET /api/reports/profit-loss?stationId=&from=&to=
  *
- * Profit & Loss statement report (R16, #749). Behind the `reports.wave6`
- * Feature Flag (404 when off). Read-only; Owner-only (`finance.viewProfitLoss`).
+ * Profit & Loss statement report (R16, #749). Read-only; Owner-only
+ * (`finance.viewProfitLoss`).
  */
-reportsRouter.get('/profit-loss', featureFlagGuard('reports.wave6'), async (c) => {
+reportsRouter.get('/profit-loss', async (c) => {
   const user = c.var.user;
   const scope = requireStationRead(
     c,

@@ -509,15 +509,9 @@ const App: React.FC = () => {
       case '/expenses':
         return <ExpensesList selectedStation={selectedStation} userRole={userRole || 'Staff'} />;
       case '/income':
-        return (
-          <IncomeList
-            selectedStation={selectedStation}
-            userRole={userRole || 'Staff'}
-            onNavigate={navigate}
-          />
-        );
+        return <IncomeList selectedStation={selectedStation} userRole={userRole || 'Staff'} />;
       case ROUTES.suppliers:
-        return <PurchasesList selectedStation={selectedStation} onNavigate={navigate} />;
+        return <PurchasesList selectedStation={selectedStation} />;
       case '/inventory':
         return <InventoryList selectedStation={selectedStation} userRole={userRole} />;
       case '/pricing':
@@ -537,7 +531,6 @@ const App: React.FC = () => {
           <ReportsOverview
             selectedStation={selectedStation}
             userRole={userRole || 'Staff'}
-            onNavigate={navigate}
             route={currentPath}
             onRouteChange={setCurrentPath}
           />

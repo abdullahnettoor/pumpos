@@ -583,8 +583,7 @@ _Avoid_: gross margin as a synonym
 A read-only, date-range report composing one Attendant's Handovers across
 closed Shifts: fuel sales, Billed Sales, Handover Product Sales, Credit Sales,
 Payment Terminal declarations, DU/Nozzle attribution, and per-Shift plus net
-Variance. Gated on the `reports.attendant` Product Capability; exports as a
-per-attendant PDF statement with a sign-off block.
+Variance. Exports as a per-attendant PDF statement with a sign-off block.
 _Avoid_: attendant report, staff report, variance report
 
 **Snapshot Immutability**:

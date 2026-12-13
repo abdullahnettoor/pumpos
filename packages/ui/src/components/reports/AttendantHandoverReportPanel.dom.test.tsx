@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import type { AttendantHandoverReport } from '@pump/shared';
 import { renderWithProviders } from '../../test/renderWithProviders.js';
-import { __setFeatureFlagOverridesForTests } from '../../utils/featureFlags.js';
 import { inr } from '../../utils/format.js';
 
 /**
@@ -215,8 +214,6 @@ function openDrawer() {
 }
 
 describe('AttendantHandoverReportPanel drawer', () => {
-  beforeEach(() => __setFeatureFlagOverridesForTests('reports.wave4'));
-  afterEach(() => __setFeatureFlagOverridesForTests(undefined));
   afterEach(() => {
     cleanup();
     currentReport = report;
@@ -341,9 +338,7 @@ describe('AttendantHandoverReportPanel drawer', () => {
 });
 
 describe('AttendantHandoverReportPanel list', () => {
-  beforeEach(() => __setFeatureFlagOverridesForTests('reports.wave4'));
   afterEach(() => {
-    __setFeatureFlagOverridesForTests(undefined);
     cleanup();
     currentReport = report;
   });
@@ -365,14 +360,7 @@ describe('AttendantHandoverReportPanel list', () => {
     expect(chip?.textContent).toBe(inr(-50));
   });
 
-  it('shows the DU and non-zero-only filters only when Wave 4 is enabled', () => {
-    __setFeatureFlagOverridesForTests(undefined);
-    renderPanel();
-    expect(screen.getByLabelText('Filter by DU')).toBeTruthy();
-    expect(screen.queryByRole('checkbox', { name: 'Non-zero only' })).toBeNull();
-
-    cleanup();
-    __setFeatureFlagOverridesForTests('reports.wave4');
+  it('renders the DU and non-zero-only filters unconditionally', () => {
     renderPanel();
     expect(screen.getByLabelText('Filter by DU')).toBeTruthy();
     const nonZero = screen.getByRole('checkbox', { name: 'Non-zero only' });

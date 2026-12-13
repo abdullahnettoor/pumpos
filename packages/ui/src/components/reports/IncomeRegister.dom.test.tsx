@@ -6,7 +6,6 @@ import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import type { IncomeReport } from '@pump/shared';
 import { renderWithProviders } from '../../test/renderWithProviders.js';
 import { formatMoney } from '../../utils/format.js';
-import { __setFeatureFlagOverridesForTests } from '../../utils/featureFlags.js';
 
 const mocks = vi.hoisted(() => ({
   incomeReport: vi.fn(),
@@ -159,7 +158,6 @@ function emptyTotals() {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-11T10:00:00.000Z'));
-  __setFeatureFlagOverridesForTests('reports.wave6');
   mocks.incomeReport.mockReturnValue(queryResult());
   mocks.incomeCategories.mockReturnValue({
     data: [
@@ -179,7 +177,6 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.useRealTimers();
-  __setFeatureFlagOverridesForTests(undefined);
 });
 
 describe('IncomeRegister', () => {
@@ -282,15 +279,7 @@ describe('IncomeRegister', () => {
     expect(screen.queryByText('No income')).toBeNull();
   });
 
-  it('renders nothing when reports.wave6 is off', () => {
-    __setFeatureFlagOverridesForTests(undefined);
-    renderWithProviders(<IncomeRegister selectedStation={{ id: 'st-1' }} />);
-    expect(screen.queryByLabelText('Head')).toBeNull();
-    expect(screen.queryByText('Income Report')).toBeNull();
-    expect(mocks.incomeReport).not.toHaveBeenCalled();
-  });
-
-  it('renders nothing for users without reports.view when reports.wave6 is enabled', () => {
+  it('renders nothing for users without reports.view', () => {
     renderWithProviders(<IncomeRegister selectedStation={{ id: 'st-1' }} canViewReports={false} />);
     expect(screen.queryByLabelText('Head')).toBeNull();
     expect(screen.queryByText('Income Report')).toBeNull();

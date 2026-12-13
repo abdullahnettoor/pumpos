@@ -29,14 +29,12 @@ import {
   expenseReportFileName,
   generateExpenseReportPdf,
 } from '../../services/reports/expenseReportPdf.js';
-import { CategoryAnalytics } from '../expenses/CategoryAnalytics.js';
 import { useRunTask } from '../../utils/runTask.js';
 import { formatMoney, formatPercent } from '../../utils/format.js';
-import { isFeatureEnabled } from '../../utils/featureFlags.js';
 
 export interface ExpenseRegisterProps {
   selectedStation: { id: string; name?: string; settings?: Record<string, unknown> } | null;
-  /** R12 requires `reports.view`; flag-off legacy rendering keeps its existing behavior. */
+  /** R12 requires `reports.view`. */
   canViewReports?: boolean;
 }
 
@@ -102,7 +100,7 @@ const ACCOUNT_COLUMNS: TableColumn<ExpenseReportAccountTotal>[] = [
   },
 ];
 
-/** R12 Expense Report (#747); the shared legacy view stays in place until `reports.wave6`. */
+/** R12 Expense Report (#747). */
 const ExpenseReportRegister: React.FC<ExpenseRegisterProps> = ({ selectedStation }) => {
   const runTask = useRunTask();
   const timeZone =
@@ -333,13 +331,11 @@ const ExpenseReportRegister: React.FC<ExpenseRegisterProps> = ({ selectedStation
   );
 };
 
-/** Existing Expense register until Wave 6; R12 Expense Report once `reports.wave6` + `reports.view`. */
+/** R12 Expense Report (requires `reports.view`). */
 export const ExpenseRegister: React.FC<ExpenseRegisterProps> = ({
   selectedStation,
   canViewReports = true,
 }) => {
-  const expenseReportWaveEnabled = isFeatureEnabled('reports.wave6');
-  if (!expenseReportWaveEnabled) return <CategoryAnalytics selectedStation={selectedStation} />;
   if (!canViewReports) return null;
   return <ExpenseReportRegister selectedStation={selectedStation} />;
 };

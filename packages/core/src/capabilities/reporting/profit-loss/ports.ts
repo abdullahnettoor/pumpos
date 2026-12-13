@@ -1,5 +1,11 @@
 import type { HeadNature } from '@pump/shared';
-import type { ProfitLossSalesDay } from './compose.js';
+
+/** One sales day: the DSSR `pnl` block of its snapshot or live preview. */
+export interface ProfitLossSalesDay {
+  date: string;
+  live: boolean;
+  pnl: Record<string, unknown> | null | undefined;
+}
 
 export interface ProfitLossOfficeHeadLine {
   date: string;

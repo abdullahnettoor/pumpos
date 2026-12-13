@@ -52,10 +52,6 @@ export interface NavIntent {
    * business-day-close snapshot.
    */
   openShiftSummaryId?: string;
-  /** Open a specific report in the Reports sub-navigation. */
-  openReportsTab?: 'gst';
-  /** With `openReportsTab: 'gst'`: which GST view to show. */
-  openGstView?: 'sales' | 'purchases' | 'income';
   /** Open a specific tab of the Accounts page (the Daily cash book lives there). */
   openAccountsTab?: 'cash-book' | 'transfers';
   /**

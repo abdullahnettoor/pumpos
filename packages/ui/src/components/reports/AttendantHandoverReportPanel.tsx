@@ -6,13 +6,11 @@ import type {
   AttendantVarianceAttendantSummary,
   AttendantVarianceLine,
 } from '@pump/shared';
-import { ATTENDANT_REPORT_CAPABILITY } from '@pump/shared';
 import { useAttendantHandoverReport } from '../../query/hooks.js';
 import { computeRange } from '../../pump-ds/date-range/index.js';
 import type { DateRange } from '../../pump-ds/date-range/index.js';
 import { formatVariance } from '../../utils/variance.js';
 import { formatBusinessDate } from '../../utils/format.js';
-import { isFeatureEnabled } from '../../utils/featureFlags.js';
 import { Checkbox } from '../primitives/Toggle.js';
 import {
   DataSection,
@@ -31,7 +29,6 @@ import {
 import { InfoTip } from '../primitives/InfoTip.js';
 import { attendantTotals } from './totals/reportTotals.js';
 import { ReportRangeBar } from './ReportRangeBar.js';
-import { CapabilityRoute } from '../../access/CapabilityGate.js';
 import { generateAttendantReportPdf } from '../../services/reports/generate.js';
 import { useRunTask } from '../../utils/runTask.js';
 import { AttendantDetailDrawer } from './attendant/AttendantDetailDrawer.js';
@@ -118,11 +115,8 @@ const VARIANCE_DETAIL_COLUMNS: TableColumn<AttendantVarianceLine>[] = [
  * Layout A (#567): the range bar drives the tiles and the list below it. The
  * list's total row carries the money columns; the tiles carry what the table
  * does not total (the head count, and the net variance beside who was short).
- *
- * Gated on the `reports.attendant` Product Capability; the server re-checks it
- * on every request, so this component assumes nothing about entitlement.
  */
-const AttendantHandoverReportBody: React.FC<AttendantHandoverReportPanelProps> = ({
+export const AttendantHandoverReportPanel: React.FC<AttendantHandoverReportPanelProps> = ({
   selectedStation,
 }) => {
   const settings = (selectedStation?.settings ?? {}) as {
@@ -136,7 +130,6 @@ const AttendantHandoverReportBody: React.FC<AttendantHandoverReportPanelProps> =
   const [duId, setDuId] = useState<string>('');
   const [nonZeroOnly, setNonZeroOnly] = useState(true);
   const [openAttendantId, setOpenAttendantId] = useState<string | null>(null);
-  const r07Enabled = isFeatureEnabled('reports.wave4');
   const stationId = selectedStation?.id;
 
   const fullReportQ = useAttendantHandoverReport({
@@ -277,14 +270,12 @@ const AttendantHandoverReportBody: React.FC<AttendantHandoverReportPanelProps> =
                 </option>
               ))}
             </Select>
-            {r07Enabled && (
-              <Checkbox
-                id="attendant-variance-non-zero-only"
-                label="Non-zero only"
-                checked={nonZeroOnly}
-                onChange={(e) => setNonZeroOnly(e.target.checked)}
-              />
-            )}
+            <Checkbox
+              id="attendant-variance-non-zero-only"
+              label="Non-zero only"
+              checked={nonZeroOnly}
+              onChange={(e) => setNonZeroOnly(e.target.checked)}
+            />
           </>
         }
         exportMenu={
@@ -330,52 +321,50 @@ const AttendantHandoverReportBody: React.FC<AttendantHandoverReportPanelProps> =
         </KpiStrip>
       </DataSection>
 
-      {r07Enabled && (
-        <section className="flex flex-col gap-2">
-          <SectionHeader title="Variance by attendant" />
-          <DataSection
-            title="Variance by attendant"
-            query={reportQ}
-            placeholderHeight={160}
-            flush
-            isEmpty={varianceSummary.attendants.length === 0}
-            empty={
-              <div className="p-3">
-                <EmptyState
-                  compact
-                  icon={<Icon name="users" size="md" />}
-                  title="No Attendant handovers"
-                  description="Attendant handovers appear after a Handover is recorded."
-                />
-              </div>
-            }
-          >
-            <InteractiveTable
-              bare
-              dense
-              columns={VARIANCE_SUMMARY_COLUMNS}
-              rows={varianceSummary.attendants}
-              rowKey={(row) => row.attendantId}
-              title="variance by attendant"
-              totalRow={{
-                label: 'All attendants',
-                derive: false,
-                texts: {
-                  shifts: String(varianceSummary.shiftCount),
-                  drawers: String(varianceSummary.drawerCount),
-                  shortDrawers: String(varianceSummary.shortDrawerCount),
-                },
-                values: {
-                  short: varianceSummary.short,
-                  excess: varianceSummary.excess,
-                  net: varianceSummary.net,
-                  largestShort: varianceSummary.largestShort,
-                },
-              }}
-            />
-          </DataSection>
-        </section>
-      )}
+      <section className="flex flex-col gap-2">
+        <SectionHeader title="Variance by attendant" />
+        <DataSection
+          title="Variance by attendant"
+          query={reportQ}
+          placeholderHeight={160}
+          flush
+          isEmpty={varianceSummary.attendants.length === 0}
+          empty={
+            <div className="p-3">
+              <EmptyState
+                compact
+                icon={<Icon name="users" size="md" />}
+                title="No Attendant handovers"
+                description="Attendant handovers appear after a Handover is recorded."
+              />
+            </div>
+          }
+        >
+          <InteractiveTable
+            bare
+            dense
+            columns={VARIANCE_SUMMARY_COLUMNS}
+            rows={varianceSummary.attendants}
+            rowKey={(row) => row.attendantId}
+            title="variance by attendant"
+            totalRow={{
+              label: 'All attendants',
+              derive: false,
+              texts: {
+                shifts: String(varianceSummary.shiftCount),
+                drawers: String(varianceSummary.drawerCount),
+                shortDrawers: String(varianceSummary.shortDrawerCount),
+              },
+              values: {
+                short: varianceSummary.short,
+                excess: varianceSummary.excess,
+                net: varianceSummary.net,
+                largestShort: varianceSummary.largestShort,
+              },
+            }}
+          />
+        </DataSection>
+      </section>
 
       <section className="flex flex-col gap-2">
         <SectionHeader title="Attendant handovers" />
@@ -410,39 +399,37 @@ const AttendantHandoverReportBody: React.FC<AttendantHandoverReportPanelProps> =
         </DataSection>
       </section>
 
-      {r07Enabled && (
-        <section className="flex flex-col gap-2">
-          <SectionHeader title="Drawer variance detail" />
-          <DataSection
-            title="Drawer variance detail"
-            query={reportQ}
-            placeholderHeight={160}
-            flush
-            isEmpty={varianceLines.length === 0}
-            empty={
-              <div className="p-3">
-                <EmptyState
-                  compact
-                  icon={<Icon name="clipboard" size="md" />}
-                  title={nonZeroOnly ? 'No non-zero Drawer variances' : 'No Handover Drawers'}
-                  description="Drawer variance lines appear after a Handover is recorded."
-                />
-              </div>
+      <section className="flex flex-col gap-2">
+        <SectionHeader title="Drawer variance detail" />
+        <DataSection
+          title="Drawer variance detail"
+          query={reportQ}
+          placeholderHeight={160}
+          flush
+          isEmpty={varianceLines.length === 0}
+          empty={
+            <div className="p-3">
+              <EmptyState
+                compact
+                icon={<Icon name="clipboard" size="md" />}
+                title={nonZeroOnly ? 'No non-zero Drawer variances' : 'No Handover Drawers'}
+                description="Drawer variance lines appear after a Handover is recorded."
+              />
+            </div>
+          }
+        >
+          <InteractiveTable
+            bare
+            dense
+            columns={VARIANCE_DETAIL_COLUMNS}
+            rows={varianceLines}
+            rowKey={(row, index) =>
+              `${row.attendantId}-${row.date}-${row.shift}-${row.du}-${index}`
             }
-          >
-            <InteractiveTable
-              bare
-              dense
-              columns={VARIANCE_DETAIL_COLUMNS}
-              rows={varianceLines}
-              rowKey={(row, index) =>
-                `${row.attendantId}-${row.date}-${row.shift}-${row.du}-${index}`
-              }
-              title="drawer variance detail"
-            />
-          </DataSection>
-        </section>
-      )}
+            title="drawer variance detail"
+          />
+        </DataSection>
+      </section>
 
       <AttendantDetailDrawer
         attendant={openAttendant}
@@ -453,21 +440,3 @@ const AttendantHandoverReportBody: React.FC<AttendantHandoverReportPanelProps> =
     </div>
   );
 };
-
-/** The report as the locked-feature screen names it (#605). */
-export const ATTENDANT_REPORT_FEATURE = {
-  title: 'Attendant Handover Report',
-  description: 'Each attendant’s handovers, cash and variance over a date range.',
-};
-
-/**
- * An Organization without the capability gets the locked-feature screen
- * rather than silence — the server refuses the request regardless.
- */
-export const AttendantHandoverReportPanel: React.FC<AttendantHandoverReportPanelProps> = (
-  props,
-) => (
-  <CapabilityRoute capability={ATTENDANT_REPORT_CAPABILITY} feature={ATTENDANT_REPORT_FEATURE}>
-    <AttendantHandoverReportBody {...props} />
-  </CapabilityRoute>
-);

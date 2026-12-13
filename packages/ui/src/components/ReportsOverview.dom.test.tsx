@@ -1,21 +1,17 @@
 /**
  * @vitest-environment jsdom
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { publishNavIntent, __resetNavIntentForTests } from '../nav-intent/store.js';
-import { __setFeatureFlagOverridesForTests } from '../utils/featureFlags.js';
 import { QueryObserver } from '@tanstack/react-query';
 import { createTestQueryClient, renderWithProviders } from '../test/renderWithProviders.js';
 import { queryKeys } from '../query/hooks.js';
 
 const range = vi.hoisted(() => ({ data: [] as unknown[] }));
-/** The role-filtered Access Document the screen reads; entitled unless a test says otherwise. */
-const access = vi.hoisted(() => ({ doc: undefined as unknown }));
 vi.mock('../query/hooks.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useDailyDssrRange: () => ({ data: range.data, isLoading: false, error: null }),
-  useAccess: () => ({ data: access.doc, isPending: false }),
 }));
 const preview = vi.hoisted(() => ({
   fn: (() => new Promise(() => {})) as (stationId: string, date: string) => Promise<unknown>,
@@ -42,34 +38,12 @@ vi.mock('./DailyDssrView.js', () => ({
   },
 }));
 const gen = vi.hoisted(() => ({ calls: [] as unknown[][], result: null as unknown }));
-vi.mock('../access/CapabilityGate.js', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  useCapability: () => ({ status: 'enabled' }),
-}));
 
 const { ReportsOverview } = await import('./ReportsOverview.js');
-
-const accessDoc = (capabilities: Record<string, unknown>, plan: 'CORE' | null = 'CORE') => ({
-  ...(plan ? { plan } : {}),
-  capabilities,
-  limits: {
-    station_count: { value: 1, used: 1, reached: true },
-    login_count: { value: 3, used: 0, reached: false },
-  },
-  subscription: { status: 'ACTIVE', mode: 'NORMAL' },
-});
-const ENTITLED = accessDoc({
-  'reports.attendant': { enabled: true, title: 'Attendant Handover Report' },
-});
-
-beforeEach(() => {
-  access.doc = ENTITLED;
-});
 
 afterEach(() => {
   cleanup();
   __resetNavIntentForTests();
-  __setFeatureFlagOverridesForTests(undefined);
   range.data = [];
 });
 
@@ -78,22 +52,36 @@ const station = { id: 'st-1', name: 'Station', settings: {} };
 const navText = () => screen.getByRole('navigation', { name: 'Reports' }).textContent!;
 const item = (name: string | RegExp) => screen.queryByRole('button', { name });
 
-describe('Reports sub-navigation (#540)', () => {
-  it('groups the reports for an Owner: Sales · Finance · Tax & registers', () => {
+describe('Reports sub-navigation (#540, #797)', () => {
+  it('groups the reports for an Owner: Sales · Stock & inventory · Finance · Tax & registers', () => {
     renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
     expect(navText()).toBe(
       [
         'Sales',
         'DSR',
+        'Product-wise sales',
+        'Product-wise purchases',
         'Attendant handovers',
+        'Shift cash variance',
+        'POS reconciliation',
         'Decantations',
+        'Stock & inventory',
+        'Stock statement',
+        'Tank variation',
         'Finance',
-        'Profit & loss',
+        'Cash Book',
+        'Day Book',
         'Ledgers',
+        'Profit & loss',
+        'Sundry debtors',
+        'Sundry creditors',
+        'Debtors & payables',
         'Invoices',
         'Tax & registers',
-        'GST',
-        'Expense register',
+        'GSTR-1',
+        'GSTR-3B',
+        'Expense Report',
+        'Income Report',
       ].join(''),
     );
   });
@@ -103,9 +91,12 @@ describe('Reports sub-navigation (#540)', () => {
     expect(item('DSR')!.getAttribute('aria-current')).toBe('page');
   });
 
-  it('no longer lists the Daily cash book, Templates or Cash & bank', () => {
+  it('no longer lists retired surfaces (Templates, Cash & bank, Tax register, GST working tab, Expense register)', () => {
     renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
-    expect(navText()).not.toMatch(/cash book|Templates|Cash & bank|Tax register/i);
+    expect(navText()).not.toMatch(
+      /Templates|Cash & bank|Tax register|Expense register|Ledger Report/i,
+    );
+    expect(item(/^GST$/)).toBeNull();
   });
 
   it.each(['Manager', 'Accountant'] as const)('hides Profit & loss from %s', (role) => {
@@ -114,95 +105,32 @@ describe('Reports sub-navigation (#540)', () => {
     expect(item('Ledgers')).toBeTruthy();
   });
 
-  it('GST is one report with Sales · Purchases (ITC) · Income views', () => {
-    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
-    fireEvent.click(item('GST')!);
-    const views = screen.getByRole('radiogroup', { name: 'GST view' });
-    expect(views.textContent).toBe('SalesPurchases (ITC)Income');
-  });
-
-  it('a GST deep link opens the requested view', () => {
-    act(() => publishNavIntent({ openReportsTab: 'gst', openGstView: 'income' }));
-    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
-    expect(item('GST')!.getAttribute('aria-current')).toBe('page');
-    expect(screen.getByRole('radio', { name: 'Income' }).getAttribute('aria-checked')).toBe('true');
-  });
-
-  it('switching view after a GST deep link stays on GST (review #545)', () => {
-    act(() => publishNavIntent({ openReportsTab: 'gst', openGstView: 'purchases' }));
-    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
-    fireEvent.click(screen.getByRole('radio', { name: 'Income' }));
-    expect(item('GST')!.getAttribute('aria-current')).toBe('page');
-    expect(item('DSR')!.getAttribute('aria-current')).toBeNull();
-    expect(screen.getByRole('radio', { name: 'Income' }).getAttribute('aria-checked')).toBe('true');
-  });
-
-  it('GST views share one period', () => {
-    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
-    fireEvent.click(item('GST')!);
-    fireEvent.click(screen.getByRole('radio', { name: 'Purchases (ITC)' }));
-    const period = () => screen.getByRole('button', { name: /GST period/ });
-    fireEvent.click(period());
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /Last month/ }));
-    fireEvent.click(screen.getByRole('radio', { name: 'Income' }));
-    expect(period().textContent).toMatch(/^Last month/);
-    fireEvent.click(screen.getByRole('radio', { name: 'Purchases (ITC)' }));
-    expect(period().textContent).toMatch(/^Last month/);
-  });
-
-  it('Ledgers holds the party ledger and cash & bank', () => {
-    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
-    fireEvent.click(item('Ledgers')!);
-    expect(screen.getByRole('radiogroup', { name: 'Ledger view' }).textContent).toBe(
-      'PartyCash & bank',
+  it('opens Ledgers (R11) at #/reports/ledger', () => {
+    const onRouteChange = vi.fn();
+    renderWithProviders(
+      <ReportsOverview
+        selectedStation={station}
+        userRole="Owner"
+        route="/reports/ledger"
+        onRouteChange={onRouteChange}
+      />,
     );
+    expect(item('Ledgers')!.getAttribute('aria-current')).toBe('page');
+    expect(onRouteChange).not.toHaveBeenCalled();
   });
 });
 
-describe('Locked Attendant handovers (#605)', () => {
-  const navButton = () => screen.getByRole('button', { name: /Attendant handovers/ });
+describe('Attendant handovers role access (#796)', () => {
+  it.each(['Owner', 'Manager', 'Accountant'] as const)(
+    'shows Attendant handovers unlocked to %s on every plan',
+    (role) => {
+      renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
+      expect(screen.getByRole('button', { name: /Attendant handovers/ })).toBeTruthy();
+      expect(screen.queryByRole('img', { name: 'Locked' })).toBeNull();
+    },
+  );
 
-  it('an Owner sees the report locked: the plan and Contact us', () => {
-    access.doc = accessDoc({
-      'reports.attendant': {
-        enabled: false,
-        title: 'Attendant Handover Report',
-        visibility: 'UPGRADE',
-        unavailableMessage: 'Not part of your plan.',
-        resolution: 'CONTACT_PUMPOS',
-      },
-    });
-    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
-    expect(screen.getByRole('img', { name: 'Locked' })).toBeTruthy();
-    fireEvent.click(navButton());
-    const locked = screen.getByRole('region', { name: 'Attendant Handover Report is locked' });
-    expect(locked.textContent).toMatch('Not included in your Core plan.');
-    expect(screen.getByRole('button', { name: 'Contact us' })).toBeTruthy();
-  });
-
-  it('an Accountant sees it locked with whom to ask, and nothing commercial', () => {
-    // The server sends other Roles no plan and no disabled entry.
-    access.doc = accessDoc({}, null);
-    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Accountant" />);
-    expect(screen.getByRole('img', { name: 'Locked' })).toBeTruthy();
-    fireEvent.click(navButton());
-    const locked = screen.getByRole('region', { name: 'Attendant Handover Report is locked' });
-    expect(locked.textContent).toMatch('Ask your Owner or Manager to enable it.');
-    expect(locked.textContent).not.toMatch(/plan|Contact/i);
-    expect(screen.queryByRole('button', { name: 'Contact us' })).toBeNull();
-  });
-
-  it('shows no lock when the report is entitled, and no entry before access is known', () => {
-    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
-    expect(screen.queryByRole('img', { name: 'Locked' })).toBeNull();
-    cleanup();
-    access.doc = undefined;
-    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
-    expect(screen.queryByRole('button', { name: /Attendant handovers/ })).toBeNull();
-  });
-
-  it('Staff never see it: the Role comes first', () => {
-    access.doc = accessDoc({}, null);
+  it('keeps Attendant handovers hidden from Staff', () => {
     renderWithProviders(<ReportsOverview selectedStation={station} userRole="Staff" />);
     expect(screen.queryByRole('button', { name: /Attendant handovers/ })).toBeNull();
   });
@@ -407,39 +335,27 @@ describe('Reports → Daily DSR KPI strip (#516)', () => {
   });
 });
 
-describe('Reports → Product-wise sales & feature flag (R01, #735)', () => {
-  it('hides Product-wise sales from nav and redirects bookmarked routes to Reports overview when reports.wave1 is off', () => {
+describe('Reports → Product-wise sales (R01, #735)', () => {
+  it.each(['Owner', 'Manager', 'Accountant'] as const)('shows Product-wise sales to %s', (role) => {
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
+    expect(item(/Product-wise sales/)).toBeTruthy();
+  });
+
+  it('keeps Product-wise sales hidden from Staff and redirects bookmarked routes', () => {
     const onRouteChange = vi.fn();
     renderWithProviders(
       <ReportsOverview
         selectedStation={station}
-        userRole="Owner"
+        userRole="Staff"
         route="/reports/product-sales?category=Fuel"
         onRouteChange={onRouteChange}
       />,
     );
     expect(item(/Product-wise sales/)).toBeNull();
-    expect(item('DSR')!.getAttribute('aria-current')).toBe('page');
     expect(onRouteChange).toHaveBeenCalledWith('/reports', { replace: true });
   });
 
-  it.each(['Owner', 'Manager', 'Accountant'] as const)(
-    'shows Product-wise sales to %s when reports.wave1 is enabled',
-    (role) => {
-      __setFeatureFlagOverridesForTests('reports.wave1');
-      renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
-      expect(item(/Product-wise sales/)).toBeTruthy();
-    },
-  );
-
-  it('keeps Product-wise sales hidden from Staff even when reports.wave1 is enabled', () => {
-    __setFeatureFlagOverridesForTests('reports.wave1');
-    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Staff" />);
-    expect(item(/Product-wise sales/)).toBeNull();
-  });
-
-  it('opens Product-wise sales directly from a bookmarked route when reports.wave1 is enabled', () => {
-    __setFeatureFlagOverridesForTests('reports.wave1');
+  it('opens Product-wise sales directly from a bookmarked route', () => {
     renderWithProviders(
       <ReportsOverview selectedStation={station} userRole="Owner" route="/reports/product-sales" />,
     );
@@ -448,39 +364,18 @@ describe('Reports → Product-wise sales & feature flag (R01, #735)', () => {
   });
 });
 
-describe('Reports → Stock statement & feature flag (R03, #737)', () => {
-  it('hides Stock statement from nav and redirects bookmarked routes when reports.wave2 is off', () => {
-    const onRouteChange = vi.fn();
-    renderWithProviders(
-      <ReportsOverview
-        selectedStation={station}
-        userRole="Owner"
-        route="/reports/stock-statement?category=Fuel"
-        onRouteChange={onRouteChange}
-      />,
-    );
-    expect(item(/Stock statement/)).toBeNull();
-    expect(item('DSR')!.getAttribute('aria-current')).toBe('page');
-    expect(onRouteChange).toHaveBeenCalledWith('/reports', { replace: true });
+describe('Reports → Stock statement (R03, #737)', () => {
+  it.each(['Owner', 'Manager', 'Accountant'] as const)('shows Stock statement to %s', (role) => {
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
+    expect(item(/Stock statement/)).toBeTruthy();
   });
 
-  it.each(['Owner', 'Manager', 'Accountant'] as const)(
-    'shows Stock statement to %s when reports.wave2 is enabled',
-    (role) => {
-      __setFeatureFlagOverridesForTests('reports.wave2');
-      renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
-      expect(item(/Stock statement/)).toBeTruthy();
-    },
-  );
-
-  it('keeps Stock statement hidden from Staff even when reports.wave2 is enabled', () => {
-    __setFeatureFlagOverridesForTests('reports.wave2');
+  it('keeps Stock statement hidden from Staff', () => {
     renderWithProviders(<ReportsOverview selectedStation={station} userRole="Staff" />);
     expect(item(/Stock statement/)).toBeNull();
   });
 
-  it('opens Stock statement directly from a bookmarked route when reports.wave2 is enabled', () => {
-    __setFeatureFlagOverridesForTests('reports.wave2');
+  it('opens Stock statement directly from a bookmarked route', () => {
     renderWithProviders(
       <ReportsOverview
         selectedStation={station}
@@ -493,39 +388,18 @@ describe('Reports → Stock statement & feature flag (R03, #737)', () => {
   });
 });
 
-describe('Reports → Tank variation & feature flag (R04, #736)', () => {
-  it('hides Tank variation from nav and redirects bookmarked routes when reports.wave2 is off', () => {
-    const onRouteChange = vi.fn();
-    renderWithProviders(
-      <ReportsOverview
-        selectedStation={station}
-        userRole="Owner"
-        route="/reports/tank-variation"
-        onRouteChange={onRouteChange}
-      />,
-    );
-    expect(item(/Tank variation/)).toBeNull();
-    expect(item('DSR')!.getAttribute('aria-current')).toBe('page');
-    expect(onRouteChange).toHaveBeenCalledWith('/reports', { replace: true });
+describe('Reports → Tank variation (R04, #736)', () => {
+  it.each(['Owner', 'Manager', 'Accountant'] as const)('shows Tank variation to %s', (role) => {
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
+    expect(item(/Tank variation/)).toBeTruthy();
   });
 
-  it.each(['Owner', 'Manager', 'Accountant'] as const)(
-    'shows Tank variation to %s when reports.wave2 is enabled',
-    (role) => {
-      __setFeatureFlagOverridesForTests('reports.wave2');
-      renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
-      expect(item(/Tank variation/)).toBeTruthy();
-    },
-  );
-
-  it('keeps Tank variation hidden from Staff even when reports.wave2 is enabled', () => {
-    __setFeatureFlagOverridesForTests('reports.wave2');
+  it('keeps Tank variation hidden from Staff', () => {
     renderWithProviders(<ReportsOverview selectedStation={station} userRole="Staff" />);
     expect(item(/Tank variation/)).toBeNull();
   });
 
-  it('opens Tank variation directly from a bookmarked route when reports.wave2 is enabled', () => {
-    __setFeatureFlagOverridesForTests('reports.wave2');
+  it('opens Tank variation directly from a bookmarked route', () => {
     renderWithProviders(
       <ReportsOverview
         selectedStation={station}
@@ -538,41 +412,19 @@ describe('Reports → Tank variation & feature flag (R04, #736)', () => {
   });
 });
 
-describe('Reports → Expense Report & feature flag (R12, #747)', () => {
-  it('hides Expense Report from nav and redirects bookmarked routes when reports.wave6 is off', () => {
-    const onRouteChange = vi.fn();
-    renderWithProviders(
-      <ReportsOverview
-        selectedStation={station}
-        userRole="Owner"
-        route="/reports/expense"
-        onRouteChange={onRouteChange}
-      />,
-    );
-    expect(item(/Expense Report/)).toBeNull();
-    expect(item(/Expense register/i)).toBeTruthy();
-    expect(item('DSR')!.getAttribute('aria-current')).toBe('page');
-    expect(onRouteChange).toHaveBeenCalledWith('/reports', { replace: true });
+describe('Reports → Expense Report (R12, #747)', () => {
+  it.each(['Owner', 'Manager', 'Accountant'] as const)('shows Expense Report to %s', (role) => {
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
+    expect(item(/Expense Report/)).toBeTruthy();
   });
 
-  it.each(['Owner', 'Manager', 'Accountant'] as const)(
-    'shows Expense Report to %s when reports.wave6 is enabled',
-    (role) => {
-      __setFeatureFlagOverridesForTests('reports.wave6');
-      renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
-      expect(item(/Expense Report/)).toBeTruthy();
-    },
-  );
-
-  it('keeps Expense Report hidden from Staff even when reports.wave6 is enabled', () => {
-    __setFeatureFlagOverridesForTests('reports.wave6');
+  it('keeps Expense Report hidden from Staff', () => {
     renderWithProviders(<ReportsOverview selectedStation={station} userRole="Staff" />);
     expect(item(/Expense Report/)).toBeNull();
     expect(item(/Expense register/i)).toBeNull();
   });
 
-  it('opens Expense Report directly from a bookmarked route when reports.wave6 is enabled', () => {
-    __setFeatureFlagOverridesForTests('reports.wave6');
+  it('opens Expense Report directly from a bookmarked route', () => {
     renderWithProviders(
       <ReportsOverview selectedStation={station} userRole="Owner" route="/reports/expense" />,
     );
@@ -584,39 +436,18 @@ describe('Reports → Expense Report & feature flag (R12, #747)', () => {
   });
 });
 
-describe('Reports → Income Report & feature flag (R13, #748)', () => {
-  it('hides Income Report from nav and redirects bookmarked routes when reports.wave6 is off', () => {
-    const onRouteChange = vi.fn();
-    renderWithProviders(
-      <ReportsOverview
-        selectedStation={station}
-        userRole="Owner"
-        route="/reports/income"
-        onRouteChange={onRouteChange}
-      />,
-    );
-    expect(item(/Income Report/)).toBeNull();
-    expect(item('DSR')!.getAttribute('aria-current')).toBe('page');
-    expect(onRouteChange).toHaveBeenCalledWith('/reports', { replace: true });
+describe('Reports → Income Report (R13, #748)', () => {
+  it.each(['Owner', 'Manager', 'Accountant'] as const)('shows Income Report to %s', (role) => {
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
+    expect(item(/Income Report/)).toBeTruthy();
   });
 
-  it.each(['Owner', 'Manager', 'Accountant'] as const)(
-    'shows Income Report to %s when reports.wave6 is enabled',
-    (role) => {
-      __setFeatureFlagOverridesForTests('reports.wave6');
-      renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
-      expect(item(/Income Report/)).toBeTruthy();
-    },
-  );
-
-  it('keeps Income Report hidden from Staff even when reports.wave6 is enabled', () => {
-    __setFeatureFlagOverridesForTests('reports.wave6');
+  it('keeps Income Report hidden from Staff', () => {
     renderWithProviders(<ReportsOverview selectedStation={station} userRole="Staff" />);
     expect(item(/Income Report/)).toBeNull();
   });
 
-  it('opens Income Report directly from a bookmarked route when reports.wave6 is enabled', () => {
-    __setFeatureFlagOverridesForTests('reports.wave6');
+  it('opens Income Report directly from a bookmarked route', () => {
     renderWithProviders(
       <ReportsOverview selectedStation={station} userRole="Owner" route="/reports/income" />,
     );
@@ -628,23 +459,8 @@ describe('Reports → Income Report & feature flag (R13, #748)', () => {
   });
 });
 
-describe('Reports → Profit & Loss report & feature flag (R16, #749)', () => {
-  it('redirects bookmarked /reports/profit-loss to Reports overview when reports.wave6 is off', () => {
-    const onRouteChange = vi.fn();
-    renderWithProviders(
-      <ReportsOverview
-        selectedStation={station}
-        userRole="Owner"
-        route="/reports/profit-loss"
-        onRouteChange={onRouteChange}
-      />,
-    );
-    expect(item('DSR')!.getAttribute('aria-current')).toBe('page');
-    expect(onRouteChange).toHaveBeenCalledWith('/reports', { replace: true });
-  });
-
-  it('opens Profit & Loss report from /reports/profit-loss for Owner when reports.wave6 is enabled', () => {
-    __setFeatureFlagOverridesForTests('reports.wave6');
+describe('Reports → Profit & Loss report (R16, #749)', () => {
+  it('opens Profit & Loss report from /reports/profit-loss for Owner', () => {
     renderWithProviders(
       <ReportsOverview selectedStation={station} userRole="Owner" route="/reports/profit-loss" />,
     );
@@ -652,8 +468,7 @@ describe('Reports → Profit & Loss report & feature flag (R16, #749)', () => {
     expect(screen.getByRole('button', { name: /Report period/ })).toBeTruthy();
   });
 
-  it('redirects /reports/profit-loss for non-Owner roles even when reports.wave6 is enabled', () => {
-    __setFeatureFlagOverridesForTests('reports.wave6');
+  it('redirects /reports/profit-loss for non-Owner roles', () => {
     const onRouteChange = vi.fn();
     renderWithProviders(
       <ReportsOverview

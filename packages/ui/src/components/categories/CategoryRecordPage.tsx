@@ -495,10 +495,6 @@ export const CategoryRecordPage: React.FC<CategoryRecordPageProps> = ({
                 qc.invalidateQueries({ queryKey: CATEGORY_KEY[kind] }, { throwOnError: true }),
                 qc.invalidateQueries({ queryKey: RECORD_KEY[kind] }, { throwOnError: true }),
                 qc.invalidateQueries(
-                  { queryKey: queryKeys.profitLossAll() },
-                  { throwOnError: true },
-                ),
-                qc.invalidateQueries(
                   { queryKey: queryKeys.profitLossReportPrefix() },
                   { throwOnError: true },
                 ),

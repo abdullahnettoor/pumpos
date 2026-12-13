@@ -1,22 +1,28 @@
-import { isFeatureFlagEnabled, type FeatureFlagKey } from '@pump/shared';
+import {
+  isFeatureFlagEnabled,
+  type FeatureFlagDefinition,
+  type FeatureFlagKey,
+} from '@pump/shared';
 
 let testOverrideRaw: string | null | undefined;
 
 /**
- * Client-side Feature Flag evaluation (#735).
+ * Client-side Feature Flag evaluation.
  *
  * Reads the comma-separated `VITE_FEATURE_FLAGS` environment override baked at
- * build time (`apps/console` / `apps/desktop`), defaulting every Phase R wave
- * flag to off.
+ * build time (`apps/console` / `apps/desktop`).
  */
-export function isFeatureEnabled(flag: FeatureFlagKey): boolean {
+export function isFeatureEnabled(
+  flag: FeatureFlagKey,
+  registry?: Record<string, FeatureFlagDefinition>,
+): boolean {
   const raw =
     testOverrideRaw !== undefined
       ? testOverrideRaw
       : ((import.meta as unknown as { env?: Record<string, string | undefined> }).env
           ?.VITE_FEATURE_FLAGS ??
         (typeof process !== 'undefined' ? process.env?.VITE_FEATURE_FLAGS : undefined));
-  return isFeatureFlagEnabled(flag, raw);
+  return isFeatureFlagEnabled(flag, raw, registry);
 }
 
 /** Test seam: override `VITE_FEATURE_FLAGS` cleanly between unit tests (`undefined` clears). */

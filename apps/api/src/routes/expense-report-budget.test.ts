@@ -6,11 +6,9 @@ import { makeFakeDb } from './test-fakes.js';
 const STATION = '22222222-2222-4222-8222-222222222222';
 const ORG = '11111111-1111-4111-8111-111111111111';
 const USER = '66666666-6666-4666-8666-666666666601';
-const ENV_ENABLED = { FEATURE_FLAGS: 'reports.wave6' };
 
 function app(db: unknown) {
   const server = new Hono<{
-    Bindings: { FEATURE_FLAGS?: string };
     Variables: { db: any; user: any };
   }>();
   server.use('*', async (c, next) => {
@@ -30,24 +28,11 @@ function app(db: unknown) {
 }
 
 describe('GET /reports/expense R12 read budget', () => {
-  it('returns 404 while reports.wave6 is off without reads or writes', async () => {
-    const { db, counter } = makeFakeDb([[]]);
-    const response = await app(db).request(
-      `/reports/expense?stationId=${STATION}&from=2026-12-01&to=2026-12-31`,
-    );
-    expect(response.status).toBe(404);
-    expect(counter).toMatchObject({ selects: 0, inserts: 0, updates: 0, deletes: 0 });
-  });
-
   it('answers from one station-scoped read regardless of period length or Expense volume', async () => {
     const periods = ['from=2026-12-01&to=2026-12-01', 'from=2026-07-01&to=2026-12-31'] as const;
     for (const period of periods) {
       const { db, counter } = makeFakeDb([[]]);
-      const response = await app(db).request(
-        `/reports/expense?stationId=${STATION}&${period}`,
-        undefined,
-        ENV_ENABLED,
-      );
+      const response = await app(db).request(`/reports/expense?stationId=${STATION}&${period}`);
       expect(response.status).toBe(200);
       expect(counter.selects).toBe(1);
       expect(counter.inserts).toBe(0);
@@ -61,8 +46,6 @@ describe('GET /reports/expense R12 read budget', () => {
     const { db, counter } = makeFakeDb([[]]);
     const response = await app(db).request(
       `/reports/expense?stationId=${STATION}&from=2026-02-31&to=2026-03-01`,
-      undefined,
-      ENV_ENABLED,
     );
     expect(response.status).toBe(400);
     expect(counter.selects).toBe(0);

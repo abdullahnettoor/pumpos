@@ -6,7 +6,6 @@ import { cleanup, fireEvent, screen } from '@testing-library/react';
 import type { ExpenseReport } from '@pump/shared';
 import { renderWithProviders } from '../../test/renderWithProviders.js';
 import { formatMoney, formatPercent } from '../../utils/format.js';
-import { __setFeatureFlagOverridesForTests } from '../../utils/featureFlags.js';
 
 const mocks = vi.hoisted(() => ({
   expenseReport: vi.fn(),
@@ -19,10 +18,6 @@ vi.mock('../../query/hooks.js', async (importOriginal) => ({
   useExpenseReport: mocks.expenseReport,
   useExpenseCategories: mocks.expenseCategories,
   useFundingAccounts: mocks.fundingAccounts,
-}));
-
-vi.mock('../expenses/CategoryAnalytics.js', () => ({
-  CategoryAnalytics: () => <div>Existing expense register</div>,
 }));
 
 const { ExpenseRegister } = await import('./ExpenseRegister.js');
@@ -118,7 +113,6 @@ function queryResult(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-11T10:00:00.000Z'));
-  __setFeatureFlagOverridesForTests('reports.wave6');
   mocks.expenseReport.mockReturnValue(queryResult());
   mocks.expenseCategories.mockReturnValue({
     data: [
@@ -138,7 +132,6 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.useRealTimers();
-  __setFeatureFlagOverridesForTests(undefined);
 });
 
 describe('ExpenseRegister', () => {
@@ -231,21 +224,10 @@ describe('ExpenseRegister', () => {
     expect(screen.queryByText('No expenses')).toBeNull();
   });
 
-  it('keeps the existing Expense register unchanged until reports.wave6 is enabled', () => {
-    __setFeatureFlagOverridesForTests(undefined);
+  it('renders nothing for users without reports.view', () => {
     renderWithProviders(
       <ExpenseRegister selectedStation={{ id: 'st-1' }} canViewReports={false} />,
     );
-    expect(screen.getByText('Existing expense register')).toBeTruthy();
-    expect(screen.queryByLabelText('Head')).toBeNull();
-    expect(mocks.expenseReport).not.toHaveBeenCalled();
-  });
-
-  it('renders nothing for users without reports.view when reports.wave6 is enabled', () => {
-    renderWithProviders(
-      <ExpenseRegister selectedStation={{ id: 'st-1' }} canViewReports={false} />,
-    );
-    expect(screen.queryByText('Existing expense register')).toBeNull();
     expect(screen.queryByLabelText('Head')).toBeNull();
     expect(screen.queryByText('Expense Report')).toBeNull();
     expect(mocks.expenseReport).not.toHaveBeenCalled();

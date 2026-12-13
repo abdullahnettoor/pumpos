@@ -101,22 +101,6 @@ describe('purchase reads: station access', () => {
     ).toBeUndefined();
   });
 
-  it('GET /purchases/gst-register refuses an unassigned station', async () => {
-    const res = await app('Accountant', ['st-1'], makeDb([]).db).request(
-      '/transactions/purchases/gst-register?stationId=st-2',
-    );
-    expect(res.status).toBe(403);
-  });
-
-  it('GET /purchases/gst-register without stationId narrows a non-owner', async () => {
-    const { db, wheres } = makeDb([[]]);
-    const res = await app('Accountant', ['st-1'], db).request(
-      '/transactions/purchases/gst-register',
-    );
-    expect(res.status).toBe(200);
-    expect(render(wheres[wheres.length - 1]).params).toContain('st-1');
-  });
-
   it('GET /purchases/:id/items refuses a purchase of an unassigned station', async () => {
     const res = await app('Manager', ['st-1'], makeDb([[{ stationId: 'st-2' }]]).db).request(
       '/transactions/purchases/p-1/items',

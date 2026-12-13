@@ -8,11 +8,9 @@ const STATION = '22222222-2222-4222-8222-222222222222';
 const HEAD = '33333333-3333-4333-8333-333333333301';
 const ACCOUNT = '44444444-4444-4444-8444-444444444401';
 const USER = '55555555-5555-4555-8555-555555555501';
-const ENV_ENABLED = { FEATURE_FLAGS: 'reports.wave6' };
 
 function makeApp(db: unknown, role = 'Owner', assignedStationIds: string[] = [STATION]) {
   const app = new Hono<{
-    Bindings: { FEATURE_FLAGS?: string };
     Variables: { db: any; user: any };
   }>();
   app.use('*', async (c, next) => {
@@ -54,17 +52,6 @@ function incomeRow(overrides: Record<string, unknown> = {}) {
 const VALID_QUERY = `stationId=${STATION}&from=2026-12-01&to=2026-12-31`;
 
 describe('GET /reports/income', () => {
-  it('answers 404 when reports.wave6 is off without reading tenant data', async () => {
-    const { db, counter } = makeFakeDb([[incomeRow()]]);
-    const res = await makeApp(db).request(`/reports/income?${VALID_QUERY}`);
-    expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({
-      success: false,
-      error: { code: 'NOT_FOUND', message: 'Not found' },
-    });
-    expect(counter.selects).toBe(0);
-  });
-
   it('returns the Income Report envelope with per-head taxable, GST and total, Direct / Indirect totals, Funding Account totals, and filters', async () => {
     const { db } = makeFakeDb([
       [
@@ -95,7 +82,7 @@ describe('GET /reports/income', () => {
         }),
       ],
     ]);
-    const res = await makeApp(db).request(`/reports/income?${VALID_QUERY}`, undefined, ENV_ENABLED);
+    const res = await makeApp(db).request(`/reports/income?${VALID_QUERY}`);
     // The fake reader returns rows; query filtering is tested in core. This proves route shape.
     expect(res.status).toBe(200);
     const body = (await res.json()) as any;
@@ -125,11 +112,7 @@ describe('GET /reports/income', () => {
   it('forwards period, head, type, and Funding Account filters; accepts DIRECT and INDIRECT; rejects invalid type, dates, ids, and missing period', async () => {
     for (const type of ['DIRECT', 'INDIRECT']) {
       const { db } = makeFakeDb([[]]);
-      const res = await makeApp(db).request(
-        `/reports/income?${VALID_QUERY}&type=${type}`,
-        undefined,
-        ENV_ENABLED,
-      );
+      const res = await makeApp(db).request(`/reports/income?${VALID_QUERY}&type=${type}`);
       expect(res.status).toBe(200);
     }
 
@@ -137,8 +120,6 @@ describe('GET /reports/income', () => {
       const { db } = makeFakeDb([[]]);
       const res = await makeApp(db).request(
         `/reports/income?${VALID_QUERY}&headId=${HEAD}&type=DIRECT&fundingAccountId=${ACCOUNT}`,
-        undefined,
-        ENV_ENABLED,
       );
       expect(res.status).toBe(200);
     }
@@ -156,7 +137,7 @@ describe('GET /reports/income', () => {
       `/reports/income?stationId=&from=2026-12-01&to=2026-12-31&type=DIRECT`,
     ];
     for (const url of badRequests) {
-      const res = await app.request(url, undefined, ENV_ENABLED);
+      const res = await app.request(url);
       expect(res.status, url).toBe(400);
       const body = (await res.json()) as any;
       expect(body.error.code).toBe('VALIDATION_ERROR');
@@ -166,29 +147,17 @@ describe('GET /reports/income', () => {
   it('refuses missing station, foreign station, and non-report roles', async () => {
     const { db, counter } = makeFakeDb([[]]);
     expect(
-      (
-        await makeApp(db).request(
-          '/reports/income?from=2026-12-01&to=2026-12-31',
-          undefined,
-          ENV_ENABLED,
-        )
-      ).status,
+      (await makeApp(db).request('/reports/income?from=2026-12-01&to=2026-12-31')).status,
     ).toBe(400);
     expect(
       (
         await makeApp(db, 'Manager', [STATION]).request(
           `/reports/income?stationId=st-foreign&from=2026-12-01&to=2026-12-31`,
-          undefined,
-          ENV_ENABLED,
         )
       ).status,
     ).toBe(403);
     for (const role of ['Staff', 'Attendant']) {
-      const res = await makeApp(db, role).request(
-        `/reports/income?${VALID_QUERY}`,
-        undefined,
-        ENV_ENABLED,
-      );
+      const res = await makeApp(db, role).request(`/reports/income?${VALID_QUERY}`);
       expect(res.status).toBe(403);
     }
     expect(counter.selects).toBe(0);

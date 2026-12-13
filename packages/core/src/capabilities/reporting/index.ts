@@ -12,7 +12,6 @@ export * from './shift-cash-variance/get-shift-cash-variance.js';
 export * from './pos-reconciliation/ports.js';
 export * from './pos-reconciliation/compose.js';
 export * from './pos-reconciliation/get-pos-reconciliation.js';
-export * from './profit-loss/compose.js';
 export * from './profit-loss/ports.js';
 export * from './profit-loss/compose-statement.js';
 export * from './profit-loss/get-profit-loss-report.js';

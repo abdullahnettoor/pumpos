@@ -7,7 +7,6 @@ import { makeFakeDb } from './test-fakes.js';
 const ORG = '11111111-1111-4111-8111-111111111111';
 const STATION = '22222222-2222-4222-8222-222222222222';
 const USER = '66666666-6666-4666-8666-666666666601';
-const ENV_ENABLED = { FEATURE_FLAGS: 'reports.wave6' };
 
 function makeApp(
   db: unknown,
@@ -15,7 +14,6 @@ function makeApp(
   extra: Record<string, unknown> = {},
 ) {
   const server = new Hono<{
-    Bindings: { FEATURE_FLAGS?: string };
     Variables: { db: any; user: any };
   }>();
   server.use('*', async (c, next) => {
@@ -36,21 +34,11 @@ function makeApp(
 }
 
 describe('GET /reports/profit-loss (R16)', () => {
-  it('returns 404 when reports.wave6 is off', async () => {
-    const { db } = makeFakeDb([]);
-    const res = await makeApp(db).request(
-      `/reports/profit-loss?stationId=${STATION}&from=2026-10-01&to=2026-10-31`,
-    );
-    expect(res.status).toBe(404);
-  });
-
   it('refuses non-Owner roles with 403 (finance.viewProfitLoss is Owner-only)', async () => {
     for (const role of ['Manager', 'Accountant', 'Staff'] as const) {
       const { db } = makeFakeDb([]);
       const res = await makeApp(db, role).request(
         `/reports/profit-loss?stationId=${STATION}&from=2026-10-01&to=2026-10-31`,
-        undefined,
-        ENV_ENABLED,
       );
       expect(res.status).toBe(403);
     }
@@ -61,11 +49,7 @@ describe('GET /reports/profit-loss (R16)', () => {
     const foreignStation = '99999999-9999-4999-8999-999999999999';
     const res = await makeApp(db, 'Manager', {
       effectivePermissions: ['reports.view', 'finance.viewProfitLoss'],
-    }).request(
-      `/reports/profit-loss?stationId=${foreignStation}&from=2026-10-01&to=2026-10-31`,
-      undefined,
-      ENV_ENABLED,
-    );
+    }).request(`/reports/profit-loss?stationId=${foreignStation}&from=2026-10-01&to=2026-10-31`);
     expect(res.status).toBe(403);
   });
 
@@ -73,15 +57,11 @@ describe('GET /reports/profit-loss (R16)', () => {
     const { db } = makeFakeDb([]);
     const badRange = await makeApp(db).request(
       `/reports/profit-loss?stationId=${STATION}&from=2026-10-31&to=2026-10-01`,
-      undefined,
-      ENV_ENABLED,
     );
     expect(badRange.status).toBe(400);
 
     const missingStation = await makeApp(db).request(
       '/reports/profit-loss?from=2026-10-01&to=2026-10-31',
-      undefined,
-      ENV_ENABLED,
     );
     expect(missingStation.status).toBe(400);
   });
@@ -172,8 +152,6 @@ describe('GET /reports/profit-loss (R16)', () => {
 
     const res = await makeApp(db).request(
       `/reports/profit-loss?stationId=${STATION}&from=2026-10-01&to=2026-10-31`,
-      undefined,
-      ENV_ENABLED,
     );
     expect(res.status).toBe(200);
     const body = (await res.json()) as { success: true; data: ProfitLossStatementReport };

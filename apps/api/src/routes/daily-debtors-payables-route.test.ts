@@ -5,7 +5,6 @@ import { reportsRouter } from './reports.js';
 const ORG = '11111111-1111-4111-8111-111111111111';
 const STATION = '22222222-2222-4222-8222-222222222222';
 const USER_ID = '33333333-3333-4333-8333-333333333333';
-const ENV_ENABLED = { FEATURE_FLAGS: 'reports.wave3' };
 
 function makeFakeDb() {
   const stationRow = {
@@ -69,7 +68,6 @@ function makeFakeDb() {
 
 function makeApp(db: unknown, role = 'Owner', assignedStationIds: string[] = [STATION]) {
   const app = new Hono<{
-    Bindings: { FEATURE_FLAGS?: string };
     Variables: { db: unknown; user: unknown };
   }>();
   app.use('*', async (c, next) => {
@@ -89,20 +87,10 @@ function makeApp(db: unknown, role = 'Owner', assignedStationIds: string[] = [ST
 }
 
 describe('GET /reports/daily-debtors-payables', () => {
-  it('returns 404 when reports.wave3 is disabled', async () => {
-    const app = makeApp(makeFakeDb());
-    const res = await app.request(
-      `/reports/daily-debtors-payables?stationId=${STATION}&from=2026-12-08&to=2026-12-08`,
-    );
-    expect(res.status).toBe(404);
-  });
-
   it('returns 403 when user lacks accounts.manage', async () => {
     const app = makeApp(makeFakeDb(), 'Staff');
     const res = await app.request(
       `/reports/daily-debtors-payables?stationId=${STATION}&from=2026-12-08&to=2026-12-08`,
-      undefined,
-      ENV_ENABLED,
     );
     expect(res.status).toBe(403);
   });
@@ -111,15 +99,11 @@ describe('GET /reports/daily-debtors-payables', () => {
     const app = makeApp(makeFakeDb());
     const badCust = await app.request(
       `/reports/daily-debtors-payables?stationId=${STATION}&customerId=not-a-uuid`,
-      undefined,
-      ENV_ENABLED,
     );
     expect(badCust.status).toBe(400);
 
     const badSupp = await app.request(
       `/reports/daily-debtors-payables?stationId=${STATION}&supplierId=not-a-uuid`,
-      undefined,
-      ENV_ENABLED,
     );
     expect(badSupp.status).toBe(400);
   });
@@ -128,8 +112,6 @@ describe('GET /reports/daily-debtors-payables', () => {
     const app = makeApp(makeFakeDb());
     const res = await app.request(
       `/reports/daily-debtors-payables?stationId=${STATION}&from=2026-12-08&to=2026-12-08`,
-      undefined,
-      ENV_ENABLED,
     );
     expect(res.status).toBe(200);
     const body = (await res.json()) as {

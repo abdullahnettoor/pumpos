@@ -7,7 +7,6 @@ import { makeFakeDb } from './test-fakes.js';
 const ORG = '11111111-1111-4111-8111-111111111111';
 const STATION = '22222222-2222-4222-8222-222222222222';
 const OTHER = '99999999-9999-4999-8999-999999999999';
-const ENV_ENABLED = { FEATURE_FLAGS: 'reports.wave7' };
 
 function makeApp(
   db: unknown,
@@ -16,7 +15,6 @@ function makeApp(
   permissions?: string[],
 ) {
   const server = new Hono<{
-    Bindings: { FEATURE_FLAGS?: string };
     Variables: { db: unknown; user: unknown };
   }>();
   server.use('*', async (c, next) => {
@@ -35,25 +33,12 @@ function makeApp(
 }
 
 describe('GET /reports/gstr-3b R15 read budget', () => {
-  it('answers 404 when reports.wave7 is off without reading tenant data', async () => {
-    const { db, counter } = makeFakeDb([[]]);
-    const res = await makeApp(db).request(
-      `/reports/gstr-3b?stationId=${STATION}&from=2026-12-01&to=2026-12-31`,
-      undefined,
-      {},
-    );
-    expect(res.status).toBe(404);
-    expect(counter).toMatchObject({ selects: 0, inserts: 0, updates: 0, deletes: 0 });
-  });
-
   it('answers from a bounded fixed set of reads regardless of period length', async () => {
     const periods = ['from=2026-12-01&to=2026-12-01', 'from=2026-07-01&to=2026-12-31'] as const;
     for (const period of periods) {
       const { db, counter } = makeFakeDb([[], [], [], [], []]);
       const res = await makeApp(db, 'Owner', [STATION]).request(
         `/reports/gstr-3b?stationId=${STATION}&${period}`,
-        undefined,
-        ENV_ENABLED,
       );
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({
@@ -74,13 +59,9 @@ describe('GET /reports/gstr-3b R15 read budget', () => {
     }
   });
 
-  it('returns a validation envelope for a missing station when enabled without reading', async () => {
+  it('returns a validation envelope for a missing station without reading', async () => {
     const { db, counter } = makeFakeDb([[]]);
-    const res = await makeApp(db).request(
-      '/reports/gstr-3b?from=2026-12-01&to=2026-12-31',
-      undefined,
-      ENV_ENABLED,
-    );
+    const res = await makeApp(db).request('/reports/gstr-3b?from=2026-12-01&to=2026-12-31');
     expect(res.status).toBe(400);
     expect(counter.selects).toBe(0);
   });
@@ -89,8 +70,6 @@ describe('GET /reports/gstr-3b R15 read budget', () => {
     const { db, counter } = makeFakeDb([[]]);
     const res = await makeApp(db).request(
       `/reports/gstr-3b?stationId=${STATION}&from=2026-12-31&to=2026-12-01`,
-      undefined,
-      ENV_ENABLED,
     );
     expect(res.status).toBe(400);
     expect(counter.selects).toBe(0);
@@ -103,8 +82,6 @@ describe('GET /reports/gstr-3b R15 read budget', () => {
     );
     const res = await makeApp(db, 'Manager', [STATION], permissions).request(
       `/reports/gstr-3b?stationId=${STATION}&from=2026-12-01&to=2026-12-31`,
-      undefined,
-      ENV_ENABLED,
     );
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({
@@ -122,8 +99,6 @@ describe('GET /reports/gstr-3b R15 read budget', () => {
     expect(permissions).toContain('reports.view');
     const res = await makeApp(db, 'Manager', [STATION], permissions).request(
       `/reports/gstr-3b?stationId=${STATION}&from=2026-12-01&to=2026-12-31`,
-      undefined,
-      ENV_ENABLED,
     );
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({
@@ -140,11 +115,7 @@ describe('GET /reports/gstr-3b R15 read budget', () => {
       'Manager',
       [STATION],
       [...defaultPermissionsFor('Manager')],
-    ).request(
-      `/reports/gstr-3b?stationId=${OTHER}&from=2026-12-01&to=2026-12-31`,
-      undefined,
-      ENV_ENABLED,
-    );
+    ).request(`/reports/gstr-3b?stationId=${OTHER}&from=2026-12-01&to=2026-12-31`);
     expect(res.status).toBe(403);
     expect(counter.selects).toBe(0);
   });

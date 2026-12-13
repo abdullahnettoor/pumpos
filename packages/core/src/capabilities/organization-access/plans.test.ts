@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { UNLIMITED_LIMIT } from '@pump/shared';
-import {
-  ATTENDANT_PHONE_HANDOVER_CAPABILITY,
-  ATTENDANT_REPORT_CAPABILITY,
-  CUSTOM_PERMISSIONS_CAPABILITY,
-} from '@pump/shared';
+import { ATTENDANT_PHONE_HANDOVER_CAPABILITY, CUSTOM_PERMISSIONS_CAPABILITY } from '@pump/shared';
 import type { OrganizationAccessInputs } from './ports.js';
 import { buildAccessDocument } from './resolve-access.js';
 import { resolveProductPlan } from './registry.js';
@@ -47,13 +43,9 @@ describe('Product Plans in the Access Document', () => {
     ).toBeGreaterThanOrEqual(UNLIMITED_LIMIT);
   });
 
-  it('Pro+: several Stations, Custom permissions and the Attendant report', () => {
+  it('Pro+: several Stations and Custom permissions', () => {
     expect(enabled({ plan: 'PRO_PLUS' })).toEqual(
-      [
-        ATTENDANT_PHONE_HANDOVER_CAPABILITY,
-        CUSTOM_PERMISSIONS_CAPABILITY,
-        ATTENDANT_REPORT_CAPABILITY,
-      ].sort(),
+      [ATTENDANT_PHONE_HANDOVER_CAPABILITY, CUSTOM_PERMISSIONS_CAPABILITY].sort(),
     );
     expect(doc({ plan: 'PRO_PLUS' }).limits.station_count.value).toBeGreaterThanOrEqual(
       UNLIMITED_LIMIT,

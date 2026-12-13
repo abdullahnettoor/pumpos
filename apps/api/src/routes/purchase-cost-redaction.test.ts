@@ -114,7 +114,6 @@ describe('unit-cost redaction', () => {
 
 describe('purchase amounts need View costs on every route', () => {
   const denied = [
-    '/transactions/purchases/gst-register',
     '/transactions/suppliers/s-1/ledger',
     '/transactions/suppliers/s-1/ledger?from=2026-03-01&to=2026-03-31',
     '/reports/payables?stationId=st-1',

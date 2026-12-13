@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import type { FeatureFlagDefinition } from '@pump/shared';
 import { __setFeatureFlagOverridesForTests, isFeatureEnabled } from './featureFlags.js';
+
+const SAMPLE_REGISTRY: Record<string, FeatureFlagDefinition> = {
+  'rollout.alpha': { defaultEnabled: false, description: 'Alpha' },
+  'rollout.beta': { defaultEnabled: false, description: 'Beta' },
+  'rollout.gamma': { defaultEnabled: false, description: 'Gamma' },
+};
 
 describe('isFeatureEnabled', () => {
   afterEach(() => {
@@ -7,21 +14,21 @@ describe('isFeatureEnabled', () => {
     vi.unstubAllEnvs();
   });
 
-  it('returns false by default for Phase R wave flags', () => {
-    expect(isFeatureEnabled('reports.wave1')).toBe(false);
-    expect(isFeatureEnabled('reports.wave7')).toBe(false);
+  it('returns false by default for off-by-default flags', () => {
+    expect(isFeatureEnabled('rollout.alpha', SAMPLE_REGISTRY)).toBe(false);
+    expect(isFeatureEnabled('rollout.gamma', SAMPLE_REGISTRY)).toBe(false);
   });
 
   it('respects VITE_FEATURE_FLAGS env override', () => {
-    vi.stubEnv('VITE_FEATURE_FLAGS', 'reports.wave1, reports.wave3');
-    expect(isFeatureEnabled('reports.wave1')).toBe(true);
-    expect(isFeatureEnabled('reports.wave2')).toBe(false);
-    expect(isFeatureEnabled('reports.wave3')).toBe(true);
+    vi.stubEnv('VITE_FEATURE_FLAGS', 'rollout.alpha, rollout.gamma');
+    expect(isFeatureEnabled('rollout.alpha', SAMPLE_REGISTRY)).toBe(true);
+    expect(isFeatureEnabled('rollout.beta', SAMPLE_REGISTRY)).toBe(false);
+    expect(isFeatureEnabled('rollout.gamma', SAMPLE_REGISTRY)).toBe(true);
   });
 
   it('respects the test override helper', () => {
-    __setFeatureFlagOverridesForTests('reports.wave2');
-    expect(isFeatureEnabled('reports.wave1')).toBe(false);
-    expect(isFeatureEnabled('reports.wave2')).toBe(true);
+    __setFeatureFlagOverridesForTests('rollout.beta');
+    expect(isFeatureEnabled('rollout.alpha', SAMPLE_REGISTRY)).toBe(false);
+    expect(isFeatureEnabled('rollout.beta', SAMPLE_REGISTRY)).toBe(true);
   });
 });

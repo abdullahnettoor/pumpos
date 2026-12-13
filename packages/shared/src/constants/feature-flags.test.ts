@@ -5,39 +5,39 @@ import {
   isFeatureFlagEnabled,
   isFeatureFlagKey,
   parseFeatureFlagOverrides,
+  type FeatureFlagDefinition,
 } from './feature-flags.js';
 
+const SAMPLE_REGISTRY: Record<string, FeatureFlagDefinition> = {
+  'rollout.alpha': { defaultEnabled: false, description: 'Alpha rollout' },
+  'rollout.beta': { defaultEnabled: false, description: 'Beta rollout' },
+  'rollout.alwaysOn': { defaultEnabled: true, description: 'Default-on flag' },
+};
+
 describe('feature flags registry', () => {
-  it('defines reports.wave1 through reports.wave7, all off by default', () => {
-    expect(FEATURE_FLAG_KEYS).toEqual([
-      'reports.wave1',
-      'reports.wave2',
-      'reports.wave3',
-      'reports.wave4',
-      'reports.wave5',
-      'reports.wave6',
-      'reports.wave7',
-    ]);
-    for (const key of FEATURE_FLAG_KEYS) {
-      expect(FEATURE_FLAGS[key].defaultEnabled).toBe(false);
-      expect(isFeatureFlagEnabled(key)).toBe(false);
-      expect(isFeatureFlagEnabled(key, '')).toBe(false);
-    }
+  it('starts with no active rollout flags registered', () => {
+    expect(FEATURE_FLAG_KEYS).toEqual([]);
+    expect(FEATURE_FLAGS).toEqual({});
+    expect(isFeatureFlagEnabled('unknown.flag', 'unknown.flag')).toBe(false);
   });
 
-  it('enables only flags listed in a comma-separated override', () => {
-    expect(isFeatureFlagEnabled('reports.wave1', 'reports.wave1')).toBe(true);
-    expect(isFeatureFlagEnabled('reports.wave2', 'reports.wave1')).toBe(false);
-    expect(isFeatureFlagEnabled('reports.wave2', ' reports.wave1 , reports.wave2 ')).toBe(true);
+  it('enables default-on flags and flags listed in a comma-separated override', () => {
+    expect(isFeatureFlagEnabled('rollout.alwaysOn', '', SAMPLE_REGISTRY)).toBe(true);
+    expect(isFeatureFlagEnabled('rollout.alpha', undefined, SAMPLE_REGISTRY)).toBe(false);
+    expect(isFeatureFlagEnabled('rollout.alpha', 'rollout.alpha', SAMPLE_REGISTRY)).toBe(true);
+    expect(isFeatureFlagEnabled('rollout.beta', 'rollout.alpha', SAMPLE_REGISTRY)).toBe(false);
     expect(
-      isFeatureFlagEnabled('reports.wave3', 'reports.wave1, unknown.flag, reports.wave2'),
-    ).toBe(false);
+      isFeatureFlagEnabled('rollout.beta', ' rollout.alpha , rollout.beta ', SAMPLE_REGISTRY),
+    ).toBe(true);
   });
 
   it('ignores unknown tokens when parsing overrides', () => {
-    const parsed = parseFeatureFlagOverrides('reports.wave1, , bogus.flag, reports.wave4');
-    expect([...parsed]).toEqual(['reports.wave1', 'reports.wave4']);
-    expect(isFeatureFlagKey('reports.wave1')).toBe(true);
-    expect(isFeatureFlagKey('unknown')).toBe(false);
+    const parsed = parseFeatureFlagOverrides(
+      'rollout.alpha, , bogus.flag, rollout.beta',
+      SAMPLE_REGISTRY,
+    );
+    expect([...parsed]).toEqual(['rollout.alpha', 'rollout.beta']);
+    expect(isFeatureFlagKey('rollout.alpha', SAMPLE_REGISTRY)).toBe(true);
+    expect(isFeatureFlagKey('unknown', SAMPLE_REGISTRY)).toBe(false);
   });
 });

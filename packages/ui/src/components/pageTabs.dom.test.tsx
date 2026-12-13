@@ -217,31 +217,13 @@ describe('page tabs (#540)', () => {
   });
 });
 
-describe('Income GST by role (review #545: #540 keeps role filtering unchanged)', () => {
-  it('Staff, who have no Reports, see Income GST in place on a GST tab', async () => {
-    renderWithProviders(
-      <IncomeList selectedStation={station} userRole="Staff" onNavigate={() => {}} />,
-    );
-    const t = await tabsOf('Income');
-    expect(t.labels).toEqual(['Income', 'By category', 'GST']);
-    expect(screen.queryByRole('button', { name: /GST in Reports/ })).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: /GST/ }));
-    expect(await screen.findByRole('button', { name: 'About income GST' })).toBeTruthy();
-  });
-
-  it.each(['Owner', 'Manager', 'Accountant'] as const)(
-    '%s keeps the link to Reports → GST instead',
+describe('Income tabs across roles', () => {
+  it.each(['Owner', 'Manager', 'Accountant', 'Staff'] as const)(
+    '%s sees Income and By category with no retired GST tab or Reports GST link',
     async (role) => {
-      const onNavigate = vi.fn();
-      renderWithProviders(
-        <IncomeList selectedStation={station} userRole={role} onNavigate={onNavigate} />,
-      );
+      renderWithProviders(<IncomeList selectedStation={station} userRole={role} />);
       expect((await tabsOf('Income')).labels).toEqual(['Income', 'By category']);
-      fireEvent.click(screen.getByRole('button', { name: /GST in Reports/ }));
-      expect(onNavigate).toHaveBeenCalledWith('/reports', {
-        openReportsTab: 'gst',
-        openGstView: 'income',
-      });
+      expect(screen.queryByRole('button', { name: /GST in Reports/ })).toBeNull();
     },
   );
 });

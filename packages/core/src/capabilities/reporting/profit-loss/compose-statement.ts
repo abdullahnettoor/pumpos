@@ -11,11 +11,11 @@ import {
   type ProfitLossStatementReport,
   type ProfitLossStatementTotals,
 } from '@pump/shared';
-import type { ProfitLossSalesDay } from './compose.js';
 import type {
   ProfitLossExpenseHeadLine,
   ProfitLossOfficeHeadLine,
   ProfitLossProductGstLine,
+  ProfitLossSalesDay,
   ProfitLossStatementReadQuery,
   ProfitLossStatementSource,
 } from './ports.js';
