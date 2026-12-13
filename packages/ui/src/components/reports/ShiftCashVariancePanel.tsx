@@ -119,6 +119,7 @@ const DAY_COLUMNS: TableColumn<ShiftCashVarianceDay>[] = [
     id: 'shifts',
     header: 'Shifts',
     kind: 'text',
+    align: 'right',
     value: (d) => String(d.shifts),
     cell: (d) => <span className="block text-right font-mono tabular-nums">{d.shifts}</span>,
   },
@@ -150,9 +151,7 @@ const DAY_COLUMNS: TableColumn<ShiftCashVarianceDay>[] = [
     kind: 'money',
     value: (d) => d.totalVariance,
     cell: (d) => (
-      <span
-        className={`block text-right font-semibold tabular-nums ${varianceClass(d.totalVariance)}`}
-      >
+      <span className={`block text-right tabular-nums ${varianceClass(d.totalVariance)}`}>
         {formatSignedMoney(d.totalVariance, { plus: true })}
       </span>
     ),
@@ -165,6 +164,7 @@ const DENOM_COLUMNS: TableColumn<ShiftCashVarianceDenominationLine>[] = [
     id: 'count',
     header: 'Count',
     kind: 'text',
+    align: 'right',
     value: (l) => String(l.count),
     cell: (l) => <span className="block text-right font-mono tabular-nums">{l.count}</span>,
   },

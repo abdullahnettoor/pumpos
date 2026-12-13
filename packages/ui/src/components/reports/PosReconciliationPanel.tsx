@@ -11,6 +11,7 @@ import { usePosReconciliationReport } from '../../query/hooks.js';
 import {
   Button,
   DataSection,
+  DatePickerButton,
   EmptyState,
   ExportMenu,
   Icon,
@@ -251,17 +252,15 @@ export const PosReconciliationPanel: React.FC<PosReconciliationPanelProps> = ({
         clock={clock}
         filters={
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex h-8 items-center gap-1.5 rounded-button border border-border-strong bg-surface px-2.5 text-[12px] text-ink-muted">
-              <span>Settled to</span>
-              <input
-                type="date"
+            <div className="flex items-center gap-1.5">
+              <span className="text-[12px] text-ink-muted">Settled to</span>
+              <DatePickerButton
                 aria-label="Settlements up to"
                 min={range.from}
                 value={filters.settledTo || range.to}
-                onChange={(e) => updateFilters({ settledTo: e.target.value })}
-                className="bg-transparent font-mono text-[12px] text-ink-strong focus:outline-none"
+                onChange={(next) => updateFilters({ settledTo: next })}
               />
-            </label>
+            </div>
             <Select
               inputSize="sm"
               className="min-w-[140px]"

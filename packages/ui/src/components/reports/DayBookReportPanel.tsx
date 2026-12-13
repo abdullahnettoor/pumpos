@@ -224,21 +224,21 @@ export const DayBookReportPanel: React.FC<DayBookReportPanelProps> = ({ selected
           title="Day Book entries"
           query={query}
           placeholderHeight={220}
-          flush
+          shape="cards"
           isEmpty={!!report && entries.length === 0}
           empty={
-            <div className="p-3">
+            <Panel>
               <EmptyState
                 compact
                 icon={<Icon name="book-open" size="md" />}
                 title="No vouchers"
                 description="No forecourt, office or stock vouchers match this date and filters."
               />
-            </div>
+            </Panel>
           }
         >
           {report && (
-            <div className="flex flex-col gap-4 p-3">
+            <div className="flex flex-col gap-4">
               <section className="flex flex-col gap-2">
                 <SectionHeader title="Forecourt" />
                 <Panel flush>
@@ -284,25 +284,23 @@ export const DayBookReportPanel: React.FC<DayBookReportPanelProps> = ({ selected
         <SectionHeader title="Day totals by voucher type" />
         <DataSection title="Day Book totals" query={query} placeholderHeight={220} flush>
           {report && (
-            <Panel flush>
-              <InteractiveTable
-                bare
-                dense
-                columns={SUMMARY_COLUMNS}
-                rows={report.summary}
-                rowKey={(row) => row.type}
-                title="day book totals"
-                totalRow={{
-                  label: 'Day total',
-                  derive: false,
-                  values: {
-                    entries: entries.length,
-                    debit: report.totalDebit,
-                    credit: report.totalCredit,
-                  },
-                }}
-              />
-            </Panel>
+            <InteractiveTable
+              bare
+              dense
+              columns={SUMMARY_COLUMNS}
+              rows={report.summary}
+              rowKey={(row) => row.type}
+              title="day book totals"
+              totalRow={{
+                label: 'Day total',
+                derive: false,
+                values: {
+                  entries: entries.length,
+                  debit: report.totalDebit,
+                  credit: report.totalCredit,
+                },
+              }}
+            />
           )}
         </DataSection>
       </section>

@@ -482,3 +482,29 @@ describe('Reports → Profit & Loss report (R16, #749)', () => {
     expect(onRouteChange).toHaveBeenCalledWith('/reports', { replace: true });
   });
 });
+
+describe('Reports role visibility & fallback (#800)', () => {
+  it('shows only Staff-permitted tabs to Staff', () => {
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Staff" />);
+    expect(item('DSR')).toBeTruthy();
+    expect(item('Sundry debtors')).toBeTruthy();
+    expect(item('Sundry creditors')).toBeTruthy();
+    expect(item('Invoices')).toBeTruthy();
+    expect(item('Product-wise purchases')).toBeNull();
+    expect(item('GSTR-3B')).toBeNull();
+    expect(item('Debtors & payables')).toBeNull();
+    expect(item('Profit & loss')).toBeNull();
+    expect(item('Attendant handovers')).toBeNull();
+  });
+
+  it('falls back to DSR when role drops access to the active tab', () => {
+    const { rerender } = renderWithProviders(
+      <ReportsOverview selectedStation={station} userRole="Owner" />,
+    );
+    fireEvent.click(item('Decantations')!);
+    expect(item('Decantations')!.getAttribute('aria-current')).toBe('page');
+
+    rerender(<ReportsOverview selectedStation={station} userRole="Staff" />);
+    expect(item('DSR')!.getAttribute('aria-current')).toBe('page');
+  });
+});

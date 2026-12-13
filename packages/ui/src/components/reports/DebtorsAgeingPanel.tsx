@@ -53,9 +53,8 @@ const BILL_COLUMNS: TableColumn<DebtorAgeingBill & { customerName: string }>[] =
   {
     id: 'date',
     header: 'Sale date',
-    kind: 'text',
+    kind: 'date',
     value: (b) => b.billDate,
-    cell: (b) => b.billDate,
   },
   {
     id: 'reference',
@@ -67,9 +66,8 @@ const BILL_COLUMNS: TableColumn<DebtorAgeingBill & { customerName: string }>[] =
   {
     id: 'due',
     header: 'Due date',
-    kind: 'text',
-    value: (b) => b.dueDate ?? '—',
-    cell: (b) => b.dueDate ?? '—',
+    kind: 'date',
+    value: (b) => b.dueDate ?? null,
   },
   {
     id: 'overdue',
@@ -131,7 +129,11 @@ export const DebtorsAgeingPanel: React.FC<{
   );
 
   const onCsv = () => {
-    if (report) void exportCsv(CSV_COLUMNS, rows, `Sundry_Debtors_Ageing_${report.asOf}`);
+    if (!report) return;
+    runTask(
+      exportCsv(CSV_COLUMNS, rows, `Sundry_Debtors_Ageing_${report.asOf}`),
+      'Could not export the debtors ageing CSV.',
+    );
   };
   const onPdf = (output: PdfOutput) => {
     if (!report) return;
@@ -169,6 +171,7 @@ export const DebtorsAgeingPanel: React.FC<{
             <label className="flex flex-col gap-1 text-[12px] text-ink-muted">
               Customer
               <Input
+                inputSize="sm"
                 value={customer}
                 onChange={(e) => setCustomer(e.target.value)}
                 placeholder="Search customer"
@@ -176,7 +179,11 @@ export const DebtorsAgeingPanel: React.FC<{
             </label>
             <label className="flex flex-col gap-1 text-[12px] text-ink-muted">
               Type
-              <Select value={customerType} onChange={(e) => setCustomerType(e.target.value)}>
+              <Select
+                inputSize="sm"
+                value={customerType}
+                onChange={(e) => setCustomerType(e.target.value)}
+              >
                 <option value="">All types</option>
                 <option value="Regular">Regular</option>
                 <option value="Credit">Credit</option>
@@ -185,7 +192,7 @@ export const DebtorsAgeingPanel: React.FC<{
             </label>
             <label className="flex flex-col gap-1 text-[12px] text-ink-muted">
               Ageing bucket
-              <Select value={bucket} onChange={(e) => setBucket(e.target.value)}>
+              <Select inputSize="sm" value={bucket} onChange={(e) => setBucket(e.target.value)}>
                 <option value="">All buckets</option>
                 <option value="0-30">0–30</option>
                 <option value="31-60">31–60</option>

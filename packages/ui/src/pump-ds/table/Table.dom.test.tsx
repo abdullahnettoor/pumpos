@@ -118,6 +118,39 @@ describe.each(Object.entries(adapters))('%s table: shared column kinds', (_name,
     expect(date.className).not.toContain('font-mono');
   });
 
+  it('respects explicit align override on header, body, and total cells', () => {
+    const alignedCols: TableColumn<{ id: string; label: string; count: number }>[] = [
+      { id: 'label', header: 'Label', kind: 'text', value: (r) => r.label },
+      {
+        id: 'count',
+        header: 'Count',
+        kind: 'text',
+        align: 'right',
+        value: (r) => r.count,
+      },
+    ];
+    const alignedRows = [{ id: '1', label: 'Diesel', count: 4 }];
+    const tableProps = {
+      columns: alignedCols,
+      rows: alignedRows,
+      rowKey: (r: { id: string }) => r.id,
+      totalRow: { label: 'Total', derive: false, texts: { count: '4' } },
+    };
+    cleanup();
+    if (_name === 'interactive') {
+      render(<InteractiveTable {...tableProps} />);
+    } else {
+      render(<StatementTable {...tableProps} />);
+    }
+    expect(header('Count').className).toContain('text-right');
+    const bodyCell = screen.getAllByText('4')[0].closest('td') as HTMLElement;
+    expect(bodyCell.className).toContain('text-right');
+    const footCell = screen
+      .getByRole('table')
+      .querySelectorAll('tfoot th, tfoot td')[1] as HTMLElement;
+    expect(footCell.className).toContain('text-right');
+  });
+
   it('formats with the shared money, quantity and date formats', () => {
     renderTable();
     expect(screen.getByText('₹92.50')).toBeTruthy();

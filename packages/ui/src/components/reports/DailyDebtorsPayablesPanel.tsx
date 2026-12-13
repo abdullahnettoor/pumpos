@@ -123,8 +123,9 @@ const PAYABLE_COLUMNS: TableColumn<DailyPayableStatementRow>[] = [
   {
     id: 'daysOverdue',
     header: 'Days overdue',
-    kind: 'qty',
+    kind: 'text',
     value: (r) => r.daysOverdue,
+    text: (r) => (r.daysOverdue > 0 ? `${r.daysOverdue} d` : r.closing > 0 ? 'Current' : '—'),
     cell: (r) =>
       r.daysOverdue > 0 ? (
         <StatusChip status="overdue" label={`${r.daysOverdue} d`} />
@@ -244,7 +245,10 @@ export const DailyDebtorsPayablesPanel: React.FC<{
                 : '—',
       })),
     ];
-    void exportCsv(CSV_COLUMNS, rows, `Daily_Debtors_Payables_${report.from}_${report.to}`);
+    runTask(
+      exportCsv(CSV_COLUMNS, rows, `Daily_Debtors_Payables_${report.from}_${report.to}`),
+      'Could not export the daily debtors & payables CSV.',
+    );
   };
 
   const onPdf = (output: PdfOutput) => {

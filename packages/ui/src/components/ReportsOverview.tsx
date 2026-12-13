@@ -113,6 +113,38 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   const canViewCostReports = canViewReports && can(principalFor(userRole), 'purchases.viewCosts');
   const canViewProfitLoss = can(principalFor(userRole), 'finance.viewProfitLoss');
   const canViewAttendantReport = can(principalFor(userRole), 'reports.attendant');
+  const canManageAccounts = can(principalFor(userRole), 'accounts.manage');
+  const canAccessTab = (tab: ReportsTab): boolean => {
+    switch (tab) {
+      case 'product-purchases':
+      case 'gstr-3b':
+        return canViewCostReports;
+      case 'pnl':
+        return canViewProfitLoss;
+      case 'attendant-handovers':
+        return canViewAttendantReport;
+      case 'daily-debtors-payables':
+        return canManageAccounts;
+      case 'product-sales':
+      case 'gstr-1':
+      case 'stock-statement':
+      case 'tank-variation':
+      case 'shift-cash-variance':
+      case 'pos-reconciliation':
+      case 'decantations':
+      case 'cash-book':
+      case 'day-book':
+      case 'expense-register':
+      case 'income-register':
+      case 'ledger-report':
+        return canViewReports;
+      case 'daily-dssr':
+      case 'debtors-ageing':
+      case 'creditors-ageing':
+      case 'invoices':
+        return true;
+    }
+  };
   const { intent, token: intentToken } = useNavIntentEntry();
   const routeProductSales = !!route && parseProductSalesRoute(route) !== null;
   const routeProductPurchases = !!route && parseProductPurchasesRoute(route) !== null;
@@ -177,23 +209,9 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
                             ? 'pnl'
                             : routeLedgerReport && canViewReports
                               ? 'ledger-report'
-                              : (!canViewReports &&
-                                    (selectedTab === 'product-sales' ||
-                                      selectedTab === 'gstr-1' ||
-                                      selectedTab === 'stock-statement' ||
-                                      selectedTab === 'tank-variation' ||
-                                      selectedTab === 'shift-cash-variance' ||
-                                      selectedTab === 'pos-reconciliation' ||
-                                      selectedTab === 'cash-book' ||
-                                      selectedTab === 'day-book' ||
-                                      selectedTab === 'expense-register' ||
-                                      selectedTab === 'income-register' ||
-                                      selectedTab === 'ledger-report')) ||
-                                  (!canViewCostReports &&
-                                    (selectedTab === 'product-purchases' ||
-                                      selectedTab === 'gstr-3b'))
-                                ? 'daily-dssr'
-                                : selectedTab;
+                              : canAccessTab(selectedTab)
+                                ? selectedTab
+                                : 'daily-dssr';
   const setActiveTab = (tab: ReportsTab) => {
     clearNavIntent();
     setSelectedTab(tab);
@@ -354,7 +372,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
               {
                 id: 'shift-cash-variance',
                 label: 'Shift cash variance',
-                concept: 'attendant-handovers',
+                concept: 'shift-cash-variance',
               } satisfies ReportsNavItem<ReportsTab>,
               {
                 id: 'pos-reconciliation',
@@ -421,19 +439,19 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
         {
           id: 'debtors-ageing',
           label: 'Sundry debtors',
-          concept: 'ledgers',
+          concept: 'sundry-debtors',
         } satisfies ReportsNavItem<ReportsTab>,
         {
           id: 'creditors-ageing',
           label: 'Sundry creditors',
-          concept: 'ledgers',
+          concept: 'sundry-creditors',
         } satisfies ReportsNavItem<ReportsTab>,
-        ...(can(principalFor(userRole), 'accounts.manage')
+        ...(canManageAccounts
           ? [
               {
                 id: 'daily-debtors-payables',
                 label: 'Debtors & payables',
-                concept: 'ledgers',
+                concept: 'debtors-payables',
               } satisfies ReportsNavItem<ReportsTab>,
             ]
           : []),
@@ -448,7 +466,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
               {
                 id: 'gstr-1',
                 label: 'GSTR-1',
-                concept: 'gst',
+                concept: 'gstr-1',
               } satisfies ReportsNavItem<ReportsTab>,
             ]
           : []),
@@ -457,7 +475,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
               {
                 id: 'gstr-3b',
                 label: 'GSTR-3B',
-                concept: 'gst',
+                concept: 'gstr-3b',
               } satisfies ReportsNavItem<ReportsTab>,
             ]
           : []),
@@ -528,10 +546,9 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
 
           {activeTab === 'creditors-ageing' && <CreditorsAgeingPanel station={selectedStation} />}
 
-          {activeTab === 'daily-debtors-payables' &&
-            can(principalFor(userRole), 'accounts.manage') && (
-              <DailyDebtorsPayablesPanel station={selectedStation} clock={clock} />
-            )}
+          {activeTab === 'daily-debtors-payables' && canManageAccounts && (
+            <DailyDebtorsPayablesPanel station={selectedStation} clock={clock} />
+          )}
 
           {activeTab === 'pnl' && canViewProfitLoss && (
             <ProfitLossReportView selectedStation={selectedStation} />

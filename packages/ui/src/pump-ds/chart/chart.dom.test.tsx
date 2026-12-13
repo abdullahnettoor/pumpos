@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { VarianceChart, abnormalBandLabels, cumulative, niceCeil } from './VarianceChart.js';
 import { TrendChart } from './TrendChart.js';
 import { ChartTooltipContent } from './ChartTooltip.js';
+import { estimateYAxisWidth } from './useChartType.js';
 
 beforeAll(() => {
   vi.stubGlobal(
@@ -67,13 +68,20 @@ describe('chart helpers', () => {
   it('keeps a running total to two decimals', () => {
     expect(cumulative([-9.32, -4.24, 4.72])).toEqual([-9.32, -13.56, -8.84]);
   });
+
+  it('expands Y-axis width for large formatted currency labels so they do not clip', () => {
+    const fmtInr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+    expect(estimateYAxisWidth([100, 500], fmtInr, 64)).toBe(64);
+    expect(estimateYAxisWidth([12_00_000, 38_00_000], fmtInr, 64)).toBeGreaterThanOrEqual(96);
+    expect(estimateYAxisWidth([1_25_00_000], fmtInr, 64)).toBeGreaterThanOrEqual(112);
+  });
 });
 
 describe('VarianceChart', () => {
   afterEach(cleanup);
 
-  it('renders responsive variance chart content', async () => {
-    const { container, getByLabelText } = render(
+  it('defaults to line mode and switches to bar mode via ChartTypeSwitch', async () => {
+    const { container, getByLabelText, getByRole } = render(
       <VarianceChart
         unit="L"
         points={[
@@ -87,13 +95,29 @@ describe('VarianceChart', () => {
     expect(getByLabelText('Daily stock variance')).toBeTruthy();
     expect(getByLabelText('Daily stock variance').getAttribute('data-chart-height')).toBe('200');
     expect(container.textContent).not.toContain('undefined');
+    expect(getByRole('radio', { name: 'Line' }).getAttribute('aria-checked')).toBe('true');
+    expect(getByRole('radio', { name: 'Bar' }).getAttribute('aria-checked')).toBe('false');
     await waitFor(() => {
       expect(container.querySelector('svg.recharts-surface')).toBeTruthy();
+      expect(container.querySelectorAll('.recharts-line-curve').length).toBeGreaterThanOrEqual(2);
+      expect(container.querySelectorAll('.recharts-bar-rectangle').length).toBe(0);
+    });
+
+    fireEvent.click(getByRole('radio', { name: 'Bar' }));
+    expect(getByRole('radio', { name: 'Bar' }).getAttribute('aria-checked')).toBe('true');
+    await waitFor(() => {
       expect(container.querySelectorAll('.recharts-bar-rectangle').length).toBeGreaterThanOrEqual(
         3,
       );
       expect(container.querySelector('.recharts-line-curve')).toBeTruthy();
     });
+  });
+
+  it('hides the switcher when showTypeSwitch is false', () => {
+    const { queryByRole } = render(
+      <VarianceChart points={[{ label: '01 Oct', value: -5 }]} showTypeSwitch={false} />,
+    );
+    expect(queryByRole('radiogroup')).toBeNull();
   });
 
   it('renders nothing without points', () => {
@@ -120,26 +144,36 @@ describe('ChartTooltipContent', () => {
 describe('TrendChart', () => {
   afterEach(cleanup);
 
-  it('renders a labelled responsive multi-series chart', async () => {
-    const { container, getByLabelText } = render(
+  it('defaults to line mode and switches to bar mode via ChartTypeSwitch', async () => {
+    const { container, getByLabelText, getByRole } = render(
       <TrendChart
         labels={['01 Oct', '02 Oct']}
         series={[
           { name: 'Debtors', values: [10, 20], tone: 'warning' },
           { name: 'Payables', values: [15, 12], tone: 'brand' },
         ]}
-        height={240}
+        height={320}
         className="report-trend"
         aria-label="Party balances"
       />,
     );
     expect(getByLabelText('Party balances')).toBeTruthy();
-    expect(getByLabelText('Party balances').getAttribute('data-chart-height')).toBe('240');
+    expect(getByLabelText('Party balances').getAttribute('data-chart-height')).toBe('320');
     expect(container.textContent).not.toContain('undefined');
+    expect(getByRole('radio', { name: 'Line' }).getAttribute('aria-checked')).toBe('true');
     await waitFor(() => {
       expect(container.querySelector('svg.recharts-surface')).toBeTruthy();
+      expect(container.querySelectorAll('.recharts-line-curve').length).toBeGreaterThanOrEqual(2);
       expect(container.querySelectorAll('.recharts-legend-item').length).toBeGreaterThanOrEqual(2);
       expect(container.querySelector('.recharts-legend-wrapper')).toBeTruthy();
+    });
+
+    fireEvent.click(getByRole('radio', { name: 'Bar' }));
+    expect(getByRole('radio', { name: 'Bar' }).getAttribute('aria-checked')).toBe('true');
+    await waitFor(() => {
+      expect(container.querySelectorAll('.recharts-bar-rectangle').length).toBeGreaterThanOrEqual(
+        4,
+      );
     });
   });
 
