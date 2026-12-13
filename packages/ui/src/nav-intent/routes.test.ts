@@ -136,9 +136,9 @@ describe("an account's route (#576)", () => {
       path: '/accounts/sbi',
       intent: null,
     });
-    expect(navTarget(ROUTES.reports, { openReportsTab: 'gst' })).toEqual({
-      path: ROUTES.reports,
-      intent: { openReportsTab: 'gst' },
+    expect(navTarget(ROUTES.accounts, { openAccountsTab: 'cash-book' })).toEqual({
+      path: ROUTES.accounts,
+      intent: { openAccountsTab: 'cash-book' },
     });
     expect(navTarget(ROUTES.shifts)).toEqual({ path: ROUTES.shifts, intent: null });
   });

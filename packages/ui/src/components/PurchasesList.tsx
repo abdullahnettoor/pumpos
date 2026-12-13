@@ -41,7 +41,7 @@ const TABS: TabItem[] = [
  * region loads in its own Data Section, so one failing request never blanks
  * the page. Recording opens the shared Office Record drawer (#526).
  */
-export const PurchasesList: React.FC<PurchasesListProps> = ({ selectedStation, onNavigate }) => {
+export const PurchasesList: React.FC<PurchasesListProps> = ({ selectedStation }) => {
   const [selectedTab, setSelectedTab] = useState<TabType>('registry');
   // --- deep-link intent (from global search) ---
   // Derived, not copied into state by an effect: the old version bailed while
@@ -164,17 +164,6 @@ export const PurchasesList: React.FC<PurchasesListProps> = ({ selectedStation, o
         subtitle="Supplier accounts, purchases and the payments that settle them."
         actions={
           <>
-            {onNavigate && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() =>
-                  onNavigate(ROUTES.reports, { openReportsTab: 'gst', openGstView: 'purchases' })
-                }
-              >
-                GST (ITC) in Reports ›
-              </Button>
-            )}
             <Button
               variant="secondary"
               size="sm"

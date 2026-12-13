@@ -51,7 +51,6 @@
     "packages/ui/src/components/inventory/decantation/decantationForm.ts": 1,
     "packages/ui/src/components/inventory/density/printDensityBoard.ts": 1,
     "packages/ui/src/components/primitives/DensityCalculatorPopover.tsx": 5,
-    "packages/ui/src/components/reports/ProfitLossView.tsx": 1,
     "packages/ui/src/components/reports/dssr/dssrModel.ts": 1,
     "packages/ui/src/office-records/forms/PurchaseEntryForm.tsx": 2,
     "packages/ui/src/office-records/forms/SupplierPaymentForm.tsx": 1,

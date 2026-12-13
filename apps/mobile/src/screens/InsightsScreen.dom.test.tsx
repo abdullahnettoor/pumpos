@@ -88,19 +88,9 @@ const report = {
   ],
 };
 
-const access = (attendant: boolean): AccessDocument => ({
+const access = (): AccessDocument => ({
   plan: 'CORE',
-  capabilities: {
-    'reports.attendant': attendant
-      ? { enabled: true, title: 'Attendant Handover Report' }
-      : {
-          enabled: false,
-          title: 'Attendant Handover Report',
-          visibility: 'UPGRADE',
-          unavailableMessage: 'Not available for this Organization.',
-          resolution: 'CONTACT_PUMPOS',
-        },
-  },
+  capabilities: {},
   limits: {
     station_count: { value: 1, used: 1, reached: false },
     login_count: { value: 3, used: 0, reached: false },
@@ -116,11 +106,11 @@ const access = (attendant: boolean): AccessDocument => ({
 });
 
 /** The screen under a query client holding the Organization's Access Document. */
-function renderScreen(entitled = true) {
+function renderScreen() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  client.setQueryData(queryKeys.access(), access(entitled));
+  client.setQueryData(queryKeys.access(), access());
   return render(
     <QueryProvider client={client}>
       <InsightsScreen station={station} />
@@ -334,11 +324,11 @@ describe('InsightsScreen', () => {
   });
 });
 
-describe('InsightsScreen: cash variance by attendant (gated on reports.attendant)', () => {
-  it('shows the block, net variance and Shift counts per attendant, when entitled', () => {
+describe('InsightsScreen: cash variance by attendant', () => {
+  it('shows the block, net variance and Shift counts per attendant on CORE plan', () => {
     state.data = report;
     blocks.attendant.data = attendants;
-    renderScreen(true);
+    renderScreen();
     const block = screen.getByRole('region', { name: 'Cash variance by attendant' });
     expect(within(block).getByText('Vinod M')).toBeTruthy();
     expect(within(block).getByText('−₹1,590')).toBeTruthy();
@@ -379,32 +369,6 @@ describe('InsightsScreen: cash variance by attendant (gated on reports.attendant
     const block = screen.getByRole('region', { name: 'Cash variance by attendant' });
     expect(block.querySelector('i')).toBeNull();
     expect(within(block).getByText('₹0').className).toContain('text-good');
-  });
-
-  it('hides the block, and never asks the API for it, without the capability', () => {
-    state.data = report;
-    blocks.attendant.data = attendants;
-    renderScreen(false);
-    expect(screen.queryByText('Cash variance by attendant')).toBeNull();
-    expect(screen.queryByText('Vinod M')).toBeNull();
-    expect(blocks.attendant.calls).toEqual([]);
-    // The other blocks do not depend on it.
-    expect(blocks.stock.calls.length).toBeGreaterThan(0);
-    expect(blocks.credit.calls.length).toBeGreaterThan(0);
-  });
-
-  it('shows nothing before the Access Document is known, rather than guessing access', () => {
-    state.data = report;
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false, staleTime: Infinity, enabled: false } },
-    });
-    render(
-      <QueryProvider client={client}>
-        <InsightsScreen station={station} />
-      </QueryProvider>,
-    );
-    expect(screen.queryByText('Cash variance by attendant')).toBeNull();
-    expect(blocks.attendant.calls).toEqual([]);
   });
 
   it('says so when no closed Shift has attendant variances', () => {
@@ -470,10 +434,10 @@ describe('InsightsScreen: stock loss', () => {
     expect(screen.getByText('This Station has no tanks yet.')).toBeTruthy();
   });
 
-  it('is shown whatever the Attendant Handover entitlement', () => {
+  it('is shown on CORE plan', () => {
     state.data = report;
     blocks.stock.data = tanks;
-    renderScreen(false);
+    renderScreen();
     expect(screen.getByRole('region', { name: 'Stock loss' })).toBeTruthy();
   });
 });

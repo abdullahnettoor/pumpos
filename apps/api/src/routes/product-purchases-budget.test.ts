@@ -7,7 +7,6 @@ import { makeFakeDb } from './test-fakes.js';
 const ORG = '11111111-1111-4111-8111-111111111111';
 const STATION = '22222222-2222-4222-8222-222222222222';
 const OTHER = '99999999-9999-4999-8999-999999999999';
-const ENV_ENABLED = { FEATURE_FLAGS: 'reports.wave7' };
 
 function makeApp(
   db: unknown,
@@ -16,7 +15,6 @@ function makeApp(
   permissions?: string[],
 ) {
   const server = new Hono<{
-    Bindings: { FEATURE_FLAGS?: string };
     Variables: { db: unknown; user: unknown };
   }>();
   server.use('*', async (c, next) => {
@@ -35,25 +33,12 @@ function makeApp(
 }
 
 describe('GET /reports/product-purchases R02 read budget', () => {
-  it('answers 404 when reports.wave7 is off without reading tenant data', async () => {
-    const { db, counter } = makeFakeDb([[]]);
-    const res = await makeApp(db).request(
-      `/reports/product-purchases?stationId=${STATION}&from=2026-12-01&to=2026-12-31`,
-      undefined,
-      {},
-    );
-    expect(res.status).toBe(404);
-    expect(counter).toMatchObject({ selects: 0, inserts: 0, updates: 0, deletes: 0 });
-  });
-
   it('answers from one station-scoped read regardless of period length', async () => {
     const periods = ['from=2026-12-01&to=2026-12-01', 'from=2026-07-01&to=2026-12-31'] as const;
     for (const period of periods) {
       const { db, counter } = makeFakeDb([[]]);
       const res = await makeApp(db, 'Owner', [STATION]).request(
         `/reports/product-purchases?stationId=${STATION}&${period}`,
-        undefined,
-        ENV_ENABLED,
       );
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({
@@ -68,12 +53,10 @@ describe('GET /reports/product-purchases R02 read budget', () => {
     }
   });
 
-  it('returns a validation envelope for a missing station when enabled without reading', async () => {
+  it('returns a validation envelope for a missing station without reading', async () => {
     const { db, counter } = makeFakeDb([[]]);
     const res = await makeApp(db).request(
       '/reports/product-purchases?from=2026-12-01&to=2026-12-31',
-      undefined,
-      ENV_ENABLED,
     );
     expect(res.status).toBe(400);
     expect(counter.selects).toBe(0);
@@ -86,8 +69,6 @@ describe('GET /reports/product-purchases R02 read budget', () => {
     );
     const res = await makeApp(db, 'Manager', [STATION], permissions).request(
       `/reports/product-purchases?stationId=${STATION}&from=2026-12-01&to=2026-12-31`,
-      undefined,
-      ENV_ENABLED,
     );
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({
@@ -104,11 +85,7 @@ describe('GET /reports/product-purchases R02 read budget', () => {
       'Manager',
       [STATION],
       [...defaultPermissionsFor('Manager')],
-    ).request(
-      `/reports/product-purchases?stationId=${OTHER}&from=2026-12-01&to=2026-12-31`,
-      undefined,
-      ENV_ENABLED,
-    );
+    ).request(`/reports/product-purchases?stationId=${OTHER}&from=2026-12-01&to=2026-12-31`);
     expect(res.status).toBe(403);
     expect(counter.selects).toBe(0);
   });

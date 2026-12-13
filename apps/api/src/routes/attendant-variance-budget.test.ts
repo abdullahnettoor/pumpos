@@ -6,8 +6,8 @@ import { reportsRouter } from './reports.js';
 /**
  * Worker read-budget guard for R07 Attendant Handover variance (#741).
  * The route owns a fixed five-read report reader (Handover + Sales + Credit +
- * terminals + readings) plus four access reads. Row count must not increase
- * SQL round-trips, and nonZeroOnly must be a read-model detail option only.
+ * terminals + readings). Row count must not increase SQL round-trips, and
+ * nonZeroOnly must be a read-model detail option only.
  */
 
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -41,17 +41,7 @@ function makeRow(index: number) {
 }
 
 function fakeDb(handoverRows: unknown[]) {
-  return makeFakeDb([
-    [{ subscriptionPlan: 'CORE', subscriptionStatus: 'ACTIVE', accessUntil: null }],
-    [{ value: 1 }],
-    [{ capabilityKey: 'reports.attendant' }],
-    [],
-    handoverRows,
-    [],
-    [],
-    [],
-    [],
-  ]);
+  return makeFakeDb([handoverRows, [], [], [], []]);
 }
 
 function makeApp(db: unknown) {
@@ -85,7 +75,7 @@ describe('GET /reports/attendant-handovers R07 read budget', () => {
       expect(counter.inserts + counter.updates + counter.deletes).toBe(0);
       counts.push(counter.selects);
     }
-    expect(counts).toEqual([9, 9]);
+    expect(counts).toEqual([5, 5]);
   });
 
   it('keeps totals balanced while returning only non-zero detail lines', async () => {

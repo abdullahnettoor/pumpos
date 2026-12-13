@@ -124,10 +124,8 @@ const COLUMNS: TableColumn<CategoryRow>[] = [
  * CategoryAnalytics — the "by category" view: expenses over an entry-date range
  * AGGREGATED per category (one row each: entries, total, share of spend). This
  * is deliberately NOT the per-entry ledger (that lives in the Expenses → Expenses
- * tab); it answers "where is the money going". Shared by the Expenses screen
- * "By category" tab; Reports uses it for Expense register until `reports.wave6`.
- * The R12 Expense Report has its own core read model. The Income screen's
- * "By category" tab reads the same view with `kind="income"`. VOIDED excluded.
+ * tab); it answers "where is the money going". Used by the Expenses and Income
+ * screens' "By category" tabs (`kind="expense"` / `kind="income"`). VOIDED excluded.
  *
  * Layout A (#567): one control bar with the range menu drives the tiles and
  * the table below it. The range menu right above names the period, so the

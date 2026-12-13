@@ -4,8 +4,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { reportsRouter } from './reports.js';
 
 /**
- * Worker CPU budget and feature-flag guard tests for GET /reports/tank-variation (#736):
- * - Answers 404 when `reports.wave2` is off (the default)
+ * Worker CPU budget tests for GET /reports/tank-variation (#736):
  * - Answers from ONE aggregate SQL statement regardless of period length or row count
  * - Scopes every statement to the caller's organization and station
  * - Enforces Station read access, `reports.view`, and `purchases.viewCosts` cost redaction
@@ -16,8 +15,6 @@ const STATION = '22222222-2222-4222-8222-222222222222';
 const T1 = '33333333-3333-4333-8333-333333333301';
 const P_MS = '44444444-4444-4444-8444-444444444401';
 const U1 = '55555555-5555-4555-8555-555555555501';
-
-const ENV_ENABLED = { FEATURE_FLAGS: 'reports.wave2' };
 
 function makeFakeDb(row: Record<string, unknown>) {
   const counter = { selects: 0, executes: 0, inserts: 0, updates: 0, deletes: 0 };
@@ -55,7 +52,6 @@ function makeApp(
   permissions?: Set<string>,
 ) {
   const app = new Hono<{
-    Bindings: { FEATURE_FLAGS?: string };
     Variables: { db: any; user: any };
   }>();
   app.use('*', async (c, next) => {
@@ -116,28 +112,13 @@ function makeRow(dayCount: number): Record<string, unknown> {
 }
 
 describe('GET /reports/tank-variation', () => {
-  it('returns 404 when reports.wave2 feature flag is off', async () => {
-    const { db, counter } = makeFakeDb(makeRow(1));
-    const res = await makeApp(db).request(
-      `/reports/tank-variation?stationId=${STATION}&from=2026-10-01&to=2026-10-31`,
-      undefined,
-      {},
-    );
-    expect(res.status).toBe(404);
-    expect(counter.executes).toBe(0);
-  });
-
   it('answers from ONE aggregate SQL statement regardless of period length or day count', async () => {
     for (const [dayCount, span] of [
       [1, 'from=2026-10-01&to=2026-10-01'],
       [30, 'from=2026-10-01&to=2026-10-30'],
     ] as const) {
       const { db, counter } = makeFakeDb(makeRow(dayCount));
-      const res = await makeApp(db).request(
-        `/reports/tank-variation?stationId=${STATION}&${span}`,
-        undefined,
-        ENV_ENABLED,
-      );
+      const res = await makeApp(db).request(`/reports/tank-variation?stationId=${STATION}&${span}`);
       expect(res.status).toBe(200);
       expect(counter.selects).toBe(0);
       expect(counter.executes).toBe(1);
@@ -148,8 +129,6 @@ describe('GET /reports/tank-variation', () => {
     const { db, statements } = makeFakeDb(makeRow(1));
     const res = await makeApp(db).request(
       `/reports/tank-variation?stationId=${STATION}&from=2026-10-01&to=2026-10-30`,
-      undefined,
-      ENV_ENABLED,
     );
     expect(res.status).toBe(200);
     const { sql: text, params } = new PgDialect().sqlToQuery(statements[0] as any);
@@ -164,29 +143,21 @@ describe('GET /reports/tank-variation', () => {
 
     const missingStation = await makeApp(db).request(
       '/reports/tank-variation?from=2026-10-01&to=2026-10-31',
-      undefined,
-      ENV_ENABLED,
     );
     expect(missingStation.status).toBe(400);
 
     const reversedDates = await makeApp(db).request(
       `/reports/tank-variation?stationId=${STATION}&from=2026-10-15&to=2026-10-01`,
-      undefined,
-      ENV_ENABLED,
     );
     expect(reversedDates.status).toBe(400);
 
     const foreignStation = await makeApp(db, 'Manager', [STATION]).request(
       '/reports/tank-variation?stationId=st-foreign&from=2026-10-01&to=2026-10-31',
-      undefined,
-      ENV_ENABLED,
     );
     expect(foreignStation.status).toBe(403);
 
     const staffDenied = await makeApp(db, 'Staff', [STATION]).request(
       `/reports/tank-variation?stationId=${STATION}&from=2026-10-01&to=2026-10-31`,
-      undefined,
-      ENV_ENABLED,
     );
     expect(staffDenied.status).toBe(403);
   });
@@ -196,8 +167,6 @@ describe('GET /reports/tank-variation', () => {
     const noCosts = new Set(['reports.view']);
     const res = await makeApp(db, 'Manager', [STATION], noCosts).request(
       `/reports/tank-variation?stationId=${STATION}&from=2026-10-01&to=2026-10-01`,
-      undefined,
-      ENV_ENABLED,
     );
     expect(res.status).toBe(200);
     const body = (await res.json()) as { data: any };

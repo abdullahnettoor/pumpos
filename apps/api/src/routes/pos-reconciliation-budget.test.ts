@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it } from 'vite-plus/test';
 import { Hono } from 'hono';
 import { CASH_VARIANCE_MODEL_TWO_LEVEL } from '@pump/shared';
 import { makeFakeDb } from './test-fakes.js';
@@ -53,26 +53,6 @@ function makeApp(
 }
 
 describe('GET /reports/pos-reconciliation R08 read budget', () => {
-  const prevFlags = process.env.FEATURE_FLAGS;
-
-  beforeEach(() => {
-    process.env.FEATURE_FLAGS = 'reports.wave4';
-  });
-
-  afterEach(() => {
-    if (prevFlags === undefined) delete process.env.FEATURE_FLAGS;
-    else process.env.FEATURE_FLAGS = prevFlags;
-  });
-
-  it('returns 404 when reports.wave4 is off', async () => {
-    delete process.env.FEATURE_FLAGS;
-    const { db } = fakeDb([]);
-    const res = await makeApp(db).request(
-      `/reports/pos-reconciliation?stationId=${STATION}&from=2026-04-01&to=2026-04-30`,
-    );
-    expect(res.status).toBe(404);
-  });
-
   it('returns 403 for a role without reports.view permission', async () => {
     const { db } = fakeDb([]);
     const res = await makeApp(db, { role: 'Staff' }).request(

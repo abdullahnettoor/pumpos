@@ -1,8 +1,4 @@
-import {
-  ATTENDANT_PHONE_HANDOVER_CAPABILITY,
-  ATTENDANT_REPORT_CAPABILITY,
-  CUSTOM_PERMISSIONS_CAPABILITY,
-} from '@pump/shared';
+import { ATTENDANT_PHONE_HANDOVER_CAPABILITY, CUSTOM_PERMISSIONS_CAPABILITY } from '@pump/shared';
 import { UNLIMITED_LIMIT } from '@pump/shared';
 import type { LimitKey, ProductPlanKey, ResolutionCode } from '@pump/shared';
 
@@ -48,16 +44,12 @@ export interface AccessRegistry {
 /** Plan assigned to an Organization whose stored plan is missing or unknown. */
 export const DEFAULT_PRODUCT_PLAN: ProductPlanKey = 'CORE';
 
-/** The Attendant Handover Report — per-Attendant accountability over a period. */
-export { ATTENDANT_REPORT_CAPABILITY } from '@pump/shared';
-
 /**
  * Production registry. `CORE` is the ungated baseline: all existing PumpOS
  * behaviour, one Station.
  *
- * `PRO` adds several Stations and Attendant phone handover; `PRO_PLUS` adds Custom permissions and the
- * Attendant Handover Report on top (#645). A platform grant or Limit override
- * still wins over any plan.
+ * `PRO` adds several Stations and Attendant phone handover; `PRO_PLUS` adds Custom permissions
+ * on top (#645). A platform grant or Limit override still wins over any plan.
  */
 export const PRODUCT_ACCESS_REGISTRY: AccessRegistry = {
   plans: {
@@ -73,11 +65,7 @@ export const PRODUCT_ACCESS_REGISTRY: AccessRegistry = {
     },
     PRO_PLUS: {
       key: 'PRO_PLUS',
-      capabilities: [
-        ATTENDANT_PHONE_HANDOVER_CAPABILITY,
-        CUSTOM_PERMISSIONS_CAPABILITY,
-        ATTENDANT_REPORT_CAPABILITY,
-      ],
+      capabilities: [ATTENDANT_PHONE_HANDOVER_CAPABILITY, CUSTOM_PERMISSIONS_CAPABILITY],
       limits: { station_count: UNLIMITED_LIMIT, login_count: UNLIMITED_LIMIT },
     },
   },
@@ -95,14 +83,6 @@ export const PRODUCT_ACCESS_REGISTRY: AccessRegistry = {
       title: 'Custom permissions',
       unavailableMessage:
         'Custom permissions are not part of your current plan. They let the Owner change what each team member can do.',
-      resolution: 'CONTACT_PUMPOS',
-      upgradable: true,
-    },
-    [ATTENDANT_REPORT_CAPABILITY]: {
-      key: ATTENDANT_REPORT_CAPABILITY,
-      title: 'Attendant Handover Report',
-      unavailableMessage:
-        'The Attendant Handover Report is not part of your current plan. It tracks each attendant’s handovers and variance over a date range.',
       resolution: 'CONTACT_PUMPOS',
       upgradable: true,
     },

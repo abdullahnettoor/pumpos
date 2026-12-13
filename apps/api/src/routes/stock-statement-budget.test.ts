@@ -5,8 +5,7 @@ import { defaultPermissionsFor } from '@pump/shared';
 import { reportsRouter } from './reports.js';
 
 /**
- * Worker CPU budget and feature-flag guard tests for GET /reports/stock-statement (#737):
- * - Answers 404 when `reports.wave2` is off (the default)
+ * Worker CPU budget tests for GET /reports/stock-statement (#737):
  * - Answers from ONE aggregate SQL statement regardless of period length or row count
  * - Scopes every statement to the caller's organization and station
  * - Enforces Station read access and `reports.view` Role permissions
@@ -16,8 +15,6 @@ const ORG = '11111111-1111-4111-8111-111111111111';
 const STATION = '22222222-2222-4222-8222-222222222222';
 const P_MS = '33333333-3333-4333-8333-333333333301';
 const A1 = '66666666-6666-4666-8666-666666666601';
-
-const ENV_ENABLED = { FEATURE_FLAGS: 'reports.wave2' };
 
 function makeFakeDb(row: Record<string, unknown>) {
   const counter = { selects: 0, executes: 0, inserts: 0, updates: 0, deletes: 0 };
@@ -55,7 +52,6 @@ function makeApp(
   permissions?: string[],
 ) {
   const app = new Hono<{
-    Bindings: { FEATURE_FLAGS?: string };
     Variables: { db: any; user: any };
   }>();
   app.use('*', async (c, next) => {
@@ -109,24 +105,11 @@ function makeRow(productCount: number): Record<string, unknown> {
 }
 
 describe('GET /reports/stock-statement', () => {
-  it('returns 404 when reports.wave2 feature flag is off', async () => {
-    const { db, counter } = makeFakeDb(makeRow(1));
-    const res = await makeApp(db).request(
-      `/reports/stock-statement?stationId=${STATION}&from=2026-10-01&to=2026-10-01`,
-      undefined,
-      {},
-    );
-    expect(res.status).toBe(404);
-    expect(counter.executes).toBe(0);
-  });
-
   it('answers in ONE SQL statement regardless of product count and scopes org/station', async () => {
     for (const count of [1, 50]) {
       const { db, counter, statements } = makeFakeDb(makeRow(count));
       const res = await makeApp(db).request(
         `/reports/stock-statement?stationId=${STATION}&from=2026-10-01&to=2026-10-01`,
-        undefined,
-        ENV_ENABLED,
       );
       expect(res.status).toBe(200);
       expect(counter.executes).toBe(1);
@@ -142,18 +125,12 @@ describe('GET /reports/stock-statement', () => {
     const { db } = makeFakeDb(makeRow(1));
     const forbiddenRole = await makeApp(db, 'Staff').request(
       `/reports/stock-statement?stationId=${STATION}&from=2026-10-01&to=2026-10-01`,
-      undefined,
-      ENV_ENABLED,
     );
     expect(forbiddenRole.status).toBe(403);
 
     const forbiddenStation = await makeApp(db, 'Manager', [
       '99999999-9999-4999-8999-999999999999',
-    ]).request(
-      `/reports/stock-statement?stationId=${STATION}&from=2026-10-01&to=2026-10-01`,
-      undefined,
-      ENV_ENABLED,
-    );
+    ]).request(`/reports/stock-statement?stationId=${STATION}&from=2026-10-01&to=2026-10-01`);
     expect(forbiddenStation.status).toBe(403);
   });
 
@@ -164,8 +141,6 @@ describe('GET /reports/stock-statement', () => {
     );
     const res = await makeApp(db, 'Manager', [STATION], permissions).request(
       `/reports/stock-statement?stationId=${STATION}&from=2026-10-01&to=2026-10-01`,
-      undefined,
-      ENV_ENABLED,
     );
 
     expect(res.status).toBe(200);

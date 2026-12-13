@@ -350,7 +350,7 @@ describe('Permission changes API (#553)', () => {
       (
         await worker.fetch(
           new Request(
-            'https://api.example.com/api/dssr/profit-loss?stationId=s1&from=2026-01-01&to=2026-01-31',
+            'https://api.example.com/api/reports/profit-loss?stationId=s1&from=2026-01-01&to=2026-01-31',
             {
               headers: { Authorization: `Bearer ${await bearer(sub)}` },
             },

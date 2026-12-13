@@ -31,7 +31,6 @@ import {
 } from '../../services/reports/incomeReportPdf.js';
 import { useRunTask } from '../../utils/runTask.js';
 import { formatMoney, formatPercent } from '../../utils/format.js';
-import { isFeatureEnabled } from '../../utils/featureFlags.js';
 
 export interface IncomeRegisterProps {
   selectedStation: { id: string; name?: string; settings?: Record<string, unknown> } | null;
@@ -375,11 +374,11 @@ const IncomeReportRegister: React.FC<IncomeRegisterProps> = ({ selectedStation }
   );
 };
 
-/** R13 Income Report once `reports.wave6` + `reports.view`. */
+/** R13 Income Report (requires `reports.view`). */
 export const IncomeRegister: React.FC<IncomeRegisterProps> = ({
   selectedStation,
   canViewReports = true,
 }) => {
-  if (!isFeatureEnabled('reports.wave6') || !canViewReports) return null;
+  if (!canViewReports) return null;
   return <IncomeReportRegister selectedStation={selectedStation} />;
 };

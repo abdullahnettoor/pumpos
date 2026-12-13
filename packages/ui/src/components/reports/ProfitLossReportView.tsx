@@ -305,7 +305,7 @@ function makeColumns(nowLabel: string, prevLabel: string): TableColumn<DisplayRo
 }
 
 /**
- * R16 Profit & Loss statement screen (behind `reports.wave6`, Owner-only).
+ * R16 Profit & Loss statement screen (Owner-only).
  *
  * Every figure, comparison change, and margin ratio is composed server-side by
  * `GET /reports/profit-loss` (`@pump/core`); this view only formats and renders.

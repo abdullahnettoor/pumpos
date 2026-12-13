@@ -8,35 +8,18 @@ import { reportsRouter } from './reports.js';
  * aggregate statement whatever the range or the history behind it, scoped to
  * the caller's organization and the station, and mapped to the wire without
  * any per-row work that grows with the data.
- *
- * The attendant route also runs the Product Capability check, which reads the
- * Organization's access (a fixed four selects, the same as every gated route);
- * the data read itself is the single `execute`.
  */
 
 const ORG = 'org-1';
 const STATION = 'st-1';
 
-function makeFakeDb(
-  row: unknown[],
-  grants: string[] = ['reports.attendant'],
-  stationSettings?: Record<string, unknown>,
-) {
+function makeFakeDb(row: unknown[], stationSettings?: Record<string, unknown>) {
   const counter = { selects: 0, executes: 0 };
   const statements: unknown[] = [];
-  // The four reads of one capability check; a fake shared by several requests cycles through them.
-  const accessReads: unknown[][] = [
-    [{ subscriptionPlan: 'CORE', subscriptionStatus: 'ACTIVE', accessUntil: null }],
-    [{ value: 1 }],
-    grants.map((capabilityKey) => ({ capabilityKey })),
-    [],
-  ];
   const db = {
     select: () => {
       counter.selects += 1;
-      const rows = stationSettings
-        ? [{ settings: stationSettings }]
-        : accessReads[(counter.selects - 1) % accessReads.length];
+      const rows = [{ settings: stationSettings ?? {} }];
       const builder: any = {
         from: () => builder,
         innerJoin: () => builder,
@@ -223,16 +206,7 @@ describe('GET /reports/insights/attendant-variance', () => {
     expect(text).toContain('LIMIT');
   });
 
-  it('refuses an Organization without the capability, whatever the Role, with no data read', async () => {
-    const { db, counter } = makeFakeDb(ATTENDANTS, []);
-    const res = await makeApp(db).request(url);
-    expect(res.status).toBe(403);
-    const body = (await res.json()) as any;
-    expect(body.error.code).toBe('CAPABILITY_NOT_ENTITLED');
-    expect(counter.executes).toBe(0);
-  });
-
-  it('refuses a Role that may not see the Attendant Handover Report even when entitled', async () => {
+  it('refuses a Role that may not see the Attendant Handover Report', async () => {
     for (const role of ['Staff', 'Attendant']) {
       const { db, counter } = makeFakeDb(ATTENDANTS);
       const res = await makeApp(db, role).request(url);
@@ -247,7 +221,7 @@ describe('GET /reports/insights/stock-loss', () => {
   const url = `/reports/insights/stock-loss?stationId=${STATION}&days=7`;
 
   it('uses the requested Station limit in the returned judgment', async () => {
-    const { db } = makeFakeDb(TANKS, [], { stock_variance_tolerance_pct: 0.1 });
+    const { db } = makeFakeDb(TANKS, { stock_variance_tolerance_pct: 0.1 });
     const response = await makeApp(db).request(url);
     const body = (await response.json()) as any;
     expect(response.status).toBe(200);

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it } from 'vite-plus/test';
 import { Hono } from 'hono';
 import { reportsRouter } from './reports.js';
 
@@ -48,27 +48,10 @@ function app(role = 'Owner') {
 }
 
 describe('GET /reports/cash-book R05 read budget', () => {
-  const previousFlags = process.env.FEATURE_FLAGS;
-  afterEach(() => {
-    if (previousFlags === undefined) delete process.env.FEATURE_FLAGS;
-    else process.env.FEATURE_FLAGS = previousFlags;
-  });
-
-  it('returns 404 while reports.wave5 is off', async () => {
-    delete process.env.FEATURE_FLAGS;
-    const { server } = app();
-    const response = await server.request(
-      `/reports/cash-book?stationId=${STATION}&from=2026-05-01&to=2026-05-31`,
-    );
-    expect(response.status).toBe(404);
-  });
-
   it('returns the Cash Book with one station-scoped read and no writes', async () => {
     const { server, calls } = app();
     const response = await server.request(
       `/reports/cash-book?stationId=${STATION}&from=2026-05-01&to=2026-05-31`,
-      undefined,
-      { FEATURE_FLAGS: 'reports.wave5' },
     );
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
@@ -85,8 +68,6 @@ describe('GET /reports/cash-book R05 read budget', () => {
     const { server } = app('Staff');
     const response = await server.request(
       `/reports/cash-book?stationId=${STATION}&from=2026-05-01&to=2026-05-31`,
-      undefined,
-      { FEATURE_FLAGS: 'reports.wave5' },
     );
     expect(response.status).toBe(403);
   });
@@ -95,8 +76,6 @@ describe('GET /reports/cash-book R05 read budget', () => {
     const { server, calls } = app();
     const response = await server.request(
       `/reports/cash-book?stationId=${STATION}&from=2026-02-31&to=2026-03-01`,
-      undefined,
-      { FEATURE_FLAGS: 'reports.wave5' },
     );
     expect(response.status).toBe(400);
     const body = (await response.json()) as { error: { code: string } };

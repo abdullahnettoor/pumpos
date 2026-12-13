@@ -802,8 +802,6 @@ describe.skipIf(!CONNECTION)('Organization boundaries against real Postgres (#71
     ['/transactions/vehicles/search?q=LOCAL', A.vehicle],
     ['/transactions/purchases', PURCHASE],
     ['/transactions/purchases/' + PURCHASE + '/items', B.product],
-    ['/transactions/sales/tax-register', '118'],
-    ['/transactions/purchases/gst-register', B.product],
     ['/transactions/supplier-payments', B.supplier],
     ['/transactions/collections', B.customer],
     ['/transactions/credit-sales', CREDIT],

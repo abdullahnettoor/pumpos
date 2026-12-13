@@ -1100,12 +1100,6 @@ export class CloudShiftService {
     return request<any>(`/dssr/daily/preview?stationId=${stationId}&date=${date}`);
   }
 
-  async getProfitLoss(stationId: string, from: string, to: string): Promise<ProfitLossReport> {
-    return request<ProfitLossReport>(
-      `/dssr/profit-loss?stationId=${stationId}&from=${from}&to=${to}`,
-    );
-  }
-
   /**
    * One month page of the Reports tab's Business Day list (Live / Draft /
    * Sealed) plus the week tiles. `month` is `YYYY-MM`; omit it for the month of
@@ -1151,7 +1145,7 @@ export class CloudShiftService {
     return request<AttendantHandoverReport>(`/reports/attendant-handovers?${query.toString()}`);
   }
 
-  /** Shift Cash Variance Report (R06, behind `reports.wave4`). */
+  /** Shift Cash Variance Report (R06). */
   async getShiftCashVarianceReport(
     filters: ShiftCashVarianceFilters & {
       stationId: string;
@@ -1171,7 +1165,7 @@ export class CloudShiftService {
     return request<ShiftCashVarianceReport>(`/reports/shift-cash-variance?${query.toString()}`);
   }
 
-  /** POS Collection & Reconciliation Report (R08, behind `reports.wave4`). */
+  /** POS Collection & Reconciliation Report (R08). */
   async getPosReconciliationReport(
     filters: PosReconciliationFilters & {
       stationId: string;
@@ -1190,7 +1184,7 @@ export class CloudShiftService {
     return request<PosReconciliationReport>(`/reports/pos-reconciliation?${query.toString()}`);
   }
 
-  /** GSTR-1 first version (R14, behind `reports.wave7`). */
+  /** GSTR-1 first version (R14). */
   async getGstr1Report(filters: Gstr1ReportQuery): Promise<Gstr1Report> {
     const query = new URLSearchParams({
       stationId: filters.stationId,
@@ -1200,7 +1194,7 @@ export class CloudShiftService {
     return request<Gstr1Report>(`/reports/gstr-1?${query.toString()}`);
   }
 
-  /** GSTR-3B first version (R15, behind `reports.wave7`). */
+  /** GSTR-3B first version (R15). */
   async getGstr3bReport(filters: Gstr3bReportQuery): Promise<Gstr3bReport> {
     const query = new URLSearchParams({
       stationId: filters.stationId,
@@ -1210,7 +1204,7 @@ export class CloudShiftService {
     return request<Gstr3bReport>(`/reports/gstr-3b?${query.toString()}`);
   }
 
-  /** Product-wise Purchases Report (R02, behind `reports.wave7`). */
+  /** Product-wise Purchases Report (R02). */
   async getProductPurchasesReport(
     filters: ProductPurchasesReportQuery,
   ): Promise<ProductPurchasesReport> {
@@ -1225,7 +1219,7 @@ export class CloudShiftService {
     return request<ProductPurchasesReport>(`/reports/product-purchases?${query.toString()}`);
   }
 
-  /** Expense Report (R12, behind `reports.wave6`). */
+  /** Expense Report (R12). */
   async getExpenseReport(filters: ExpenseReportQuery): Promise<ExpenseReport> {
     const query = new URLSearchParams({
       stationId: filters.stationId,
@@ -1238,7 +1232,7 @@ export class CloudShiftService {
     return request<ExpenseReport>(`/reports/expense?${query.toString()}`);
   }
 
-  /** Income Report (R13, behind `reports.wave6`). */
+  /** Income Report (R13). */
   async getIncomeReport(filters: IncomeReportQuery): Promise<IncomeReport> {
     const query = new URLSearchParams({
       stationId: filters.stationId,
@@ -1251,7 +1245,7 @@ export class CloudShiftService {
     return request<IncomeReport>(`/reports/income?${query.toString()}`);
   }
 
-  /** Profit & Loss statement report (R16, behind `reports.wave6`, Owner-only). */
+  /** Profit & Loss statement report (R16, Owner-only). */
   async getProfitLossReport(
     stationId: string,
     from: string,
@@ -1261,7 +1255,7 @@ export class CloudShiftService {
     return request<ProfitLossStatementReport>(`/reports/profit-loss?${query.toString()}`);
   }
 
-  /** Product-wise Sales report (R01, behind `reports.wave1`). */
+  /** Product-wise Sales report (R01). */
   async getProductSalesReport(filters: ProductSalesQuery): Promise<ProductSalesReport> {
     const query = new URLSearchParams({
       stationId: filters.stationId,
@@ -1276,7 +1270,7 @@ export class CloudShiftService {
     return request<ProductSalesReport>(`/reports/product-sales?${query.toString()}`);
   }
 
-  /** Stock Statement (period) report (R03, behind `reports.wave2`). */
+  /** Stock Statement (period) report (R03). */
   async getStockStatementReport(filters: StockStatementQuery): Promise<StockStatementReport> {
     const query = new URLSearchParams({
       stationId: filters.stationId,
@@ -1289,7 +1283,7 @@ export class CloudShiftService {
     return request<StockStatementReport>(`/reports/stock-statement?${query.toString()}`);
   }
 
-  /** Fuel Tank Stock & Variation Register (R04, behind `reports.wave2`). */
+  /** Fuel Tank Stock & Variation Register (R04). */
   async getTankVariationReport(filters: TankVariationQuery): Promise<TankVariationReport> {
     const query = new URLSearchParams({
       stationId: filters.stationId,
@@ -1745,36 +1739,6 @@ export class CloudTransactionService {
 
   async getPurchaseItems(purchaseId: string): Promise<any[]> {
     return request<any[]>(`/transactions/purchases/${purchaseId}/items`);
-  }
-
-  async getPurchaseGstRegister(from?: string, to?: string, stationId?: string): Promise<any[]> {
-    const qs = new URLSearchParams();
-    if (from) qs.set('from', from);
-    if (to) qs.set('to', to);
-    if (stationId) qs.set('stationId', stationId);
-    const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return request<any[]>(`/transactions/purchases/gst-register${suffix}`);
-  }
-
-  async getSalesTaxRegister(
-    params: { from?: string; to?: string; stationId?: string; taxCategory?: string } = {},
-  ): Promise<any[]> {
-    const qs = new URLSearchParams();
-    if (params.from) qs.set('from', params.from);
-    if (params.to) qs.set('to', params.to);
-    if (params.stationId) qs.set('stationId', params.stationId);
-    if (params.taxCategory) qs.set('taxCategory', params.taxCategory);
-    const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return request<any[]>(`/transactions/sales/tax-register${suffix}`);
-  }
-
-  async getIncomeGstRegister(from?: string, to?: string, stationId?: string): Promise<any[]> {
-    const qs = new URLSearchParams();
-    if (from) qs.set('from', from);
-    if (to) qs.set('to', to);
-    if (stationId) qs.set('stationId', stationId);
-    const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return request<any[]>(`/transactions/income/gst-register${suffix}`);
   }
 
   async getCollections(): Promise<any[]> {
@@ -2428,48 +2392,6 @@ export interface StationMovements {
 }
 
 /** GET /finance/cash-book — one ledger entry on the requested date. */
-/** GET /dssr/profit-loss — composed server-side (core composeProfitLoss). */
-export interface ProfitLossFigures {
-  revenueFuel: number;
-  revenueMerch: number;
-  revenue: number;
-  cogsFuel: number;
-  cogsMerch: number;
-  cogs: number;
-  grossMargin: number;
-  directExpenses: number;
-  indirectExpenses: number;
-  directIncome: number;
-  indirectIncome: number;
-  grossProfit: number;
-  expenses: number;
-  otherIncome: number;
-  netProfit: number;
-}
-export interface ProfitLossDay extends ProfitLossFigures {
-  date: string;
-  live: boolean;
-  hasSales: boolean;
-}
-export interface ProfitLossProductMargin {
-  productId: string;
-  name: string;
-  code: string;
-  kind: string;
-  quantity: number;
-  revenue: number;
-  cogs: number;
-  margin: number;
-  marginPct: number;
-}
-export interface ProfitLossReport {
-  from: string;
-  to: string;
-  days: ProfitLossDay[];
-  totals: ProfitLossFigures & { marginPct: number };
-  byProduct: ProfitLossProductMargin[];
-}
-
 export interface DailyCashBookEntry {
   id: string;
   direction: 'in' | 'out';

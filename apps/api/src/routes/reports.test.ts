@@ -7,10 +7,8 @@ import { reportsRouter } from './reports.js';
 /**
  * The wire contract of the Attendant Handover Report.
  *
- * Two axes refuse independently and must not be conflated: an Organization
- * without the `reports.attendant` Product Capability is refused with
- * CAPABILITY_NOT_ENTITLED whatever the caller's Role, and an Attendant or
- * Staff user of an entitled Organization is still refused with FORBIDDEN.
+ * Available on every plan; gated on the `reports.attendant` Role permission
+ * (Owner, Manager, Accountant — Attendant and Staff are refused with FORBIDDEN).
  */
 
 const HANDOVER_ROW = {
@@ -32,25 +30,13 @@ const HANDOVER_ROW = {
   testingVolume: '5.000',
 };
 
-/**
- * Serves the access reader's four reads (organization, station count, grants,
- * limit overrides) and then the report reader's single joined select.
- */
+/** Serves the report reader's selects (handovers, sales, credits). */
 function fakeDb(
-  grants: string[],
   handoverRows: unknown[] = [HANDOVER_ROW],
   saleRows: unknown[] = [],
   creditRows: unknown[] = [],
 ) {
-  const queue: unknown[][] = [
-    [{ subscriptionPlan: 'CORE', subscriptionStatus: 'ACTIVE', accessUntil: null }],
-    [{ value: 1 }],
-    grants.map((capabilityKey) => ({ capabilityKey })),
-    [],
-    handoverRows,
-    saleRows,
-    creditRows,
-  ];
+  const queue: unknown[][] = [handoverRows, saleRows, creditRows];
   return {
     select() {
       const rows = queue.shift() ?? [];
@@ -91,36 +77,15 @@ function makeApp(db: unknown, role = 'Owner') {
 const URL = '/reports/attendant-handovers?stationId=st-1&from=2026-03-01&to=2026-03-31';
 
 describe('GET /reports/attendant-handovers', () => {
-  it('keeps the existing report available with reports.wave4 off', async () => {
-    const res = await makeApp(fakeDb(['reports.attendant'])).request(URL);
+  it('serves GET /reports/attendant-variance unconditionally on every plan', async () => {
+    const res = await makeApp(fakeDb()).request(
+      '/reports/attendant-variance?stationId=st-1&from=2026-03-01&to=2026-03-31',
+    );
     expect(res.status).toBe(200);
   });
 
-  it('gates GET /reports/attendant-variance on reports.wave4', async () => {
-    const db = fakeDb(['reports.attendant']);
-    const hidden = await makeApp(db).request(
-      '/reports/attendant-variance?stationId=st-1&from=2026-03-01&to=2026-03-31',
-    );
-    expect(hidden.status).toBe(404);
-
-    const visible = await makeApp(fakeDb(['reports.attendant'])).request(
-      '/reports/attendant-variance?stationId=st-1&from=2026-03-01&to=2026-03-31',
-      undefined,
-      { FEATURE_FLAGS: 'reports.wave4' },
-    );
-    expect(visible.status).toBe(200);
-  });
-
-  it('refuses an Organization that was never granted the capability', async () => {
-    const res = await makeApp(fakeDb([])).request(URL);
-    expect(res.status).toBe(403);
-    const body = (await res.json()) as any;
-    expect(body.success).toBe(false);
-    expect(body.error.code).toBe('CAPABILITY_NOT_ENTITLED');
-  });
-
-  it('returns the report for an Organization holding the grant', async () => {
-    const res = await makeApp(fakeDb(['reports.attendant'])).request(URL);
+  it('returns the report for an entitled role', async () => {
+    const res = await makeApp(fakeDb()).request(URL);
     expect(res.status).toBe(200);
     const body = (await res.json()) as any;
     expect(body.success).toBe(true);
@@ -136,7 +101,7 @@ describe('GET /reports/attendant-handovers', () => {
   });
 
   it('rejects a malformed DU filter instead of sending it to Postgres', async () => {
-    const res = await makeApp(fakeDb(['reports.attendant'], [HANDOVER_ROW])).request(
+    const res = await makeApp(fakeDb([HANDOVER_ROW])).request(
       `${URL}&duId=not-a-uuid&nonZeroOnly=true`,
     );
     expect(res.status).toBe(400);
@@ -158,9 +123,9 @@ describe('GET /reports/attendant-handovers', () => {
       duName: 'DU 2',
       varianceAmount: '-40.00',
     };
-    const res = await makeApp(
-      fakeDb(['reports.attendant'], [HANDOVER_ROW, balanced, otherDU]),
-    ).request(`${URL}&duId=${DU1}&nonZeroOnly=true`);
+    const res = await makeApp(fakeDb([HANDOVER_ROW, balanced, otherDU])).request(
+      `${URL}&duId=${DU1}&nonZeroOnly=true`,
+    );
     expect(res.status).toBe(200);
     const body = (await res.json()) as any;
     expect(body.data.variance).toMatchObject({
@@ -176,7 +141,6 @@ describe('GET /reports/attendant-handovers', () => {
   it('reports the sales components separately for an attendant', async () => {
     const res = await makeApp(
       fakeDb(
-        ['reports.attendant'],
         [HANDOVER_ROW],
         [
           { shiftId: 'sh-1', attendantId: 'att-1', captureMechanism: 'POS', totalAmount: '400.00' },
@@ -202,7 +166,6 @@ describe('GET /reports/attendant-handovers', () => {
   it('carries the per-customer credit breakdown onto the wire', async () => {
     const res = await makeApp(
       fakeDb(
-        ['reports.attendant'],
         [HANDOVER_ROW],
         [],
         [
@@ -270,20 +233,20 @@ describe('GET /reports/attendant-handovers', () => {
     expect(shift.creditSales).toBe(1000);
   });
 
-  it.each(['Attendant', 'Staff'])('refuses a %s of an entitled Organization', async (role) => {
-    const res = await makeApp(fakeDb(['reports.attendant']), role).request(URL);
+  it.each(['Attendant', 'Staff'])('refuses a %s with FORBIDDEN', async (role) => {
+    const res = await makeApp(fakeDb(), role).request(URL);
     expect(res.status).toBe(403);
     const body = (await res.json()) as any;
     expect(body.error.code).toBe('FORBIDDEN');
   });
 
-  it.each(['Manager', 'Accountant'])('admits a %s of an entitled Organization', async (role) => {
-    const res = await makeApp(fakeDb(['reports.attendant']), role).request(URL);
+  it.each(['Manager', 'Accountant'])('admits a %s', async (role) => {
+    const res = await makeApp(fakeDb(), role).request(URL);
     expect(res.status).toBe(200);
   });
 
   it('rejects a request with no station to authorize against', async () => {
-    const res = await makeApp(fakeDb(['reports.attendant'])).request(
+    const res = await makeApp(fakeDb()).request(
       '/reports/attendant-handovers?from=2026-03-01&to=2026-03-31',
     );
     expect(res.status).toBe(400);
@@ -292,13 +255,11 @@ describe('GET /reports/attendant-handovers', () => {
   });
 
   it('rejects a malformed or inverted date range', async () => {
-    const missing = await makeApp(fakeDb(['reports.attendant'])).request(
-      '/reports/attendant-handovers?stationId=st-1',
-    );
+    const missing = await makeApp(fakeDb()).request('/reports/attendant-handovers?stationId=st-1');
     expect(missing.status).toBe(400);
     expect(((await missing.json()) as any).error.code).toBe('VALIDATION_ERROR');
 
-    const inverted = await makeApp(fakeDb(['reports.attendant'])).request(
+    const inverted = await makeApp(fakeDb()).request(
       '/reports/attendant-handovers?stationId=st-1&from=2026-03-31&to=2026-03-01',
     );
     expect(inverted.status).toBe(400);
@@ -306,7 +267,7 @@ describe('GET /reports/attendant-handovers', () => {
   });
 
   it('returns an empty attendant list when the range holds no closed-shift handovers', async () => {
-    const res = await makeApp(fakeDb(['reports.attendant'], [])).request(URL);
+    const res = await makeApp(fakeDb([])).request(URL);
     expect(res.status).toBe(200);
     const body = (await res.json()) as any;
     expect(body.data.attendants).toEqual([]);

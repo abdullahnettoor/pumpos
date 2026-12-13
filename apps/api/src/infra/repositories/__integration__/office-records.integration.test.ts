@@ -9,7 +9,7 @@ import { schema, type DbClient } from '@pump/db';
 import { defaultPermissionsFor } from '@pump/shared';
 import { transactionsRouter } from '../../../routes/transactions.js';
 import { financeRouter } from '../../../routes/finance.js';
-import { dssrRouter } from '../../../routes/dssr.js';
+import { reportsRouter } from '../../../routes/reports.js';
 
 /**
  * Office Records against a real Postgres (ADR 0005, #273 / #275 / #276).
@@ -122,7 +122,7 @@ describe.skipIf(!CONNECTION)('Office Records against real Postgres (ADR 0005)', 
     });
     a.route('/transactions', transactionsRouter);
     a.route('/finance', financeRouter);
-    a.route('/dssr', dssrRouter);
+    a.route('/reports', reportsRouter);
     app = a as unknown as Hono;
   }, 60_000);
 
@@ -677,10 +677,9 @@ describe.skipIf(!CONNECTION)('Office Records against real Postgres (ADR 0005)', 
   });
 
   it('composes the period P&L server-side: expenses by entry date (ADR 0005)', async () => {
-    const r = await get(`/dssr/profit-loss?stationId=${STATION}&from=2026-03-01&to=2026-03-31`);
-    const day15 = r.data.days.find((d: any) => d.date === '2026-03-15');
-    expect(day15).toMatchObject({ expenses: 250, otherIncome: 0 });
-    expect(r.data.totals.expenses).toBe(250);
+    const r = await get(`/reports/profit-loss?stationId=${STATION}&from=2026-03-01&to=2026-03-31`);
+    expect(r.data.totals.direct.now + r.data.totals.indirect.now).toBe(250);
+    expect(r.data.totals.income.now).toBe(0);
   });
 
   it('reclassifies past office items using the current head Type', async () => {
@@ -743,15 +742,13 @@ describe.skipIf(!CONNECTION)('Office Records against real Postgres (ADR 0005)', 
       amount: '50',
       fundingAccountId: PETTY,
     });
-    const url = `/dssr/profit-loss?stationId=${STATION}&from=2026-02-01&to=2026-02-01`;
+    const url = `/reports/profit-loss?stationId=${STATION}&from=2026-02-01&to=2026-02-01`;
     const before = await get(url);
     expect(before.data.totals).toMatchObject({
-      directExpenses: 100,
-      indirectExpenses: 200,
-      directIncome: 50,
-      indirectIncome: 0,
-      grossProfit: -50,
-      netProfit: -250,
+      direct: { now: 100 },
+      indirect: { now: 200 },
+      income: { now: 50 },
+      net: { now: -250 },
     });
     await db
       .update(schema.expenseCategories)
@@ -763,12 +760,10 @@ describe.skipIf(!CONNECTION)('Office Records against real Postgres (ADR 0005)', 
       .where(eq(schema.incomeCategories.id, incomeHead.id));
     const after = await get(url);
     expect(after.data.totals).toMatchObject({
-      directExpenses: 0,
-      indirectExpenses: 300,
-      directIncome: 0,
-      indirectIncome: 50,
-      grossProfit: 0,
-      netProfit: -250,
+      direct: { now: 0 },
+      indirect: { now: 300 },
+      income: { now: 50 },
+      net: { now: -250 },
     });
   });
 });

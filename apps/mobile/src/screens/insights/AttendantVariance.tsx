@@ -1,11 +1,14 @@
 import React from 'react';
-import { ATTENDANT_REPORT_CAPABILITY, type InsightsRangeDays } from '@pump/shared';
-import { CapabilityGate, useInsightsAttendantVariance } from '@pump/ui';
+import type { InsightsRangeDays } from '@pump/shared';
+import { useInsightsAttendantVariance } from '@pump/ui';
 import { attendantBars, attendantNote } from '../../lib/insights/blocks.js';
 import { Avatar, ListGroup, TONE_TEXT } from '../../ui/index.js';
 import { BlockFrame } from './BlockFrame.js';
 
-const Block: React.FC<{ stationId: string; days: InsightsRangeDays }> = ({ stationId, days }) => {
+export const AttendantVariance: React.FC<{ stationId: string; days: InsightsRangeDays }> = ({
+  stationId,
+  days,
+}) => {
   const q = useInsightsAttendantVariance(stationId, days);
   const rows = q.data ?? [];
   const bars = attendantBars(rows);
@@ -60,16 +63,3 @@ const Block: React.FC<{ stationId: string; days: InsightsRangeDays }> = ({ stati
     </BlockFrame>
   );
 };
-
-/**
- * Gated on the `reports.attendant` Product Capability, like the Attendant
- * Handover Report: hidden (and never fetched) unless the Organization has it.
- * The server refuses the read the same way, so this is presentation, not the guard.
- */
-export const AttendantVariance: React.FC<{ stationId: string; days: InsightsRangeDays }> = (
-  props,
-) => (
-  <CapabilityGate capability={ATTENDANT_REPORT_CAPABILITY} upgrade={null}>
-    <Block {...props} />
-  </CapabilityGate>
-);

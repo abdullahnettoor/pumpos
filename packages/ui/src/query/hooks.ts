@@ -65,7 +65,6 @@ import type {
   FuelPrice,
   FundingAccount,
   FinancialAccountRow,
-  ProfitLossReport,
   SupplierPaymentRow,
 } from '../services/cloud.js';
 import type {
@@ -504,18 +503,10 @@ export const queryKeys = {
   invoices: (stationId: string, from: string, to: string) =>
     ['invoices', stationId, from, to] as const,
   sales: (stationId: string, from: string, to: string) => ['sales', stationId, from, to] as const,
-  salesTaxRegister: (stationId: string, from: string, to: string) =>
-    ['sales-tax-register', stationId, from, to] as const,
-  purchaseGstRegister: (from: string, to: string) => ['purchase-gst-register', from, to] as const,
-  incomeGstRegister: (stationId: string, from: string, to: string) =>
-    ['income-gst-register', stationId, from, to] as const,
   financialAccounts: (stationId: string) => ['financial-accounts', stationId] as const,
   /** Accounts an Office Record may use (no balances) — semi tier, persisted. */
   fundingAccounts: (stationId: string) => ['funding-accounts', stationId] as const,
   fundingAccountsAll: () => ['funding-accounts'] as const,
-  profitLoss: (stationId: string, from: string, to: string) =>
-    ['profit-loss', stationId, from, to] as const,
-  profitLossAll: () => ['profit-loss'] as const,
   profitLossReportPrefix: () => ['profit-loss-report'] as const,
   profitLossReport: (stationId: string, from: string, to: string) =>
     ['profit-loss-report', stationId, from, to] as const,
@@ -1014,63 +1005,6 @@ export function useSales(
     queryKey: queryKeys.sales(params.stationId ?? '', params.from ?? '', params.to ?? ''),
     queryFn: () =>
       txService.getSales({ stationId: params.stationId!, from: params.from, to: params.to }),
-    enabled: !!params.stationId,
-    ...TIER.operational,
-    ...options,
-  });
-}
-
-/** T5 — output-tax register (GST on merchandise + VAT on fuel) for a period. */
-export function useSalesTaxRegister(
-  params: { stationId?: string | null; from?: string; to?: string },
-  options?: Options<any[]>,
-) {
-  return useQuery({
-    queryKey: queryKeys.salesTaxRegister(
-      params.stationId ?? '',
-      params.from ?? '',
-      params.to ?? '',
-    ),
-    queryFn: () =>
-      txService.getSalesTaxRegister({
-        stationId: params.stationId!,
-        from: params.from,
-        to: params.to,
-      }),
-    enabled: !!params.stationId,
-    ...TIER.operational,
-    ...options,
-  });
-}
-
-/** Input GST on purchases for a period. */
-export function usePurchaseGstRegister(
-  params: { from?: string; to?: string },
-  stationId: string,
-  options?: Options<any[]>,
-) {
-  return useQuery({
-    queryKey: [...queryKeys.purchaseGstRegister(params.from ?? '', params.to ?? ''), stationId],
-    queryFn: () =>
-      txService.getPurchaseGstRegister(params.from || undefined, params.to || undefined, stationId),
-    ...TIER.operational,
-    ...options,
-  });
-}
-
-/** FI4 — GST collected on other/indirect income for a period. */
-export function useIncomeGstRegister(
-  params: { stationId?: string | null; from?: string; to?: string },
-  options?: Options<any[]>,
-) {
-  return useQuery({
-    queryKey: queryKeys.incomeGstRegister(
-      params.stationId ?? '',
-      params.from ?? '',
-      params.to ?? '',
-    ),
-    queryFn: () =>
-      txService.getIncomeGstRegister(params.from, params.to, params.stationId ?? undefined),
     enabled: !!params.stationId,
     ...TIER.operational,
     ...options,
@@ -1737,23 +1671,7 @@ export function useDailyDssrPreview(
   });
 }
 
-/** Period P&L (ADR 0005), computed server-side. Operational tier. */
-export function useProfitLoss(
-  stationId: string | null | undefined,
-  from: string,
-  to: string,
-  options?: Options<ProfitLossReport>,
-) {
-  return useQuery({
-    queryKey: queryKeys.profitLoss(stationId ?? '', from, to),
-    queryFn: () => shiftService.getProfitLoss(stationId!, from, to),
-    enabled: !!stationId && !!from && !!to,
-    staleTime: TIER.operational.staleTime,
-    ...options,
-  });
-}
-
-/** R16 Profit & Loss statement report (Wave 6), computed server-side. Operational tier. */
+/** R16 Profit & Loss statement report, computed server-side. Operational tier. */
 export function useProfitLossReport(
   stationId: string | null | undefined,
   from: string,
@@ -2415,7 +2333,6 @@ export function useInvalidateOperational() {
     const inv = (queryKey: readonly unknown[]) =>
       qc.invalidateQueries({ queryKey }, { throwOnError: !!opts?.throwOnError });
     const invalidations = [
-      inv(['purchase-gst-register']),
       inv(['shift-status']),
       inv(['business-day-status']),
       inv(['shift-summaries']),
@@ -2496,7 +2413,6 @@ export function useInvalidateOperational() {
       inv(['account-ledger']),
       inv(queryKeys.financeMovementsPrefix()),
       inv(queryKeys.dailyCashBookPrefix()),
-      inv(queryKeys.profitLossAll()),
       inv(queryKeys.profitLossReportPrefix()),
       inv(['money-movements']),
       // Suppliers carry computed payable balances that move with purchases/payments,

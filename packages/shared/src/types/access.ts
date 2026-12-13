@@ -18,7 +18,6 @@ export type ProductPlanKey = 'CORE' | 'PRO' | 'PRO_PLUS';
  * resolution) still lives in the core registry — only the key is shared, so a
  * client gate and a server guard cannot drift apart on the string itself.
  */
-export const ATTENDANT_REPORT_CAPABILITY = 'reports.attendant';
 
 /** An Attendant recording their own handover from the phone (#649). */
 export const ATTENDANT_PHONE_HANDOVER_CAPABILITY = 'handover.attendant_phone';

@@ -35,13 +35,10 @@ import type { NavIntent } from '../nav-intent/store.js';
 import { DsrListPanel } from './reports/DsrListPanel.js';
 import { ExpenseRegister } from './reports/ExpenseRegister.js';
 import { IncomeRegister } from './reports/IncomeRegister.js';
-import { LedgersReport } from './reports/LedgersReport.js';
 import { InvoicesPanel } from './reports/InvoicesPanel.js';
-import { GstReport } from './reports/gst/GstReport.js';
 import { Gstr1Panel } from './reports/Gstr1Panel.js';
 import { Gstr3bPanel } from './reports/Gstr3bPanel.js';
 import { ReportsNav, type ReportsNavGroup, type ReportsNavItem } from './reports/ReportsNav.js';
-import { ProfitLossView } from './reports/ProfitLossView.js';
 import { ProfitLossReportView } from './reports/ProfitLossReportView.js';
 import { AttendantHandoverReportPanel } from './reports/AttendantHandoverReportPanel.js';
 import { PosReconciliationPanel } from './reports/PosReconciliationPanel.js';
@@ -57,14 +54,7 @@ import { TankVariationPanel } from './reports/TankVariationPanel.js';
 import { DebtorsAgeingPanel } from './reports/DebtorsAgeingPanel.js';
 import { CreditorsAgeingPanel } from './reports/CreditorsAgeingPanel.js';
 import { DailyDebtorsPayablesPanel } from './reports/DailyDebtorsPayablesPanel.js';
-import { useAccess } from '../query/hooks.js';
-import {
-  lockedFeatureLocked,
-  lockedFeatureState,
-  lockedFeatureVisible,
-} from '../access/lockedFeatureState.js';
-import { ATTENDANT_REPORT_CAPABILITY, can, resolveBusinessDate } from '@pump/shared';
-import { isFeatureEnabled } from '../utils/featureFlags.js';
+import { can, resolveBusinessDate } from '@pump/shared';
 import { useRunTask } from '../utils/runTask.js';
 import { officeSubmitKeys } from '../office-records/submitKeys.js';
 import { dailyDssrPreviewQuery, invalidateAfterDssrGenerate } from '../query/hooks.js';
@@ -83,8 +73,7 @@ interface ReportsOverviewProps {
 
 /**
  * Reports, grouped (#540). The Daily cash book moved to Accounts and Report
- * templates to Station; GST is one report (sales · purchases · income) and
- * Ledgers holds the party ledger and the cash & bank period view.
+ * templates to Station.
  */
 type ReportsTab =
   | 'daily-dssr'
@@ -100,12 +89,10 @@ type ReportsTab =
   | 'ledger-report'
   | 'decantations'
   | 'pnl'
-  | 'ledger'
   | 'debtors-ageing'
   | 'creditors-ageing'
   | 'daily-debtors-payables'
   | 'invoices'
-  | 'gst'
   | 'gstr-1'
   | 'gstr-3b'
   | 'expense-register'
@@ -114,7 +101,6 @@ type ReportsTab =
 export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   selectedStation,
   userRole,
-  onNavigate,
   route,
   onRouteChange,
 }) => {
@@ -126,41 +112,24 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
 
   const [selectedTab, setSelectedTab] = useState<ReportsTab>('daily-dssr');
   // One decision drives both the tab and its panel, so they cannot disagree.
-  const { data: access } = useAccess();
-  const attendantReport = lockedFeatureState(access, ATTENDANT_REPORT_CAPABILITY);
   const canViewReports = can(principalFor(userRole), 'reports.view');
-  const showProductSales = isFeatureEnabled('reports.wave1') && canViewReports;
-  const showGstr1 = isFeatureEnabled('reports.wave7') && canViewReports;
-  const showGstr3b =
-    isFeatureEnabled('reports.wave7') &&
-    canViewReports &&
-    can(principalFor(userRole), 'purchases.viewCosts');
-  const showProductPurchases =
-    isFeatureEnabled('reports.wave7') &&
-    canViewReports &&
-    can(principalFor(userRole), 'purchases.viewCosts');
-  const showStockStatement = isFeatureEnabled('reports.wave2') && canViewReports;
-  const showTankVariation = isFeatureEnabled('reports.wave2') && canViewReports;
-  const showShiftCashVariance = isFeatureEnabled('reports.wave4') && canViewReports;
-  const showPosReconciliation = isFeatureEnabled('reports.wave4') && canViewReports;
-  const showCashBook = isFeatureEnabled('reports.wave5') && canViewReports;
-  const showDayBook = isFeatureEnabled('reports.wave5') && canViewReports;
-  const showLedgerReport = isFeatureEnabled('reports.wave5') && canViewReports;
-  const wave6ReportsEnabled = isFeatureEnabled('reports.wave6');
+  const canViewCosts = can(principalFor(userRole), 'purchases.viewCosts');
   const canViewProfitLoss = can(principalFor(userRole), 'finance.viewProfitLoss');
-  const showExpenseReport = wave6ReportsEnabled && canViewReports;
-  const showIncomeReport = wave6ReportsEnabled && canViewReports;
-  const showProfitLossReport = wave6ReportsEnabled && canViewProfitLoss;
-  const showExpenseRegister = !wave6ReportsEnabled || canViewReports;
-  /*
-   * Two axes, as the server checks them. The Role must allow it, or the tab
-   * would 403 on click. A locked report still shows, with a lock (#605): the
-   * panel renders the locked-feature screen — the plan and Contact us for an
-   * Owner or Manager, whom to ask for anyone else. `hidden` (access unknown)
-   * shows nothing at all.
-   */
-  const showAttendantReport =
-    can(principalFor(userRole), 'reports.attendant') && lockedFeatureVisible(attendantReport);
+  const showProductSales = canViewReports;
+  const showGstr1 = canViewReports;
+  const showGstr3b = canViewReports && canViewCosts;
+  const showProductPurchases = canViewReports && canViewCosts;
+  const showStockStatement = canViewReports;
+  const showTankVariation = canViewReports;
+  const showShiftCashVariance = canViewReports;
+  const showPosReconciliation = canViewReports;
+  const showCashBook = canViewReports;
+  const showDayBook = canViewReports;
+  const showLedgerReport = canViewReports;
+  const showExpenseReport = canViewReports;
+  const showIncomeReport = canViewReports;
+  const showProfitLossReport = canViewProfitLoss;
+  const showAttendantReport = can(principalFor(userRole), 'reports.attendant');
   const { intent, token: intentToken } = useNavIntentEntry();
   const routeProductSales = !!route && parseProductSalesRoute(route) !== null;
   const routeProductPurchases = !!route && parseProductPurchasesRoute(route) !== null;
@@ -199,52 +168,49 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
 
   const activeTab: ReportsTab = intent?.openDssrDate
     ? 'daily-dssr'
-    : intent?.openReportsTab === 'gst'
-      ? 'gst'
-      : routeGstr1 && showGstr1
-        ? 'gstr-1'
-        : routeGstr3b && showGstr3b
-          ? 'gstr-3b'
-          : routeProductPurchases && showProductPurchases
-            ? 'product-purchases'
-            : routeProductSales && showProductSales
-              ? 'product-sales'
-              : routeStockStatement && showStockStatement
-                ? 'stock-statement'
-                : routeTankVariation && showTankVariation
-                  ? 'tank-variation'
-                  : routeShiftCashVariance && showShiftCashVariance
-                    ? 'shift-cash-variance'
-                    : routePosReconciliation && showPosReconciliation
-                      ? 'pos-reconciliation'
-                      : routeCashBook && showCashBook
-                        ? 'cash-book'
-                        : routeExpenseReport && showExpenseReport
-                          ? 'expense-register'
-                          : routeIncomeReport && showIncomeReport
-                            ? 'income-register'
-                            : routeProfitLossReport && showProfitLossReport
-                              ? 'pnl'
-                              : routeLedgerReport && showLedgerReport
-                                ? 'ledger-report'
-                                : (selectedTab === 'product-sales' && !showProductSales) ||
-                                    (selectedTab === 'product-purchases' &&
-                                      !showProductPurchases) ||
-                                    (selectedTab === 'gstr-1' && !showGstr1) ||
-                                    (selectedTab === 'gstr-3b' && !showGstr3b) ||
-                                    (selectedTab === 'stock-statement' && !showStockStatement) ||
-                                    (selectedTab === 'tank-variation' && !showTankVariation) ||
-                                    (selectedTab === 'shift-cash-variance' &&
-                                      !showShiftCashVariance) ||
-                                    (selectedTab === 'pos-reconciliation' &&
-                                      !showPosReconciliation) ||
-                                    (selectedTab === 'cash-book' && !showCashBook) ||
-                                    (selectedTab === 'day-book' && !showDayBook) ||
-                                    (selectedTab === 'expense-register' && !showExpenseRegister) ||
-                                    (selectedTab === 'income-register' && !showIncomeReport) ||
-                                    (selectedTab === 'ledger-report' && !showLedgerReport)
-                                  ? 'daily-dssr'
-                                  : selectedTab;
+    : routeGstr1 && showGstr1
+      ? 'gstr-1'
+      : routeGstr3b && showGstr3b
+        ? 'gstr-3b'
+        : routeProductPurchases && showProductPurchases
+          ? 'product-purchases'
+          : routeProductSales && showProductSales
+            ? 'product-sales'
+            : routeStockStatement && showStockStatement
+              ? 'stock-statement'
+              : routeTankVariation && showTankVariation
+                ? 'tank-variation'
+                : routeShiftCashVariance && showShiftCashVariance
+                  ? 'shift-cash-variance'
+                  : routePosReconciliation && showPosReconciliation
+                    ? 'pos-reconciliation'
+                    : routeCashBook && showCashBook
+                      ? 'cash-book'
+                      : routeExpenseReport && showExpenseReport
+                        ? 'expense-register'
+                        : routeIncomeReport && showIncomeReport
+                          ? 'income-register'
+                          : routeProfitLossReport && showProfitLossReport
+                            ? 'pnl'
+                            : routeLedgerReport && showLedgerReport
+                              ? 'ledger-report'
+                              : (selectedTab === 'product-sales' && !showProductSales) ||
+                                  (selectedTab === 'product-purchases' && !showProductPurchases) ||
+                                  (selectedTab === 'gstr-1' && !showGstr1) ||
+                                  (selectedTab === 'gstr-3b' && !showGstr3b) ||
+                                  (selectedTab === 'stock-statement' && !showStockStatement) ||
+                                  (selectedTab === 'tank-variation' && !showTankVariation) ||
+                                  (selectedTab === 'shift-cash-variance' &&
+                                    !showShiftCashVariance) ||
+                                  (selectedTab === 'pos-reconciliation' &&
+                                    !showPosReconciliation) ||
+                                  (selectedTab === 'cash-book' && !showCashBook) ||
+                                  (selectedTab === 'day-book' && !showDayBook) ||
+                                  (selectedTab === 'expense-register' && !showExpenseReport) ||
+                                  (selectedTab === 'income-register' && !showIncomeReport) ||
+                                  (selectedTab === 'ledger-report' && !showLedgerReport)
+                                ? 'daily-dssr'
+                                : selectedTab;
   const setActiveTab = (tab: ReportsTab) => {
     clearNavIntent();
     setSelectedTab(tab);
@@ -397,7 +363,6 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
                 id: 'attendant-handovers',
                 label: 'Attendant handovers',
                 concept: 'attendant-handovers',
-                locked: lockedFeatureLocked(attendantReport),
               } satisfies ReportsNavItem<ReportsTab>,
             ]
           : []),
@@ -478,7 +443,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
           ? [
               {
                 id: 'ledger-report',
-                label: 'Ledger Report',
+                label: 'Ledgers',
                 concept: 'ledgers',
               } satisfies ReportsNavItem<ReportsTab>,
             ]
@@ -492,28 +457,23 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
               } satisfies ReportsNavItem<ReportsTab>,
             ]
           : []),
-        { id: 'ledger', label: 'Ledgers', concept: 'ledgers' },
-        ...(isFeatureEnabled('reports.wave3')
+        {
+          id: 'debtors-ageing',
+          label: 'Sundry debtors',
+          concept: 'ledgers',
+        } satisfies ReportsNavItem<ReportsTab>,
+        {
+          id: 'creditors-ageing',
+          label: 'Sundry creditors',
+          concept: 'ledgers',
+        } satisfies ReportsNavItem<ReportsTab>,
+        ...(can(principalFor(userRole), 'accounts.manage')
           ? [
               {
-                id: 'debtors-ageing',
-                label: 'Sundry debtors',
+                id: 'daily-debtors-payables',
+                label: 'Debtors & payables',
                 concept: 'ledgers',
               } satisfies ReportsNavItem<ReportsTab>,
-              {
-                id: 'creditors-ageing',
-                label: 'Sundry creditors',
-                concept: 'ledgers',
-              } satisfies ReportsNavItem<ReportsTab>,
-              ...(can(principalFor(userRole), 'accounts.manage')
-                ? [
-                    {
-                      id: 'daily-debtors-payables',
-                      label: 'Debtors & payables',
-                      concept: 'ledgers',
-                    } satisfies ReportsNavItem<ReportsTab>,
-                  ]
-                : []),
             ]
           : []),
         { id: 'invoices', label: 'Invoices', concept: 'invoices' },
@@ -522,7 +482,6 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
     {
       heading: 'Tax & registers',
       items: [
-        { id: 'gst', label: 'GST', concept: 'gst' },
         ...(showGstr1
           ? [
               {
@@ -541,11 +500,11 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
               } satisfies ReportsNavItem<ReportsTab>,
             ]
           : []),
-        ...(showExpenseRegister
+        ...(showExpenseReport
           ? [
               {
                 id: 'expense-register',
-                label: showExpenseReport ? 'Expense Report' : 'Expense register',
+                label: 'Expense Report',
                 concept: 'expense-register',
               } satisfies ReportsNavItem<ReportsTab>,
             ]
@@ -608,31 +567,18 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
             />
           )}
 
-          {activeTab === 'ledger' && (
-            <LedgersReport selectedStation={selectedStation} onNavigate={onNavigate} />
-          )}
+          {activeTab === 'debtors-ageing' && <DebtorsAgeingPanel station={selectedStation} />}
 
-          {activeTab === 'debtors-ageing' && isFeatureEnabled('reports.wave3') && (
-            <DebtorsAgeingPanel station={selectedStation} />
-          )}
-
-          {activeTab === 'creditors-ageing' && isFeatureEnabled('reports.wave3') && (
-            <CreditorsAgeingPanel station={selectedStation} />
-          )}
+          {activeTab === 'creditors-ageing' && <CreditorsAgeingPanel station={selectedStation} />}
 
           {activeTab === 'daily-debtors-payables' &&
-            isFeatureEnabled('reports.wave3') &&
             can(principalFor(userRole), 'accounts.manage') && (
               <DailyDebtorsPayablesPanel station={selectedStation} clock={clock} />
             )}
 
-          {activeTab === 'pnl' &&
-            canViewProfitLoss &&
-            (showProfitLossReport ? (
-              <ProfitLossReportView selectedStation={selectedStation} />
-            ) : (
-              <ProfitLossView selectedStation={selectedStation} />
-            ))}
+          {activeTab === 'pnl' && canViewProfitLoss && (
+            <ProfitLossReportView selectedStation={selectedStation} />
+          )}
 
           {activeTab === 'invoices' && (
             <InvoicesPanel selectedStation={selectedStation} userRole={userRole} />
@@ -644,21 +590,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
             <Gstr3bPanel selectedStation={selectedStation} />
           )}
 
-          {activeTab === 'gst' && (
-            <GstReport
-              selectedStation={selectedStation}
-              canViewPurchases={can(principalFor(userRole), 'purchases.viewCosts')}
-              initialView={intent?.openReportsTab === 'gst' ? intent.openGstView : undefined}
-              onViewChange={() => {
-                // Commit the durable half (we are on GST) before clearing the
-                // deep link that derived it — clearing alone falls back to DSSR.
-                setSelectedTab('gst');
-                clearNavIntent();
-              }}
-            />
-          )}
-
-          {activeTab === 'expense-register' && showExpenseRegister && (
+          {activeTab === 'expense-register' && showExpenseReport && (
             <ExpenseRegister selectedStation={selectedStation} canViewReports={canViewReports} />
           )}
 

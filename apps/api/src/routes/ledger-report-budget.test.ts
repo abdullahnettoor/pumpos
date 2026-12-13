@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it } from 'vite-plus/test';
 import { Hono } from 'hono';
 import { reportsRouter } from './reports.js';
 import { makeFakeDb } from './test-fakes.js';
@@ -45,20 +45,6 @@ function query(stationId = STATION, ledgerType = 'account', ledgerId = LEDGER) {
 }
 
 describe('GET /reports/ledger R11 read budget', () => {
-  const previousFlags = process.env.FEATURE_FLAGS;
-  afterEach(() => {
-    if (previousFlags === undefined) delete process.env.FEATURE_FLAGS;
-    else process.env.FEATURE_FLAGS = previousFlags;
-  });
-
-  it('returns 404 while reports.wave5 is off', async () => {
-    delete process.env.FEATURE_FLAGS;
-    const { server, counter } = app();
-    const response = await server.request(query());
-    expect(response.status).toBe(404);
-    expect(counter).toEqual({ selects: 0, executes: 0, inserts: 0, updates: 0, deletes: 0 });
-  });
-
   it('returns an opening, running, closing ledger with no writes', async () => {
     const { server, counter } = app(
       'Owner',
@@ -78,7 +64,7 @@ describe('GET /reports/ledger R11 read budget', () => {
         ],
       ],
     );
-    const response = await server.request(query(), undefined, { FEATURE_FLAGS: 'reports.wave5' });
+    const response = await server.request(query());
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
       success: boolean;
@@ -111,7 +97,7 @@ describe('GET /reports/ledger R11 read budget', () => {
       if (field === 'ledgerId') url = query(STATION, 'account', 'not-a-uuid');
       if (field === 'from') url = query().replace('from=2026-12-01', 'from=2026-02-31');
       if (field === 'to') url = query().replace('to=2026-12-31', 'to=2026-02-31');
-      const response = await server.request(url, undefined, { FEATURE_FLAGS: 'reports.wave5' });
+      const response = await server.request(url);
       expect(response.status).toBe(400);
       expect(
         counter.selects + counter.executes + counter.inserts + counter.updates + counter.deletes,
@@ -122,26 +108,20 @@ describe('GET /reports/ledger R11 read budget', () => {
   it('rejects a period whose start is after its end before reading', async () => {
     const { server, counter } = app();
     const url = query().replace('from=2026-12-01&to=2026-12-31', 'from=2026-12-02&to=2026-12-01');
-    const response = await server.request(url, undefined, { FEATURE_FLAGS: 'reports.wave5' });
+    const response = await server.request(url);
     expect(response.status).toBe(400);
     expect(counter.executes).toBe(0);
   });
 
   it('returns 403 for an unassigned foreign station', async () => {
     const { server } = app('Manager', [STATION]);
-    const response = await server.request(
-      query('33333333-3333-4333-8333-333333333333'),
-      undefined,
-      {
-        FEATURE_FLAGS: 'reports.wave5',
-      },
-    );
+    const response = await server.request(query('33333333-3333-4333-8333-333333333333'));
     expect(response.status).toBe(403);
   });
 
   it('returns 403 for roles without reports.view', async () => {
     const { server } = app('Staff');
-    const response = await server.request(query(), undefined, { FEATURE_FLAGS: 'reports.wave5' });
+    const response = await server.request(query());
     expect(response.status).toBe(403);
   });
 
@@ -149,9 +129,7 @@ describe('GET /reports/ledger R11 read budget', () => {
     'returns 403 for %s ledger when caller lacks purchases.viewCosts',
     async (ledgerType) => {
       const { server, counter } = app('Manager', [STATION], [], ['pages.reports', 'reports.view']);
-      const response = await server.request(query(STATION, ledgerType), undefined, {
-        FEATURE_FLAGS: 'reports.wave5',
-      });
+      const response = await server.request(query(STATION, ledgerType));
       expect(response.status).toBe(403);
       expect(counter.selects + counter.executes).toBe(0);
     },

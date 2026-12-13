@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it } from 'vite-plus/test';
 import { Hono } from 'hono';
 import { reportsRouter } from './reports.js';
 import { makeFakeDb } from './test-fakes.js';
@@ -36,26 +36,9 @@ function app(
 }
 
 describe('GET /reports/day-book R17 read budget', () => {
-  const previousFlags = process.env.FEATURE_FLAGS;
-  afterEach(() => {
-    if (previousFlags === undefined) delete process.env.FEATURE_FLAGS;
-    else process.env.FEATURE_FLAGS = previousFlags;
-  });
-
-  it('returns 404 while reports.wave5 is off', async () => {
-    delete process.env.FEATURE_FLAGS;
-    const { server } = app();
-    const response = await server.request(`/reports/day-book?stationId=${STATION}&date=2026-12-11`);
-    expect(response.status).toBe(404);
-  });
-
   it('returns the Day Book with station-scoped reads and no writes', async () => {
     const { server, counter } = app();
-    const response = await server.request(
-      `/reports/day-book?stationId=${STATION}&date=2026-12-11`,
-      undefined,
-      { FEATURE_FLAGS: 'reports.wave5' },
-    );
+    const response = await server.request(`/reports/day-book?stationId=${STATION}&date=2026-12-11`);
     expect(response.status).toBe(200);
     const body = (await response.json()) as { success: boolean; data: { date: string } };
     expect(body).toMatchObject({ success: true, data: { date: '2026-12-11' } });
@@ -64,11 +47,7 @@ describe('GET /reports/day-book R17 read budget', () => {
 
   it('rejects impossible dates before reading', async () => {
     const { server, counter } = app();
-    const response = await server.request(
-      `/reports/day-book?stationId=${STATION}&date=2026-02-31`,
-      undefined,
-      { FEATURE_FLAGS: 'reports.wave5' },
-    );
+    const response = await server.request(`/reports/day-book?stationId=${STATION}&date=2026-02-31`);
     expect(response.status).toBe(400);
     expect(counter.selects + counter.executes).toBe(0);
     expect(counter.inserts + counter.updates + counter.deletes).toBe(0);
@@ -79,8 +58,6 @@ describe('GET /reports/day-book R17 read budget', () => {
     const accountId = '33333333-3333-4333-8333-333333333333';
     const response = await server.request(
       `/reports/day-book?stationId=${STATION}&date=2026-12-11&accountId=${accountId}`,
-      undefined,
-      { FEATURE_FLAGS: 'reports.wave5' },
     );
     expect(response.status).toBe(200);
     expect(counter).toEqual({ selects: 1, executes: 1, inserts: 0, updates: 0, deletes: 0 });
@@ -90,8 +67,6 @@ describe('GET /reports/day-book R17 read budget', () => {
     const { server } = app();
     const response = await server.request(
       `/reports/day-book?stationId=${STATION}&date=2026-12-11&voucherType=Nope`,
-      undefined,
-      { FEATURE_FLAGS: 'reports.wave5' },
     );
     expect(response.status).toBe(400);
   });
@@ -101,8 +76,6 @@ describe('GET /reports/day-book R17 read budget', () => {
     const foreignStation = '33333333-3333-4333-8333-333333333333';
     const response = await server.request(
       `/reports/day-book?stationId=${foreignStation}&date=2026-12-11`,
-      undefined,
-      { FEATURE_FLAGS: 'reports.wave5' },
     );
     expect(response.status).toBe(403);
   });
@@ -139,11 +112,7 @@ describe('GET /reports/day-book R17 read budget', () => {
       [],
     ];
     const { server } = app('Manager', [STATION], new Set(['reports.view']), executeQueue);
-    const response = await server.request(
-      `/reports/day-book?stationId=${STATION}&date=2026-12-11`,
-      undefined,
-      { FEATURE_FLAGS: 'reports.wave5' },
-    );
+    const response = await server.request(`/reports/day-book?stationId=${STATION}&date=2026-12-11`);
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
       data: {
@@ -158,11 +127,7 @@ describe('GET /reports/day-book R17 read budget', () => {
 
   it('refuses Roles without reports.view', async () => {
     const { server } = app('Staff');
-    const response = await server.request(
-      `/reports/day-book?stationId=${STATION}&date=2026-12-11`,
-      undefined,
-      { FEATURE_FLAGS: 'reports.wave5' },
-    );
+    const response = await server.request(`/reports/day-book?stationId=${STATION}&date=2026-12-11`);
     expect(response.status).toBe(403);
   });
 });
