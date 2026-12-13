@@ -220,7 +220,7 @@ function buildCsvRows(report: ProfitLossStatementReport): CsvStatementRow[] {
 }
 
 function makeColumns(nowLabel: string, prevLabel: string): TableColumn<DisplayRow>[] {
-  const rowWeight = (row: DisplayRow): string =>
+  const labelWeight = (row: DisplayRow): string =>
     row.kind === 'group'
       ? 'font-semibold uppercase tracking-wide text-brand'
       : row.kind === 'total' || row.kind === 'subtotal'
@@ -228,6 +228,14 @@ function makeColumns(nowLabel: string, prevLabel: string): TableColumn<DisplayRo
         : row.kind === 'margin'
           ? 'text-ink-muted'
           : 'text-ink-default';
+
+  // Geist Mono ships 400/500 only (no 600 face), so mono figures cap at font-medium.
+  const figureWeight = (row: DisplayRow): string =>
+    row.kind === 'total' || row.kind === 'subtotal'
+      ? 'font-medium text-ink-strong'
+      : row.kind === 'margin'
+        ? 'text-ink-muted'
+        : 'text-ink-default';
 
   const toneClass = (tone?: 'positive' | 'negative'): string | undefined =>
     tone === 'positive' ? 'text-success-fg' : tone === 'negative' ? 'text-danger-fg' : undefined;
@@ -240,7 +248,7 @@ function makeColumns(nowLabel: string, prevLabel: string): TableColumn<DisplayRo
       value: (r) => r.label,
       cell: (r) => (
         <div className="flex flex-col">
-          <span className={rowWeight(r)}>{r.label}</span>
+          <span className={labelWeight(r)}>{r.label}</span>
           {r.detail && <span className="text-[12px] text-ink-muted">{r.detail}</span>}
         </div>
       ),
@@ -251,7 +259,7 @@ function makeColumns(nowLabel: string, prevLabel: string): TableColumn<DisplayRo
       kind: 'text',
       value: (r) => r.nowText,
       cell: (r) => (
-        <span className={cn('block text-right font-mono tabular-nums', rowWeight(r))}>
+        <span className={cn('block text-right font-mono tabular-nums', figureWeight(r))}>
           {r.nowText}
         </span>
       ),
@@ -262,7 +270,7 @@ function makeColumns(nowLabel: string, prevLabel: string): TableColumn<DisplayRo
       kind: 'text',
       value: (r) => r.prevText,
       cell: (r) => (
-        <span className={cn('block text-right font-mono tabular-nums', rowWeight(r))}>
+        <span className={cn('block text-right font-mono tabular-nums', figureWeight(r))}>
           {r.prevText}
         </span>
       ),
@@ -276,7 +284,7 @@ function makeColumns(nowLabel: string, prevLabel: string): TableColumn<DisplayRo
         <span
           className={cn(
             'block text-right font-mono tabular-nums',
-            rowWeight(r),
+            figureWeight(r),
             toneClass(r.changeTone),
           )}
         >
@@ -293,7 +301,7 @@ function makeColumns(nowLabel: string, prevLabel: string): TableColumn<DisplayRo
         <span
           className={cn(
             'block text-right font-mono tabular-nums',
-            rowWeight(r),
+            figureWeight(r),
             toneClass(r.changeTone),
           )}
         >
@@ -394,21 +402,20 @@ export const ProfitLossReportView: React.FC<ProfitLossReportViewProps> = ({ sele
         title="Profit & Loss"
         query={reportQ}
         placeholderHeight={260}
-        flush
         shape="cards"
         isEmpty={!hasActivity}
         empty={
-          <div className="p-3">
+          <Panel>
             <EmptyState
               compact
               title="No Profit & Loss figures yet"
               description="No sales, income, or expenses were recorded in this period or the previous comparison period."
             />
-          </div>
+          </Panel>
         }
       >
         {report && (
-          <div className="flex flex-col gap-4 p-3">
+          <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-2 text-[12px] text-ink-muted">
               <span>
                 Comparing <strong className="text-ink-strong">{report.filters.period}</strong>{' '}

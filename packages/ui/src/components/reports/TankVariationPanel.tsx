@@ -196,9 +196,9 @@ const SUMMARY_COLUMNS: TableColumn<TankVariationTankSummary>[] = [
   {
     id: 'daysOver',
     header: 'Days over',
-    kind: 'qty',
-    decimals: 0,
+    kind: 'text',
     value: (t) => t.daysOver,
+    text: (t) => String(t.daysOver),
     cell: (t) => (
       <span
         className={`block text-right font-mono tabular-nums ${t.daysOver > 0 ? 'text-danger-fg' : 'text-ink-muted'}`}
@@ -213,7 +213,7 @@ const REGISTER_COLUMNS: TableColumn<TankVariationDayRow>[] = [
   {
     id: 'date',
     header: 'Date',
-    kind: 'text',
+    kind: 'date',
     value: (d) => d.date,
     cell: (d) => (
       <span className="inline-flex items-center gap-1.5 whitespace-nowrap">

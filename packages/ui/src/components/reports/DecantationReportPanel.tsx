@@ -2,9 +2,7 @@ import React, { useMemo, useState } from 'react';
 import type { DecantationReportVisit } from '@pump/shared';
 import { useDecantationReport } from '../../query/hooks.js';
 import {
-  ControlBar,
   DataSection,
-  DateRangeMenu,
   EmptyState,
   ExportMenu,
   Icon,
@@ -13,6 +11,7 @@ import {
   type DateRange,
 } from '../../pump-ds/index.js';
 import { InfoTip } from '../primitives/InfoTip.js';
+import { ReportRangeBar } from './ReportRangeBar.js';
 import { useRunTask } from '../../utils/runTask.js';
 import { generateDecantationReportPdf } from '../../services/reports/decantationPdf.js';
 import type { PdfOutput } from '../../services/exportPdf.js';
@@ -76,15 +75,10 @@ export const DecantationReportPanel: React.FC<DecantationReportPanelProps> = ({
 
   return (
     <div className="flex flex-col gap-4">
-      <ControlBar
-        range={
-          <DateRangeMenu
-            value={range}
-            onChange={setRange}
-            clock={clock}
-            aria-label="Report period"
-          />
-        }
+      <ReportRangeBar
+        value={range}
+        onChange={setRange}
+        clock={clock}
         exportMenu={
           <ExportMenu
             onPdf={() => exportPdf('save')}

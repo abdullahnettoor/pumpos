@@ -151,7 +151,7 @@ const DAY_COLUMNS: TableColumn<ShiftCashVarianceDay>[] = [
     value: (d) => d.totalVariance,
     cell: (d) => (
       <span
-        className={`block text-right font-semibold tabular-nums ${varianceClass(d.totalVariance)}`}
+        className={`block text-right font-medium tabular-nums ${varianceClass(d.totalVariance)}`}
       >
         {formatSignedMoney(d.totalVariance, { plus: true })}
       </span>

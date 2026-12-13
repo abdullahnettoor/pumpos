@@ -184,9 +184,8 @@ describe('PosReconciliationPanel', () => {
       />,
     );
 
-    fireEvent.change(screen.getByLabelText('Settlements up to'), {
-      target: { value: '2026-04-05' },
-    });
+    fireEvent.click(screen.getByRole('button', { name: /^Settlements up to: / }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sun 5 Apr 2026' }));
     expect(usePosReconciliationReportMock).toHaveBeenLastCalledWith(
       expect.objectContaining({ settledTo: '2026-04-05' }),
     );

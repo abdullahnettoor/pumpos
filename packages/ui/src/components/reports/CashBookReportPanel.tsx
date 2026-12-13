@@ -235,7 +235,7 @@ export const CashBookReportPanel: React.FC<CashBookReportPanelProps> = ({
               ))}
             </Select>
             {activeFilters && (
-              <Button variant="secondary" size="sm" onClick={clear}>
+              <Button variant="ghost" size="sm" onClick={clear}>
                 Clear
               </Button>
             )}

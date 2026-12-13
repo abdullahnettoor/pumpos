@@ -58,9 +58,8 @@ const BILL_COLUMNS: TableColumn<CreditorAgeingBill & { supplierName: string }>[]
   {
     id: 'date',
     header: 'Bill date',
-    kind: 'text',
+    kind: 'date',
     value: (b) => b.billDate,
-    cell: (b) => b.billDate,
   },
   {
     id: 'reference',
@@ -72,9 +71,8 @@ const BILL_COLUMNS: TableColumn<CreditorAgeingBill & { supplierName: string }>[]
   {
     id: 'due',
     header: 'Due date',
-    kind: 'text',
-    value: (b) => b.dueDate ?? '—',
-    cell: (b) => b.dueDate ?? '—',
+    kind: 'date',
+    value: (b) => b.dueDate ?? null,
   },
   {
     id: 'overdue',
@@ -128,7 +126,11 @@ export const CreditorsAgeingPanel: React.FC<{
   const dueRows: PartyAgeingDueWindow[] = report?.due ?? [];
 
   const onCsv = () => {
-    if (report) void exportCsv(CSV_COLUMNS, rows, `Sundry_Creditors_Ageing_${report.asOf}`);
+    if (!report) return;
+    runTask(
+      exportCsv(CSV_COLUMNS, rows, `Sundry_Creditors_Ageing_${report.asOf}`),
+      'Could not export the creditors ageing CSV.',
+    );
   };
   const onPdf = (output: PdfOutput) => {
     if (!report) return;
@@ -161,6 +163,7 @@ export const CreditorsAgeingPanel: React.FC<{
             <label className="flex flex-col gap-1 text-[12px] text-ink-muted">
               Supplier
               <Input
+                inputSize="sm"
                 value={supplier}
                 onChange={(e) => setSupplier(e.target.value)}
                 placeholder="Search supplier"
@@ -168,7 +171,7 @@ export const CreditorsAgeingPanel: React.FC<{
             </label>
             <label className="flex flex-col gap-1 text-[12px] text-ink-muted">
               Ageing bucket
-              <Select value={bucket} onChange={(e) => setBucket(e.target.value)}>
+              <Select inputSize="sm" value={bucket} onChange={(e) => setBucket(e.target.value)}>
                 <option value="">All buckets</option>
                 <option value="0-30">0–30</option>
                 <option value="31-60">31–60</option>

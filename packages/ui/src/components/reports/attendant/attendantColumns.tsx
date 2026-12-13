@@ -33,11 +33,11 @@ export const ATTENDANT_COLUMNS: TableColumn<AttendantReportEntry>[] = [
   {
     id: 'shifts',
     header: 'Shifts',
-    kind: 'qty',
+    kind: 'text',
     // A count, not a quantity: no unit, and the tile hint carries the total.
-    total: false,
     value: (a) => a.shiftsWorked,
-    cell: (a) => String(a.shiftsWorked),
+    text: (a) => String(a.shiftsWorked),
+    cell: (a) => <span className="block text-right font-mono tabular-nums">{a.shiftsWorked}</span>,
   },
   {
     id: 'variance',

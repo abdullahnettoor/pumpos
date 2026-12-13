@@ -93,7 +93,7 @@ const VARIANCE_DETAIL_COLUMNS: TableColumn<AttendantVarianceLine>[] = [
     emphasis: true,
     value: (row) => row.attendantName,
   },
-  { id: 'date', header: 'Date', kind: 'text', value: (row) => formatBusinessDate(row.date) },
+  { id: 'date', header: 'Date', kind: 'date', value: (row) => row.date },
   { id: 'shift', header: 'Shift', kind: 'text', value: (row) => row.shift },
   { id: 'du', header: 'DU', kind: 'text', value: (row) => row.du },
   { id: 'expected', header: 'Expected', kind: 'money', value: (row) => row.expected },

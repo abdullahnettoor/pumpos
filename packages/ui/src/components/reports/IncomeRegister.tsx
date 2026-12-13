@@ -210,6 +210,7 @@ const IncomeReportRegister: React.FC<IncomeRegisterProps> = ({ selectedStation }
         filters={
           <>
             <Select
+              inputSize="sm"
               aria-label="Head"
               value={headId}
               onChange={(event) => setHeadId(event.target.value)}
@@ -222,6 +223,7 @@ const IncomeReportRegister: React.FC<IncomeRegisterProps> = ({ selectedStation }
               ))}
             </Select>
             <Select
+              inputSize="sm"
               aria-label="Type"
               value={type}
               onChange={(event) => setType(event.target.value as TypeFilter)}
@@ -231,6 +233,7 @@ const IncomeReportRegister: React.FC<IncomeRegisterProps> = ({ selectedStation }
               <option value="INDIRECT">Indirect</option>
             </Select>
             <Select
+              inputSize="sm"
               aria-label="Funding Account"
               value={fundingAccountId}
               onChange={(event) => setFundingAccountId(event.target.value)}
@@ -259,21 +262,20 @@ const IncomeReportRegister: React.FC<IncomeRegisterProps> = ({ selectedStation }
         title="Income Report"
         query={incomeQ}
         placeholderHeight={260}
-        flush
         shape="cards"
         isEmpty={!report || report.entries.length === 0}
         empty={
-          <div className="p-3">
+          <Panel>
             <EmptyState
               compact
               title="No income"
               description="No income in this period matches the filters."
             />
-          </div>
+          </Panel>
         }
       >
         {report && (
-          <div className="flex flex-col gap-4 p-3">
+          <div className="flex flex-col gap-4">
             <KpiStrip columns="auto">
               <KpiTile label="Total income" value={formatMoney(report.totals.grand.amount)} />
               <KpiTile label="Direct income" value={formatMoney(report.totals.direct.amount)} />

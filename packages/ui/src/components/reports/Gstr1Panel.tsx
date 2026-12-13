@@ -67,7 +67,6 @@ const B2B_COLUMNS: TableColumn<Gstr1B2bRow>[] = [
     header: 'Invoice value',
     kind: 'money',
     value: (row) => row.value,
-    emphasis: true,
   },
 ];
 
@@ -132,7 +131,6 @@ const HSN_COLUMNS: TableColumn<Gstr1HsnRow>[] = [
     header: 'Total tax',
     kind: 'money',
     value: (row) => row.totalTax,
-    emphasis: true,
   },
 ];
 
@@ -213,26 +211,28 @@ export function Gstr1Panel({ selectedStation }: { selectedStation: Station | nul
         title="GSTR-1"
         query={reportQ}
         placeholderHeight={260}
-        flush
         shape="cards"
         isEmpty={!hasRows}
         empty={
-          <div className="p-3">
+          <Panel>
             <EmptyState
               compact
               title="No GSTR-1 supplies"
               description="No in-scope GST supplies in this return period."
             />
-          </div>
+          </Panel>
         }
       >
         {report && hasRows && (
-          <div className="flex flex-col gap-4 p-3">
-            <KpiStrip>
-              <KpiTile label="Total taxable" value={formatMoney(report.totals.all.taxable)} />
+          <div className="flex flex-col gap-4">
+            <KpiStrip columns={4}>
+              <KpiTile
+                label="Total taxable"
+                value={formatMoney(report.totals.all.taxable)}
+                hint={`B2CS ${formatMoney(report.totals.b2cs.taxable)}`}
+              />
               <KpiTile label="Total tax" value={formatMoney(report.totals.all.totalTax)} />
               <KpiTile label="B2B invoices" value={String(report.totals.b2b.invoiceCount)} />
-              <KpiTile label="B2CS taxable" value={formatMoney(report.totals.b2cs.taxable)} />
               <KpiTile label="Fuel (VAT, excluded)" value={formatMoney(report.fuelExcluded)} />
             </KpiStrip>
             <section className="flex flex-col gap-2">

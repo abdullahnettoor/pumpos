@@ -15,6 +15,7 @@ import {
   KpiStrip,
   KpiTile,
   Panel,
+  SectionHeader,
   Select,
   computeRange,
   type DateRange,
@@ -48,7 +49,7 @@ const COLUMNS: TableColumn<ProductPurchaseLine>[] = [
   { id: 'sgst', header: 'SGST', kind: 'money', value: (row) => row.sgst },
   { id: 'igst', header: 'IGST', kind: 'money', value: (row) => row.igst },
   { id: 'vat', header: 'VAT', kind: 'money', value: (row) => row.vat },
-  { id: 'total', header: 'Total', kind: 'money', value: (row) => row.total, emphasis: true },
+  { id: 'total', header: 'Total', kind: 'money', value: (row) => row.total },
 ];
 
 const SUMMARY_COLUMNS: TableColumn<ProductPurchaseSummary>[] = [
@@ -60,7 +61,7 @@ const SUMMARY_COLUMNS: TableColumn<ProductPurchaseSummary>[] = [
   { id: 'taxable', header: 'Taxable', kind: 'money', value: (row) => row.totals.taxable },
   { id: 'gst', header: 'GST/ITC', kind: 'money', value: (row) => row.totals.gst },
   { id: 'vat', header: 'VAT', kind: 'money', value: (row) => row.totals.vat },
-  { id: 'total', header: 'Total', kind: 'money', value: (row) => row.totals.total, emphasis: true },
+  { id: 'total', header: 'Total', kind: 'money', value: (row) => row.totals.total },
 ];
 
 const CSV_COLUMNS: CsvColumn<ProductPurchaseLine>[] = [
@@ -223,6 +224,7 @@ export function ProductPurchasesPanel({
         filters={
           <>
             <Select
+              inputSize="sm"
               aria-label="Supplier"
               value={supplierId}
               onChange={(e) => setSupplierId(e.target.value)}
@@ -235,6 +237,7 @@ export function ProductPurchasesPanel({
               ))}
             </Select>
             <Select
+              inputSize="sm"
               aria-label="Product"
               value={productId}
               onChange={(e) => setProductId(e.target.value)}
@@ -247,6 +250,7 @@ export function ProductPurchasesPanel({
               ))}
             </Select>
             <Select
+              inputSize="sm"
               aria-label="Category"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
@@ -274,66 +278,75 @@ export function ProductPurchasesPanel({
         title="Product-wise Purchases"
         query={reportQ}
         placeholderHeight={260}
-        flush
         shape="cards"
         isEmpty={!report || report.lines.length === 0}
         empty={
-          <div className="p-3">
+          <Panel>
             <EmptyState
               compact
               title="No purchases"
               description="No purchases in this period match the filters."
             />
-          </div>
+          </Panel>
         }
       >
         {report && (
-          <div className="flex flex-col gap-4 p-3">
+          <div className="flex flex-col gap-4">
             <KpiStrip columns="auto">
               <KpiTile label="Total purchases" value={formatMoney(report.totals.total)} />
               <KpiTile label="Invoices" value={String(report.invoices)} />
               <KpiTile label="Fuel VAT" value={formatMoney(report.fuelTotals.vat)} />
               <KpiTile label="ITC GST" value={formatMoney(report.productTotals.gst)} />
             </KpiStrip>
-            <Panel flush>
-              <InteractiveTable
-                columns={COLUMNS}
-                rows={report.lines}
-                rowKey={(row, index) => `${row.billNo}-${row.productId}-${index}`}
-                totalRow={{
-                  label: 'Grand total',
-                  values: {
-                    taxable: report.totals.taxable,
-                    cgst: report.totals.cgst,
-                    sgst: report.totals.sgst,
-                    igst: report.totals.igst,
-                    vat: report.totals.vat,
-                    total: report.totals.total,
-                  },
-                  derive: false,
-                }}
-                title="Purchase register"
-              />
-            </Panel>
-            <Panel flush>
-              <InteractiveTable
-                columns={SUMMARY_COLUMNS}
-                rows={report.byProduct}
-                rowKey={(row) => row.productId}
-                totalRow={{
-                  label: 'Grand total',
-                  values: {
-                    invoices: report.invoices,
-                    taxable: report.totals.taxable,
-                    gst: report.totals.gst,
-                    vat: report.totals.vat,
-                    total: report.totals.total,
-                  },
-                  derive: false,
-                }}
-                title="Product-wise summary"
-              />
-            </Panel>
+            <section className="flex flex-col gap-2">
+              <SectionHeader title="Purchase register" />
+              <Panel flush>
+                <InteractiveTable
+                  bare
+                  dense
+                  columns={COLUMNS}
+                  rows={report.lines}
+                  rowKey={(row, index) => `${row.billNo}-${row.productId}-${index}`}
+                  totalRow={{
+                    label: 'Grand total',
+                    values: {
+                      taxable: report.totals.taxable,
+                      cgst: report.totals.cgst,
+                      sgst: report.totals.sgst,
+                      igst: report.totals.igst,
+                      vat: report.totals.vat,
+                      total: report.totals.total,
+                    },
+                    derive: false,
+                  }}
+                  title="Purchase register"
+                />
+              </Panel>
+            </section>
+            <section className="flex flex-col gap-2">
+              <SectionHeader title="Product-wise summary" />
+              <Panel flush>
+                <InteractiveTable
+                  bare
+                  dense
+                  columns={SUMMARY_COLUMNS}
+                  rows={report.byProduct}
+                  rowKey={(row) => row.productId}
+                  totalRow={{
+                    label: 'Grand total',
+                    values: {
+                      invoices: report.invoices,
+                      taxable: report.totals.taxable,
+                      gst: report.totals.gst,
+                      vat: report.totals.vat,
+                      total: report.totals.total,
+                    },
+                    derive: false,
+                  }}
+                  title="Product-wise summary"
+                />
+              </Panel>
+            </section>
           </div>
         )}
       </DataSection>

@@ -127,7 +127,7 @@ const PAYMENT_COLUMNS: TableColumn<Gstr3bPaymentLine>[] = [
   },
   { id: 'payable', header: 'Tax payable', kind: 'money', value: (row) => row.payable },
   { id: 'itc', header: 'Paid through ITC', kind: 'money', value: (row) => row.itc },
-  { id: 'cash', header: 'Paid in cash', kind: 'money', value: (row) => row.cash, emphasis: true },
+  { id: 'cash', header: 'Paid in cash', kind: 'money', value: (row) => row.cash },
   { id: 'carried', header: 'ITC carried forward', kind: 'money', value: (row) => row.carried },
 ];
 
@@ -142,7 +142,6 @@ const OUTPUT_SOURCE_COLUMNS: TableColumn<Gstr3bOutputSource>[] = [
     header: 'Total tax',
     kind: 'money',
     value: (row) => row.totalTax,
-    emphasis: true,
   },
 ];
 
@@ -224,22 +223,21 @@ export function Gstr3bPanel({ selectedStation }: { selectedStation: Station | nu
         title="GSTR-3B"
         query={reportQ}
         placeholderHeight={260}
-        flush
         shape="cards"
         isEmpty={!hasRows}
         empty={
-          <div className="p-3">
+          <Panel>
             <EmptyState
               compact
               title="No GSTR-3B figures"
               description="No in-scope GST supplies, fuel sales or product-purchase ITC in this return period."
             />
-          </div>
+          </Panel>
         }
       >
         {report && hasRows && (
-          <div className="flex flex-col gap-4 p-3">
-            <KpiStrip>
+          <div className="flex flex-col gap-4">
+            <KpiStrip columns={4}>
               <KpiTile label="Output GST" value={formatMoney(report.kpis.outputGst)} />
               <KpiTile label="Net ITC" value={formatMoney(report.kpis.netItc)} />
               <KpiTile label="Payable in cash" value={formatMoney(report.kpis.payableInCash)} />
@@ -263,28 +261,32 @@ export function Gstr3bPanel({ selectedStation }: { selectedStation: Station | nu
             <section className="flex flex-col gap-2">
               <SectionHeader title="4 — Eligible ITC" />
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <Panel flush>
+                <div className="flex flex-col gap-2">
                   <SectionHeader title="(A) ITC available" />
-                  <InteractiveTable
-                    columns={ITC_COLUMNS}
-                    rows={report.itcAvailable}
-                    rowKey={(row) => `${row.code}-${row.label}`}
-                    title="ITC available"
-                    bare
-                    dense
-                  />
-                </Panel>
-                <Panel flush>
+                  <Panel flush>
+                    <InteractiveTable
+                      columns={ITC_COLUMNS}
+                      rows={report.itcAvailable}
+                      rowKey={(row) => `${row.code}-${row.label}`}
+                      title="ITC available"
+                      bare
+                      dense
+                    />
+                  </Panel>
+                </div>
+                <div className="flex flex-col gap-2">
                   <SectionHeader title="(B) ITC reversed" />
-                  <InteractiveTable
-                    columns={ITC_COLUMNS}
-                    rows={report.itcReversed}
-                    rowKey={(row) => `${row.code}-${row.label}`}
-                    title="ITC reversed"
-                    bare
-                    dense
-                  />
-                </Panel>
+                  <Panel flush>
+                    <InteractiveTable
+                      columns={ITC_COLUMNS}
+                      rows={report.itcReversed}
+                      rowKey={(row) => `${row.code}-${row.label}`}
+                      title="ITC reversed"
+                      bare
+                      dense
+                    />
+                  </Panel>
+                </div>
               </div>
               <Panel flush>
                 <InteractiveTable
