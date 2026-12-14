@@ -17,6 +17,7 @@ import type {
   DecantationSettings,
   DecantationSettingsInput,
 } from '../utils/decantation-settings.js';
+import type { HeadNature } from '../utils/head-nature.js';
 
 export interface BaseMetadata {
   id: string;
@@ -352,6 +353,10 @@ export interface Product {
   brand?: string | null;
   category?: string | null;
   sellingPrice?: string | number | null;
+  /** Stock level that flags the product Below reorder (#727). */
+  reorderLevel?: string | number | null;
+  /** Per-product stock variance tolerance as a % of sales (default 0.5, #728). */
+  varianceTolerancePct?: string | number;
   /** Rolling weighted-average landed cost per unit; drives COGS / margin. */
   costBasis?: string | number | null;
   taxConfig: ProductTaxConfig;
@@ -398,6 +403,8 @@ export interface ShiftOpenPayload {
 
 export interface ShiftClosePayload {
   closingCash: number;
+  /** Note and coin counts behind the office safe count. */
+  denominationCount?: Record<string, number>;
   nozzleReadings: { nozzleId: string; closingReading: number }[];
   /** Cash Drops recorded at close (#287). Name a Drawer (attendantId + duId)
    *  to reduce that Drawer's expected cash; omit both to reduce office cash. */
@@ -444,6 +451,7 @@ export interface Customer {
   name: string;
   phone?: string | null;
   creditLimit?: number | null;
+  creditDays?: number | null;
   fleetCode?: string | null;
   settlementCycle?: SettlementCycle;
   metadata?: Record<string, any> | null;
@@ -470,6 +478,7 @@ export interface Supplier {
   stationId?: string | null;
   name: string;
   phone?: string | null;
+  creditDays?: number | null;
   metadata?: {
     gst_number?: string;
     vendor_code?: string;
@@ -536,6 +545,7 @@ export interface StockVariance {
   actualQuantity: number;
   varianceQuantity: number;
   reason?: string | null;
+  note?: string | null;
   approvedBy?: string | null;
   createdAt: string;
 }
@@ -544,7 +554,22 @@ export interface ExpenseCategory {
   id: string;
   organizationId: string;
   name: string;
+  /** Legacy alias; kind is canonical for category classification. */
+  nature: HeadNature;
+  kind: HeadNature;
   isSystem: boolean;
+}
+
+export interface IncomeCategory {
+  id: string;
+  organizationId: string;
+  name: string;
+  /** Legacy alias; kind is canonical for category classification. */
+  nature: HeadNature;
+  kind: HeadNature;
+  taxConfig: Record<string, unknown> | null;
+  isSystem: boolean;
+  isActive: boolean;
 }
 
 export interface Expense {
@@ -574,7 +599,6 @@ export interface Collection {
 export interface Purchase {
   id: string;
   documentNumber: string;
-  shiftId: string;
   supplierId: string;
   invoiceNumber?: string | null;
   amount: number;
@@ -639,7 +663,6 @@ export interface ExpensePayload {
 }
 
 export interface PurchasePayload {
-  shiftId: string;
   supplierId: string;
   productId: string;
   quantity: number;

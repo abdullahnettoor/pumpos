@@ -26,6 +26,8 @@ export interface PartyLedgerEntry {
   vehicleRegistration?: string | null;
   method?: string | null;
   reference?: string | null;
+  /** Human-readable voucher/document number, when the row is an office record. */
+  documentNumber?: string | null;
   fundingAccountName?: string | null;
   /** Supplier Purchase rows: the supplier's invoice and the tanker that delivered it (null when not recorded). */
   invoiceNumber?: string | null;

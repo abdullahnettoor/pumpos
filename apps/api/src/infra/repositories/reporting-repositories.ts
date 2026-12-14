@@ -1,5 +1,5 @@
 import { and, eq, ne, or, sql } from 'drizzle-orm';
-import { schema, type DbClient, type DbExecutor } from '@pump/db';
+import { schema, type DbExecutor } from '@pump/db';
 import { productCategoryOf, type ProductType } from '@pump/shared';
 import { dssrFuelSalesValue, dssrNetVolume, dssrProductSalesValue } from '../dssr-snapshot-sql.js';
 import { shiftSummaryNetVolumeSql } from '../shift-summary-sql.js';
@@ -144,7 +144,13 @@ export class DrizzleDssrDataReader implements DssrDataReader {
         amount: schema.customerTransactions.amount,
       })
       .from(schema.customerTransactions)
-      .leftJoin(schema.customers, eq(schema.customers.id, schema.customerTransactions.customerId))
+      .leftJoin(
+        schema.customers,
+        and(
+          eq(schema.customers.id, schema.customerTransactions.customerId),
+          sql`${schema.customers.organizationId} = ${organizationId}`,
+        ),
+      )
       .where(
         and(
           eq(schema.customerTransactions.businessDayId, businessDayId),
@@ -178,8 +184,20 @@ export class DrizzleDssrDataReader implements DssrDataReader {
         reason: schema.stockVariances.reason,
       })
       .from(schema.stockVariances)
-      .leftJoin(schema.tanks, eq(schema.tanks.id, schema.stockVariances.tankId))
-      .leftJoin(schema.products, eq(schema.products.id, schema.stockVariances.productId))
+      .leftJoin(
+        schema.tanks,
+        and(
+          eq(schema.tanks.id, schema.stockVariances.tankId),
+          sql`${schema.tanks.organizationId} = ${organizationId}`,
+        ),
+      )
+      .leftJoin(
+        schema.products,
+        and(
+          eq(schema.products.id, schema.stockVariances.productId),
+          sql`${schema.products.organizationId} = ${organizationId}`,
+        ),
+      )
       .where(eq(schema.stockVariances.businessDayId, businessDayId));
 
     // Each dipped tank's litres over the day, from stock_movements (#395).
@@ -201,6 +219,7 @@ export class DrizzleDssrDataReader implements DssrDataReader {
             unit: schema.products.unit,
             costBasis: schema.products.costBasis,
             productType: schema.products.productType,
+            varianceTolerancePct: schema.products.varianceTolerancePct,
           })
           .from(schema.products)
           .where(eq(schema.products.organizationId, organizationId))
@@ -220,6 +239,7 @@ export class DrizzleDssrDataReader implements DssrDataReader {
         unit: string;
         costBasis: number;
         productType: ProductType | null;
+        varianceTolerancePct?: string | number | null;
       }
     > = {};
     for (const p of productRows)
@@ -229,6 +249,7 @@ export class DrizzleDssrDataReader implements DssrDataReader {
         unit: p.unit ?? 'L',
         costBasis: Number(p.costBasis ?? 0),
         productType: productCategoryOf(p.productType),
+        varianceTolerancePct: p.varianceTolerancePct,
       };
     const nozzles: Record<string, string> = {};
     for (const n of nozzleRows) nozzles[n.id] = n.name;

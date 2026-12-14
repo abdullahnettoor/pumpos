@@ -46,6 +46,7 @@ function customer(): Customer {
     name: 'Ravi',
     phone: null,
     creditLimit: '100000',
+    creditDays: null,
     fleetCode: null,
     isPrepaid: false,
     prepaidBalance: '0',
@@ -61,6 +62,7 @@ function run(input: Record<string, unknown>, terminals?: TerminalLookup, now?: s
   const collections = new CollRepo();
   const { store, events } = eventBus();
   const result = new RecordCollection({
+    references: { exists: async () => true },
     collections,
     customers: new CustomerRepo([customer()]),
     accounts: new AccountRepo(),

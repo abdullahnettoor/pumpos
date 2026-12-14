@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNotNull, ne } from 'drizzle-orm';
 import { schema, type DbClient } from '@pump/db';
 import type { Product, ProductRepository } from '@pump/core';
 
@@ -19,6 +19,8 @@ function toEntity(row: Row): Product {
     brand: row.brand ?? null,
     category: row.category ?? null,
     sellingPrice: row.sellingPrice ?? null,
+    reorderLevel: row.reorderLevel ?? null,
+    varianceTolerancePct: row.varianceTolerancePct ?? '0.50',
     costBasis: row.costBasis ?? null,
     taxConfig: row.taxConfig ?? {},
     isActive: row.isActive,
@@ -30,11 +32,11 @@ function toEntity(row: Row): Product {
 export class DrizzleProductRepository implements ProductRepository {
   constructor(private readonly db: DbClient) {}
 
-  async findById(id: string): Promise<Product | null> {
+  async findById(id: string, organizationId: string): Promise<Product | null> {
     const [row] = await this.db
       .select()
       .from(schema.products)
-      .where(eq(schema.products.id, id))
+      .where(and(eq(schema.products.id, id), eq(schema.products.organizationId, organizationId)))
       .limit(1);
     return row ? toEntity(row) : null;
   }
@@ -56,6 +58,8 @@ export class DrizzleProductRepository implements ProductRepository {
         brand: p.brand,
         category: p.category,
         sellingPrice: p.sellingPrice,
+        reorderLevel: p.reorderLevel,
+        varianceTolerancePct: p.varianceTolerancePct,
         costBasis: p.costBasis ?? '0',
         taxConfig: p.taxConfig,
         isActive: p.isActive,
@@ -64,6 +68,7 @@ export class DrizzleProductRepository implements ProductRepository {
       })
       .onConflictDoUpdate({
         target: schema.products.id,
+        setWhere: eq(schema.products.organizationId, p.organizationId),
         set: {
           name: p.name,
           code: p.code,
@@ -76,6 +81,8 @@ export class DrizzleProductRepository implements ProductRepository {
           brand: p.brand,
           category: p.category,
           sellingPrice: p.sellingPrice,
+          reorderLevel: p.reorderLevel,
+          varianceTolerancePct: p.varianceTolerancePct,
           taxConfig: p.taxConfig,
           isActive: p.isActive,
           updatedAt: new Date(p.updatedAt),
@@ -101,10 +108,34 @@ export class DrizzleProductRepository implements ProductRepository {
     return rows.map(toEntity);
   }
 
-  async updateCostBasis(productId: string, costBasis: string): Promise<void> {
+  async listCategories(organizationId: string, excludeProductId?: string): Promise<string[]> {
+    const conditions = [
+      eq(schema.products.organizationId, organizationId),
+      isNotNull(schema.products.category),
+    ];
+    if (excludeProductId) {
+      conditions.push(ne(schema.products.id, excludeProductId));
+    }
+    const rows = await this.db
+      .selectDistinct({ category: schema.products.category })
+      .from(schema.products)
+      .where(and(...conditions))
+      .orderBy(schema.products.category);
+    return rows
+      .map((r) => r.category)
+      .filter((c): c is string => typeof c === 'string' && c.trim().length > 0);
+  }
+
+  async updateCostBasis(
+    productId: string,
+    costBasis: string,
+    organizationId: string,
+  ): Promise<void> {
     await this.db
       .update(schema.products)
       .set({ costBasis, updatedAt: new Date() })
-      .where(eq(schema.products.id, productId));
+      .where(
+        and(eq(schema.products.id, productId), eq(schema.products.organizationId, organizationId)),
+      );
   }
 }

@@ -4,7 +4,8 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { renderWithProviders } from '../../test/renderWithProviders.js';
+import { createTestQueryClient, renderWithProviders } from '../../test/renderWithProviders.js';
+import { queryKeys } from '../../query/hooks.js';
 import { computeRange } from '../../pump-ds/index.js';
 import { shortMonth } from '../../utils/format.js';
 import { ExpensesList } from '../ExpensesList.js';
@@ -44,37 +45,6 @@ const RECORDS = [
   record('r4', 50, 'ADJUSTMENT', 'Repairs'),
 ];
 
-const GST_ROWS = [
-  {
-    id: 'g1',
-    entryDate: today,
-    categoryName: 'Shop Rent',
-    hsnCode: '997212',
-    payer: 'Kerala Tyres',
-    gstRate: 18,
-    taxableAmount: 1000,
-    cgst: 90,
-    sgst: 90,
-    igst: 0,
-    cess: 0,
-    amount: 1180,
-  },
-  {
-    id: 'g2',
-    entryDate: today,
-    categoryName: 'Shop Rent',
-    payer: 'ATM kiosk',
-    gstRate: 18,
-    interState: true,
-    taxableAmount: 500,
-    cgst: 0,
-    sgst: 0,
-    igst: 90,
-    cess: 0,
-    amount: 590,
-  },
-];
-
 type Answer = { data: unknown } | 'fail' | 'hang';
 
 /** Answers each API path; anything unlisted answers an empty list. */
@@ -109,7 +79,7 @@ const PAGES = {
   },
   income: {
     path: '/transactions/income',
-    render: () => <IncomeList selectedStation={station} userRole="Owner" onNavigate={() => {}} />,
+    render: () => <IncomeList selectedStation={station} userRole="Owner" />,
     noun: 'income',
   },
 } as const;
@@ -186,6 +156,76 @@ describe('Expenses and Income read the same apart from the kind (#529)', () => {
     fireEvent.click(about);
     expect(screen.getByRole('tooltip').textContent).toMatch(/never touch(es)? a shift drawer/);
   });
+});
+
+describe('head changes refresh P&L across stations', () => {
+  it.each([
+    ['expense', 'update'],
+    ['income', 'update'],
+    ['expense', 'create'],
+    ['income', 'create'],
+  ] as const)(
+    '%s head %s invalidates every cached P&L without waiting for refresh',
+    async (kind, action) => {
+      const categoryPath =
+        kind === 'expense' ? '/transactions/expense-categories' : '/transactions/income-categories';
+      stubApi({ [categoryPath]: { data: [{ id: 'c1', name: 'Commission', nature: 'INDIRECT' }] } });
+      const client = createTestQueryClient();
+      const pnlA = queryKeys.profitLossReport('st-1', '2026-01-01', '2026-01-31');
+      const pnlB = queryKeys.profitLossReport('st-2', '2026-02-01', '2026-02-28');
+      client.setQueryData(pnlA, { netProfit: 100 });
+      client.setQueryData(pnlB, { netProfit: 200 });
+      const invalidate = client.invalidateQueries.bind(client);
+      vi.spyOn(client, 'invalidateQueries').mockImplementation((...args) => {
+        void invalidate(...args);
+        return new Promise(() => {});
+      });
+      renderWithProviders(PAGES[kind].render(), { queryClient: client });
+      fireEvent.click(await screen.findByRole('button', { name: 'Categories' }));
+      if (action === 'update') {
+        fireEvent.click(
+          await screen.findByRole('button', { name: kind === 'expense' ? 'Rename' : 'Edit' }),
+        );
+        const types = screen.getAllByLabelText('Type');
+        fireEvent.change(types[types.length - 1], { target: { value: 'DIRECT' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        await screen.findByText('Category saved.');
+      } else {
+        const placeholder =
+          kind === 'expense' ? 'e.g. Vehicle maintenance' : 'e.g. Tanker rental, commission';
+        fireEvent.change(screen.getByPlaceholderText(placeholder), {
+          target: { value: 'New head' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+        await screen.findByText('Category added.');
+      }
+      expect(client.getQueryState(pnlA)?.isInvalidated).toBe(true);
+      expect(client.getQueryState(pnlB)?.isInvalidated).toBe(true);
+    },
+  );
+
+  it.each(['expense', 'income'] as const)(
+    '%s failed head update leaves P&L cached',
+    async (kind) => {
+      const categoryPath =
+        kind === 'expense' ? '/transactions/expense-categories' : '/transactions/income-categories';
+      stubApi({
+        [categoryPath]: { data: [{ id: 'c1', name: 'Commission', nature: 'INDIRECT' }] },
+        [`${categoryPath}/c1`]: 'fail',
+      });
+      const client = createTestQueryClient();
+      const pnl = queryKeys.profitLossReport('st-1', '2026-01-01', '2026-01-31');
+      client.setQueryData(pnl, { netProfit: 100 });
+      renderWithProviders(PAGES[kind].render(), { queryClient: client });
+      fireEvent.click(await screen.findByRole('button', { name: 'Categories' }));
+      fireEvent.click(
+        await screen.findByRole('button', { name: kind === 'expense' ? 'Rename' : 'Edit' }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await screen.findByText(/boom/);
+      expect(client.getQueryState(pnl)?.isInvalidated).toBe(false);
+    },
+  );
 });
 
 describe('each data region loads on its own (#529)', () => {
@@ -392,76 +432,6 @@ describe('owner decisions for the pilot (#566)', () => {
     const chip = within(table).getByText('Owner').closest('span[class*="bg-"]')!;
     expect(chip.getAttribute('class')).toMatch(/bg-surface-alt/);
     expect(chip.getAttribute('class')).not.toMatch(/warning|danger|success|info/);
-  });
-});
-
-describe('Income › GST for Staff (#529)', () => {
-  const renderStaff = () =>
-    renderWithProviders(
-      <IncomeList selectedStation={station} userRole="Staff" onNavigate={() => {}} />,
-    );
-
-  it('reads the register on the Table module with a total row', async () => {
-    stubApi({ '/transactions/income/gst-register': { data: GST_ROWS } });
-    renderStaff();
-    fireEvent.click(await screen.findByRole('tab', { name: /GST/ }));
-    const table = await screen.findByRole('table');
-    expect(headers(table)).toEqual([
-      'Date',
-      'Category',
-      'Payer / description',
-      'Rate',
-      'Taxable',
-      'CGST',
-      'SGST',
-      'IGST',
-      'Received',
-    ]);
-    expect(within(table).getByText('18% · IGST')).toBeTruthy();
-    expect(within(table).getByText('HSN/SAC 997212')).toBeTruthy();
-    const total = totalRow(table);
-    expect(total.getByText('₹1,500.00')).toBeTruthy();
-    expect(total.getByText('₹1,770.00')).toBeTruthy();
-  });
-
-  it('is layout A with no Apply button: a new range applies at once', async () => {
-    const fetchMock = stubApi({ '/transactions/income/gst-register': { data: GST_ROWS } });
-    renderStaff();
-    fireEvent.click(await screen.findByRole('tab', { name: /GST/ }));
-    const table = await screen.findByRole('table');
-    expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
-    const bar = screen.getByTestId('control-bar');
-    expect(before(bar, table)).toBe(true);
-    expect(within(bar).getByRole('button', { name: 'About income GST' })).toBeTruthy();
-    // The strip names its one period once (#604).
-    // The range control right above names the period: no caption, no chips (#604).
-    expect(screen.queryByText('In range')).toBeNull();
-    // Output GST is plain, not a brand or success figure.
-    const output = screen.getByText('Output GST').closest('div')!.parentElement!;
-    expect(output.querySelector('.kpi-value')!.getAttribute('class')).toMatch(/text-ink-strong/);
-
-    const gstCalls = () =>
-      fetchMock.mock.calls
-        .map(([u]) => String(u))
-        .filter((u) => u.includes('/transactions/income/gst-register'));
-    fireEvent.click(within(bar).getByRole('button', { name: /GST period/ }));
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /Last month/ }));
-    const last = computeRange('last-month', { timeZone: 'Asia/Kolkata' });
-    await waitFor(() => expect(gstCalls().some((u) => u.includes(`from=${last.from}`))).toBe(true));
-  });
-
-  it('a failed register offers Retry', async () => {
-    stubApi({ '/transactions/income/gst-register': 'fail' });
-    renderStaff();
-    fireEvent.click(await screen.findByRole('tab', { name: /GST/ }));
-    const alerts = await screen.findAllByRole('alert');
-    expect(alerts.map((a) => a.textContent?.replace(/ ·.*/, ''))).toEqual([
-      "Couldn't load GST totals",
-      "Couldn't load GST register",
-    ]);
-    for (const alert of alerts) {
-      expect(within(alert).getByRole('button', { name: 'Retry' })).toBeTruthy();
-    }
   });
 });
 

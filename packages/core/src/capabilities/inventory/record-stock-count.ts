@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { isBalancedQuantity, resolveBusinessDate } from '@pump/shared';
+import {
+  isBalancedQuantity,
+  resolveBusinessDate,
+  varianceReasonSchema,
+  type VarianceReason,
+} from '@pump/shared';
 import {
   BusinessEvents,
   err,
@@ -8,6 +13,7 @@ import {
   ok,
   relatedEventFromContext,
   validationError,
+  requireTenantReference,
 } from '../../kernel/index.js';
 import type {
   DomainEvent,
@@ -15,6 +21,7 @@ import type {
   ExecutionContext,
   Result,
   UseCase,
+  TenantReferenceReader,
 } from '../../kernel/index.js';
 import { resolveBusinessDayWrite } from '../station-ops/business-days/index.js';
 import { resolveShiftBusinessDayWrite, type ShiftWriteDeps } from '../station-ops/shifts/index.js';
@@ -34,7 +41,9 @@ export interface RecordStockCountCommand {
   actualQuantity: number | string;
   tankId?: string | null;
   shiftId?: string | null;
-  reason?: string;
+  businessDate?: string | null;
+  reason?: VarianceReason | null;
+  note?: string | null;
 }
 
 const schema = z
@@ -44,7 +53,12 @@ const schema = z
     actualQuantity: z.coerce.number().min(0, 'actualQuantity must be >= 0'),
     tankId: z.string().nullish(),
     shiftId: z.string().nullish(),
-    reason: z.string().max(255).optional(),
+    businessDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'businessDate must be YYYY-MM-DD')
+      .nullish(),
+    reason: varianceReasonSchema.nullish(),
+    note: z.string().trim().max(500).nullish(),
   })
   .superRefine((value, refinement) => {
     if (!value.tankId && !value.productId) {
@@ -63,6 +77,7 @@ const schema = z
   });
 
 export interface RecordStockCountDeps extends ShiftWriteDeps {
+  references: TenantReferenceReader;
   movements: StockMovementRepository;
   variances: StockVarianceRepository;
   tanks: TankRepository;
@@ -111,7 +126,9 @@ export class RecordStockCount implements UseCase<RecordStockCountCommand, Record
     if (ctx.stationId && ctx.stationId !== cmd.stationId)
       return err(notFoundError('Station', cmd.stationId));
 
-    const tank = cmd.tankId ? await this.deps.tanks.findByIdForUpdate(cmd.tankId) : null;
+    const tank = cmd.tankId
+      ? await this.deps.tanks.findByIdForUpdate(cmd.tankId, ctx.organizationId)
+      : null;
     if (
       cmd.tankId &&
       (!tank ||
@@ -122,6 +139,13 @@ export class RecordStockCount implements UseCase<RecordStockCountCommand, Record
       return err(notFoundError('Tank', cmd.tankId));
     }
     const productId = tank?.productId ?? cmd.productId!;
+    const product = await requireTenantReference(
+      this.deps.references,
+      ctx.organizationId,
+      'Product',
+      productId,
+    );
+    if (!product.success) return product;
 
     let attributedDay = null;
     let closedShiftEnd: string | null = null;
@@ -156,11 +180,13 @@ export class RecordStockCount implements UseCase<RecordStockCountCommand, Record
       !!cmd.tankId &&
       !!(await this.deps.shifts.findOpenByStation(ctx.organizationId, cmd.stationId));
 
-    const date = resolveBusinessDate({
-      now: ctx.clock.now(),
-      timeZone: ctx.timeZone,
-      dayStartsAt: ctx.businessDayStartsAt,
-    });
+    const date =
+      cmd.businessDate ??
+      resolveBusinessDate({
+        now: ctx.clock.now(),
+        timeZone: ctx.timeZone,
+        dayStartsAt: ctx.businessDayStartsAt,
+      });
     const eligibility = attributedDay
       ? ok({ businessDay: attributedDay, lateEntry: false })
       : await resolveBusinessDayWrite(this.deps.businessDays, ctx, {
@@ -238,6 +264,7 @@ export class RecordStockCount implements UseCase<RecordStockCountCommand, Record
       actualQuantity: String(actual),
       varianceQuantity: String(varianceQuantity),
       reason: cmd.reason ?? null,
+      note: cmd.note || null,
       approvedBy: ctx.actorId ?? null,
       metadata: openShiftAtRecording ? { openShiftAtRecording: true } : {},
       createdAt: now,
@@ -245,6 +272,10 @@ export class RecordStockCount implements UseCase<RecordStockCountCommand, Record
     await this.deps.variances.save(variance);
 
     if (!balanced && !openShiftAtRecording) {
+      const movementNotes =
+        cmd.reason && cmd.note
+          ? `${cmd.reason}: ${cmd.note}`
+          : (cmd.reason ?? (cmd.note || 'Stock count reconciliation'));
       const movement: StockMovement = {
         id: ctx.ids.newId(),
         shiftId: cmd.shiftId ?? null,
@@ -255,7 +286,7 @@ export class RecordStockCount implements UseCase<RecordStockCountCommand, Record
         quantity: String(varianceQuantity),
         referenceType: 'VARIANCE',
         referenceId: variance.id,
-        notes: cmd.reason ?? 'Stock count reconciliation',
+        notes: movementNotes,
         createdAt: now,
       };
       await this.deps.movements.save(movement);

@@ -52,6 +52,30 @@ describe('useInvalidateOperational', () => {
     );
   });
 
+  it('refreshes the Product-wise Sales Report', () => {
+    expect(invalidatedKeysAfterOperationalWrite()).toContain(
+      queryKeys.productSalesReport('station-1', '2026-03-01', '2026-03-31')[0],
+    );
+  });
+
+  it('refreshes the Expense Report', () => {
+    expect(invalidatedKeysAfterOperationalWrite()).toContain(queryKeys.expenseReportPrefix()[0]);
+  });
+
+  it('refreshes the Income Report', () => {
+    expect(invalidatedKeysAfterOperationalWrite()).toContain(queryKeys.incomeReportPrefix()[0]);
+  });
+
+  it('refreshes the Profit & Loss Report', () => {
+    expect(invalidatedKeysAfterOperationalWrite()).toContain(queryKeys.profitLossReportPrefix()[0]);
+  });
+
+  it('refreshes the Stock Statement Report', () => {
+    expect(invalidatedKeysAfterOperationalWrite()).toContain(
+      queryKeys.stockStatementReport('station-1', '2026-03-01', '2026-03-31')[0],
+    );
+  });
+
   it('refreshes the shift, day and summary caches a write moves', () => {
     const keys = invalidatedKeysAfterOperationalWrite();
     for (const key of [
@@ -87,5 +111,17 @@ describe('useInvalidateOperational', () => {
     for (const key of ['decantations', 'linkable-purchases', 'purchases', 'inventory-status']) {
       expect(keys).toContain(key);
     }
+  });
+
+  it('refreshes GSTR-1 and GSTR-3B with in-scope sales, income and purchase writes', () => {
+    const keys = invalidatedKeysAfterOperationalWrite();
+    expect(keys).toContain(queryKeys.gstr1ReportPrefix()[0]);
+    expect(keys).toContain(queryKeys.gstr3bReportPrefix()[0]);
+    expect(queryKeys.gstr3bReport('station-1', '2026-12-01', '2026-12-31')).toEqual([
+      queryKeys.gstr3bReportPrefix()[0],
+      'station-1',
+      '2026-12-01',
+      '2026-12-31',
+    ]);
   });
 });

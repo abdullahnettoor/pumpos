@@ -108,6 +108,12 @@ export const WRITE_POLICY_DECLARATIONS: WritePolicyRegistry = declareWritePolici
     rationale: 'Same as any same-day correction: the drawer has to balance.',
   },
   {
+    operation: 'POST /reports/party-balance-snapshot/:businessDate',
+    restricted: 'FINISH_OPEN_WORK',
+    rationale:
+      'A party balance snapshot completes the financial close of an open or closed Station day.',
+  },
+  {
     operation: 'POST /dssr/daily/generate',
     restricted: 'FINISH_OPEN_WORK',
     rationale: 'The DSSR is the closing snapshot of the day being finished.',
@@ -241,6 +247,10 @@ export const WRITE_POLICY_DECLARATIONS: WritePolicyRegistry = declareWritePolici
         'Onboarding a Station is growth, which is exactly what Restricted Access stops.',
       ],
       ['PUT /setup/stations/:id', 'Station configuration is a setup change.'],
+      [
+        'PUT /setup/stations/:id/tank-levels',
+        'Tank-level thresholds and the tank variance limit are Station configuration, a setup change (#690).',
+      ],
       ['POST /setup/onboarding/finalize', 'Provisioning a new Station is growth.'],
       ['POST /setup/onboarding/complete', 'Completing onboarding finalises new-Station setup.'],
       ['POST /setup/tanks', 'Infrastructure setup.'],

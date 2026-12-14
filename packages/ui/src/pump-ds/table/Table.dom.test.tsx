@@ -4,6 +4,7 @@ import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { renderWithProviders as render } from '../../test/renderWithProviders.js';
 import { InteractiveTable } from './InteractiveTable.js';
+import { GroupedTable } from './GroupedTable.js';
 import { StatementTable } from '../statement-table/StatementTable.js';
 import { cellText, totalTexts, type TableColumn } from './columns.js';
 
@@ -97,11 +98,57 @@ describe.each(Object.entries(adapters))('%s table: shared column kinds', (_name,
     expect(foot.className).toContain('font-semibold');
   });
 
+  it('every mono total-row figure is 500 while the row stays semibold (#701)', () => {
+    renderTable();
+    const foot = screen.getByRole('table').querySelector('tfoot tr') as HTMLElement;
+    const figures = [...foot.querySelectorAll('td')].filter((td) =>
+      td.className.includes('font-mono'),
+    );
+    expect(figures.length).toBeGreaterThanOrEqual(3);
+    for (const td of figures) {
+      expect(td.className).toContain('font-medium');
+      expect(td.className).not.toContain('font-semibold');
+    }
+  });
+
   it('a date reads in the sans face, as the Dashboard prints its times', () => {
     renderTable();
     const date = screen.getByText('9 Jul 2026');
     expect(date.className).toContain('text-left');
     expect(date.className).not.toContain('font-mono');
+  });
+
+  it('respects explicit align override on header, body, and total cells', () => {
+    const alignedCols: TableColumn<{ id: string; label: string; count: number }>[] = [
+      { id: 'label', header: 'Label', kind: 'text', value: (r) => r.label },
+      {
+        id: 'count',
+        header: 'Count',
+        kind: 'text',
+        align: 'right',
+        value: (r) => r.count,
+      },
+    ];
+    const alignedRows = [{ id: '1', label: 'Diesel', count: 4 }];
+    const tableProps = {
+      columns: alignedCols,
+      rows: alignedRows,
+      rowKey: (r: { id: string }) => r.id,
+      totalRow: { label: 'Total', derive: false, texts: { count: '4' } },
+    };
+    cleanup();
+    if (_name === 'interactive') {
+      render(<InteractiveTable {...tableProps} />);
+    } else {
+      render(<StatementTable {...tableProps} />);
+    }
+    expect(header('Count').className).toContain('text-right');
+    const bodyCell = screen.getAllByText('4')[0].closest('td') as HTMLElement;
+    expect(bodyCell.className).toContain('text-right');
+    const footCell = screen
+      .getByRole('table')
+      .querySelectorAll('tfoot th, tfoot td')[1] as HTMLElement;
+    expect(footCell.className).toContain('text-right');
   });
 
   it('formats with the shared money, quantity and date formats', () => {
@@ -450,5 +497,39 @@ describe('a stored total row (derive: false)', () => {
         derive: false,
       })?.cells[2],
     ).toBe('12.50 kg');
+  });
+});
+
+describe('mono weight in totals and emphasis (#701)', () => {
+  it('GroupedTable: every mono total-row figure is 500', () => {
+    render(
+      <GroupedTable
+        columns={columns}
+        groups={[{ key: 'g', header: 'DU1', rows }]}
+        rowKey={(r) => r.id}
+        totalRow
+      />,
+    );
+    const foot = screen.getByRole('table').querySelector('tfoot tr') as HTMLElement;
+    const figures = [...foot.querySelectorAll('td')].filter((td) =>
+      td.className.includes('font-mono'),
+    );
+    expect(figures.length).toBeGreaterThanOrEqual(3);
+    for (const td of figures) {
+      expect(td.className).toContain('font-medium');
+      expect(td.className).not.toContain('font-semibold');
+    }
+  });
+
+  it('an emphasised mono column is 500, an emphasised sans column stays semibold', () => {
+    const emphasised: TableColumn<Sale>[] = [
+      { id: 'product', header: 'Product', kind: 'text', emphasis: true, value: (r) => r.product },
+      { id: 'amount', header: 'Amount', kind: 'money', emphasis: true, value: (r) => r.amount },
+    ];
+    render(<InteractiveTable columns={emphasised} rows={rows} rowKey={(r) => r.id} />);
+    expect(screen.getByText('Diesel').className).toContain('font-semibold');
+    const money = screen.getByText('₹1,14,700.00');
+    expect(money.className).toContain('font-medium');
+    expect(money.className).not.toContain('font-semibold');
   });
 });

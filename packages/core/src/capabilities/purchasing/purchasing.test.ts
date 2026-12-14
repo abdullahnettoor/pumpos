@@ -16,11 +16,12 @@ import type {
   PurchaseRepository,
   SupplierTransaction,
   SupplierTransactionRepository,
+  PurchaseStationLegalReader,
 } from './index.js';
 import type { StockMovement, StockMovementRepository } from '../inventory/index.js';
 import type { Supplier, SupplierRepository } from '../crm/suppliers/index.js';
 import type { Product, ProductRepository } from '../station-setup/products/index.js';
-import type { Station, StationRepository } from '../station-setup/stations/index.js';
+import type { Station } from '../station-setup/stations/index.js';
 import type { Shift, ShiftRepository } from '../station-ops/shifts/index.js';
 import type {
   BusinessDay,
@@ -77,8 +78,8 @@ class SupplierRepo implements SupplierRepository {
 }
 class ProductRepo implements ProductRepository {
   constructor(readonly rows: Product[]) {}
-  async findById(id: string) {
-    return this.rows.find((r) => r.id === id) ?? null;
+  async findById(id: string, organizationId: string) {
+    return this.rows.find((r) => r.id === id && r.organizationId === organizationId) ?? null;
   }
   async save() {}
   async existsByCode() {
@@ -87,19 +88,25 @@ class ProductRepo implements ProductRepository {
   async listByOrganization() {
     return this.rows;
   }
-  async updateCostBasis(productId: string, costBasis: string) {
-    const r = this.rows.find((x) => x.id === productId);
+  async listCategories(orgId?: string, excludeProductId?: string): Promise<string[]> {
+    const set = new Set<string>();
+    for (const r of this.rows) {
+      if ((!orgId || r.organizationId === orgId) && r.id !== excludeProductId && r.category) {
+        set.add(r.category);
+      }
+    }
+    return Array.from(set).sort();
+  }
+  async updateCostBasis(productId: string, costBasis: string, organizationId: string) {
+    const r = this.rows.find((x) => x.id === productId && x.organizationId === organizationId);
     if (r) r.costBasis = costBasis;
   }
 }
-class StationRepo implements StationRepository {
+class StationLegalReader implements PurchaseStationLegalReader {
   constructor(readonly rows: Station[]) {}
-  async findById(id: string) {
-    return this.rows.find((r) => r.id === id) ?? null;
-  }
-  async save() {}
-  async listByOrganization() {
-    return this.rows;
+  async findStateCode(organizationId: string, id: string) {
+    const station = this.rows.find((r) => r.id === id && r.organizationId === organizationId);
+    return station ? { stateCode: null } : null;
   }
 }
 class ShiftRepo implements ShiftRepository {
@@ -165,6 +172,7 @@ function supplier(): Supplier {
     stationId: null,
     name: 'IOCL',
     phone: null,
+    creditDays: null,
     metadata: null,
     isActive: true,
     createdAt: '',
@@ -186,6 +194,8 @@ function fuelProduct(): Product {
     brand: null,
     category: null,
     sellingPrice: null,
+    reorderLevel: null,
+    varianceTolerancePct: '0.5',
     costBasis: '0',
     taxConfig: {},
     isActive: true,
@@ -208,6 +218,8 @@ function lubeProduct(): Product {
     brand: null,
     category: null,
     sellingPrice: null,
+    reorderLevel: null,
+    varianceTolerancePct: '0.5',
     costBasis: '0',
     taxConfig: { gst_rate: 18 },
     isActive: true,
@@ -261,7 +273,8 @@ describe('RecordPurchase', () => {
         supplierTxns,
         suppliers: new SupplierRepo([supplier()]),
         products: new ProductRepo([lubeProduct()]),
-        stations: new StationRepo([station()]),
+        references: { exists: async () => true },
+        stationLegal: new StationLegalReader([station()]),
         shifts: new ShiftRepo([]),
         businessDays: new BdRepo([
           { ...bday(), status: 'CLOSED', closedAt: '2026-03-15T09:00:00Z' },
@@ -302,7 +315,8 @@ describe('RecordPurchase', () => {
         suppliers: new SupplierRepo([supplier()]),
         purchaseItems: new PurchaseItemRepo(),
         products: new ProductRepo([fuelProduct()]),
-        stations: new StationRepo([station()]),
+        references: { exists: async () => true },
+        stationLegal: new StationLegalReader([station()]),
         shifts: new ShiftRepo([]),
         businessDays: new BdRepo([bday()]),
         docNumbers,
@@ -349,7 +363,8 @@ describe('RecordPurchase', () => {
         supplierTxns: new SupplierTxnRepo(),
         suppliers: new SupplierRepo([supplier()]),
         products: new ProductRepo([fuelProduct()]),
-        stations: new StationRepo([station()]),
+        references: { exists: async () => true },
+        stationLegal: new StationLegalReader([station()]),
         shifts: new ShiftRepo([]),
         businessDays: new BdRepo([bday()]),
         docNumbers,
@@ -395,7 +410,8 @@ describe('RecordPurchase', () => {
         suppliers: new SupplierRepo([supplier()]),
         purchaseItems: new PurchaseItemRepo(),
         products: new ProductRepo([fuelProduct()]),
-        stations: new StationRepo([station()]),
+        references: { exists: async () => true },
+        stationLegal: new StationLegalReader([station()]),
         shifts: new ShiftRepo([yesterdayShift]),
         businessDays: new BdRepo(twoDays()),
         docNumbers,
@@ -459,7 +475,8 @@ describe('RecordPurchase', () => {
         businessDays: new BdRepo([bday()]),
         purchaseItems: new PurchaseItemRepo(),
         products,
-        stations: new StationRepo([station()]),
+        references: { exists: async () => true },
+        stationLegal: new StationLegalReader([station()]),
         docNumbers,
         events: new InProcessEventDispatcher({ store: new InMemoryEventStore() }),
       }),
@@ -491,7 +508,8 @@ describe('RecordPurchase', () => {
         businessDays: new BdRepo([bday()]),
         purchaseItems: new PurchaseItemRepo(),
         products,
-        stations: new StationRepo([station()]),
+        references: { exists: async () => true },
+        stationLegal: new StationLegalReader([station()]),
         docNumbers,
         events: new InProcessEventDispatcher({ store: new InMemoryEventStore() }),
       }),
@@ -520,7 +538,8 @@ describe('RecordPurchase', () => {
         businessDays: new BdRepo([bday()]),
         purchaseItems: new PurchaseItemRepo(),
         products: new ProductRepo([lubeProduct()]),
-        stations: new StationRepo([station()]),
+        references: { exists: async () => true },
+        stationLegal: new StationLegalReader([station()]),
         docNumbers,
         events: new InProcessEventDispatcher({ store: new InMemoryEventStore() }),
       }),
@@ -552,7 +571,8 @@ describe('RecordPurchase', () => {
         suppliers: new SupplierRepo([supplier()]),
         purchaseItems: items,
         products: new ProductRepo([fuelProduct(), lubeProduct()]),
-        stations: new StationRepo([station()]),
+        references: { exists: async () => true },
+        stationLegal: new StationLegalReader([station()]),
         shifts: new ShiftRepo([]),
         businessDays: new BdRepo([bday()]),
         docNumbers,
@@ -591,7 +611,8 @@ describe('RecordPurchase', () => {
         suppliers: new SupplierRepo([supplier()]),
         purchaseItems: new PurchaseItemRepo(),
         products: new ProductRepo([lubeProduct()]),
-        stations: new StationRepo([station()]),
+        references: { exists: async () => true },
+        stationLegal: new StationLegalReader([station()]),
         shifts: new ShiftRepo([]),
         businessDays: new BdRepo([bday()]),
         docNumbers,
@@ -626,7 +647,8 @@ describe('RecordPurchase', () => {
         suppliers: new SupplierRepo([supplier()]),
         purchaseItems: new PurchaseItemRepo(),
         products: new ProductRepo([lubeProduct()]),
-        stations: new StationRepo([station()]),
+        references: { exists: async () => true },
+        stationLegal: new StationLegalReader([station()]),
         shifts: new ShiftRepo([]),
         businessDays: new BdRepo([bday()]),
         docNumbers,
@@ -663,6 +685,7 @@ describe('RecordSupplierPayment (Office Record, ADR 0005)', () => {
       supplierTxns,
       suppliers: new SupplierRepo([supplier()]),
       accounts: new AccountRepo(),
+      docNumbers: { next: async (type: string) => `${type}-000001` },
       events,
     }).execute({ supplierId: 'sup-1', amount: 10000, ...input } as any, officeCtx());
     return { result, supplierTxns, store };
@@ -677,6 +700,7 @@ describe('RecordSupplierPayment (Office Record, ADR 0005)', () => {
       stationId: 'st-1',
       entryDate: '2026-03-15',
       fundingAccountId: 'hdfc',
+      documentNumber: 'SUPPLIER_PAYMENT-000001',
     });
     expect(store.events.map((e) => e.eventType)).toEqual([
       BusinessEvents.SUPPLIER_PAID,

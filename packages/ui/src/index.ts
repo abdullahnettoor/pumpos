@@ -13,6 +13,15 @@ export {
   pageRoute,
   accountRoute,
   parseAccountRoute,
+  PRODUCT_SALES_ROUTE,
+  productSalesRoute,
+  parseProductSalesRoute,
+  STOCK_STATEMENT_ROUTE,
+  stockStatementRoute,
+  parseStockStatementRoute,
+  TANK_VARIATION_ROUTE,
+  tankVariationRoute,
+  parseTankVariationRoute,
   navTarget,
   NAV_PAGES,
   NAV_GROUPS,
@@ -81,6 +90,8 @@ export {
   setPdfPrinter,
 } from './services/exportPdf.js';
 export type { PdfSaver, PdfPrinter, PdfOutput } from './services/exportPdf.js';
+export { exportCsv, setFileSaver, toCsv } from './services/exportCsv.js';
+export type { CsvCell, CsvColumn, FileSaver } from './services/exportCsv.js';
 export {
   DEFAULT_SHIFT_SUMMARY_CONFIG,
   DEFAULT_DSSR_CONFIG,
@@ -201,12 +212,16 @@ export {
   MINUS,
   formatSignedMoney,
   signedMoneyParts,
+  formatNumber,
+  formatPercent,
+  formatPeriodDelta,
   formatQuantity,
   formatDensity,
   formatTemperature,
   formatCompactMoney,
   formatDateSpan,
 } from './utils/format.js';
+export { isFeatureEnabled } from './utils/featureFlags.js';
 // signedMoneyParts / FigureSign / SignedFigure: the variance vocabulary (utils/variance.ts, #518) builds on them.
 export type { FigureSign, SignedFigure } from './utils/format.js';
 export { MONEY_TERMS } from './utils/moneyTerms.js';
@@ -239,6 +254,7 @@ export {
 export { bookStock } from './components/inventory/decantation/bookStock.js';
 export { STATUS_BAR_HEIGHT_PX } from './pump-ds/shell/index.js';
 export * from './pump-ds/button/index.js';
+export { EmptyState } from './pump-ds/empty-state/index.js';
 // Shared with the mobile Control Room primitives (apps/mobile/src/ui).
 export { Chip, StatusChip, VarianceChip } from './pump-ds/chip/index.js';
 export type {
@@ -285,6 +301,9 @@ export type { DecantationRow } from './components/inventory/decantation/decantat
 export { keepsIdempotencyKey } from './utils/idempotency.js';
 export { keyForBody, newSaveKey, resetSaveKey, type SaveKey } from './utils/saveKey.js';
 export { DecantationReportPanel } from './components/reports/DecantationReportPanel.js';
+export { ProductSalesPanel } from './components/reports/ProductSalesPanel.js';
+export { StockStatementPanel } from './components/reports/StockStatementPanel.js';
+export { TankVariationPanel } from './components/reports/TankVariationPanel.js';
 export * from './components/inventory/density/index.js';
 
 export * from './theme/index.js';

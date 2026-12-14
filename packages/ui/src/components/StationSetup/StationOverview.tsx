@@ -2,12 +2,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query';
 import { CloudStationService } from '../../services/cloud.js';
 import { queryKeys, useProducts, useStations } from '../../query/hooks.js';
+import { patchQueryData } from '../../query/patches/applyPatch.js';
+import { withSavedStation } from '../../query/patches/stations.js';
 import {
   can,
   resolveTankLevelSettings,
+  resolveStockVarianceTolerance,
   Station,
   TANK_LEVEL_SETTINGS_KEY,
   type TankLevelSettings,
+  type TankRulesSettings,
 } from '@pump/shared';
 import { principalFor } from '../../access/effectivePrincipal.js';
 import { ProductsCatalog } from './ProductsCatalog.js';
@@ -36,12 +40,17 @@ import {
 import { ConceptIcon } from '../../pump-ds/icon/ConceptIcon.js';
 import { PaymentTerminalsPanel } from './PaymentTerminalsPanel.js';
 import { TankLevelSettingsPanel } from './TankLevelSettingsPanel.js';
+import { TankVarianceLimitPanel } from './TankVarianceLimitPanel.js';
 import { StationDetailsForm } from './StationDetailsForm.js';
 import { StationBrandingForm } from './StationBrandingForm.js';
 import { DecantationGuidanceForm } from './DecantationGuidanceForm.js';
 import { useRunTask } from '../../utils/runTask.js';
 import { ReportTemplatesPanel } from '../reports/templates/ReportTemplatesPanel.js';
-import { newerStation } from './stationForms.js';
+import {
+  newerStation,
+  tankVarianceLimitBody,
+  tankVarianceLimitDependentKeys,
+} from './stationForms.js';
 import {
   officeSubmitKeys,
   sendKeyed,
@@ -108,6 +117,10 @@ const StationOverviewBody: React.FC<StationOverviewProps> = ({
     sendKeyed(sessions.current.get(form) ?? openSession(form), body, (idempotencyKey) =>
       stationService.updateStation(id, body, { idempotencyKey }),
     );
+  const updateTankRules = (form: string, id: string, body: TankRulesSettings) =>
+    sendKeyed(sessions.current.get(form) ?? openSession(form), body, (idempotencyKey) =>
+      stationService.updateStationTankRules(id, body, { idempotencyKey }),
+    );
 
   // Selecting a default station is a genuine side effect on the parent, not
   // local state being synced, so it stays an effect — but it is now honest
@@ -135,21 +148,27 @@ const StationOverviewBody: React.FC<StationOverviewProps> = ({
     // refetched) must not replace it.
     latestStation.current = newerStation(latestStation.current, selectedStation);
   }, [selectedStation]);
-  const saveForm = async (
-    form: string,
-    build: (saved: Station) => unknown,
+  const saveWith = async (
+    send: (saved: Station) => Promise<Station>,
     saved: string,
   ): Promise<Station> => {
     const base = latestStation.current;
     if (!base) throw new Error('Select a station first.');
-    const updated = await updateStation(form, base.id, build(base));
+    const updated = await send(base);
     // The next section in the same Save builds on this one (#604 review).
     latestStation.current = updated;
+    patchQueryData<Station[]>(
+      qc,
+      queryKeys.stations(),
+      (list) => withSavedStation(list, updated) ?? list,
+    );
     onStationSelected(updated);
     runTask(loadStations(), 'Saved, but the station list could not be refreshed.');
     toast.success(saved);
     return updated;
   };
+  const saveForm = (form: string, build: (saved: Station) => unknown, saved: string) =>
+    saveWith((base) => updateStation(form, base.id, build(base)), saved);
 
   /**
    * Tank levels colour every tank on every screen (#520). The server refuses
@@ -157,12 +176,25 @@ const StationOverviewBody: React.FC<StationOverviewProps> = ({
    * awaited) so the Dashboard, alerts and Inventory pick the change up.
    */
   const handleSaveTankLevels = async (tankLevels: TankLevelSettings) => {
-    await saveForm(
-      'tank-levels',
-      (saved) => ({
-        settings: { ...(saved.settings || {}), [TANK_LEVEL_SETTINGS_KEY]: tankLevels },
-      }),
+    await saveWith(
+      (saved) =>
+        updateTankRules('tank-levels', saved.id, { [TANK_LEVEL_SETTINGS_KEY]: tankLevels }),
       'Tank levels saved.',
+    );
+  };
+
+  const handleSaveTankVarianceLimit = async (value: number) => {
+    const updated = await saveWith(
+      (saved) => updateTankRules('stock-variance', saved.id, tankVarianceLimitBody(value)),
+      'Tank variance limit saved.',
+    );
+    runTask(
+      Promise.all(
+        tankVarianceLimitDependentKeys(updated.id).map((queryKey) =>
+          qc.invalidateQueries({ queryKey }),
+        ),
+      ),
+      'Saved, but stock loss insights and live DSRs could not be refreshed.',
     );
   };
 
@@ -171,7 +203,8 @@ const StationOverviewBody: React.FC<StationOverviewProps> = ({
   // While a form is changed, its bar's Save is the page's one primary.
   const formChanged = useHasUnsavedChanges();
 
-  const canRules = can(principalFor(userRole), 'station.manage');
+  const canRules = can(principalFor(userRole), 'pages.station');
+  const canManageRules = can(principalFor(userRole), 'station.manage');
   const fuelProducts = (productsQ.data ?? []).filter((product) => product.productType === 'FUEL');
   const canAddInfrastructure = can(principalFor(userRole), 'station.infrastructure');
   const canAddProduct = can(principalFor(userRole), 'products.manage');
@@ -329,15 +362,23 @@ const StationOverviewBody: React.FC<StationOverviewProps> = ({
                     onSave={handleSaveTankLevels}
                     onDiscard={() => openSession('tank-levels')}
                   />
-                  <DecantationGuidanceForm
-                    station={selectedStation}
-                    fuelProducts={fuelProducts}
-                    productsQuery={productsQ}
-                    onSave={(build) =>
-                      saveForm('decantation', build, 'Decantation settings saved.')
-                    }
-                    onDiscard={() => openSession('decantation')}
+                  <TankVarianceLimitPanel
+                    value={resolveStockVarianceTolerance(selectedStation.settings)}
+                    canEdit={can(principalFor(userRole), 'station.tankLevels')}
+                    onSave={handleSaveTankVarianceLimit}
+                    onDiscard={() => openSession('stock-variance')}
                   />
+                  {canManageRules && (
+                    <DecantationGuidanceForm
+                      station={selectedStation}
+                      fuelProducts={fuelProducts}
+                      productsQuery={productsQ}
+                      onSave={(build) =>
+                        saveForm('decantation', build, 'Decantation settings saved.')
+                      }
+                      onDiscard={() => openSession('decantation')}
+                    />
+                  )}
                   <UnsavedSectionsBar />
                 </>
               )}

@@ -5,7 +5,6 @@ import {
   VarianceChip,
   TopBarIconButton,
   Icon,
-  STATUS_MAP,
   Dot,
   Delta,
   KpiTile,
@@ -82,7 +81,7 @@ const Group: React.FC<{ title: string; description?: string; children: React.Rea
         {title}
       </div>
       {description && (
-        <p className="mt-1.5 max-w-[620px] text-[12.5px] leading-relaxed text-ink-muted">
+        <p className="mt-1.5 max-w-[620px] text-[12px] leading-relaxed text-ink-muted">
           {description}
         </p>
       )}
@@ -682,7 +681,7 @@ const DashboardBlocks: React.FC = () => (
         <Panel
           title="Collections today"
           action={
-            <span className="font-mono text-[12px] font-semibold text-ink-strong">₹3,68,540</span>
+            <span className="font-mono text-[12px] font-medium text-ink-strong">₹3,68,540</span>
           }
           footer={
             <span className="text-[12px] text-ink-muted">Cash reconciled at shift close.</span>

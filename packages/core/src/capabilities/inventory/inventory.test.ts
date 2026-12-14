@@ -53,11 +53,11 @@ class VarianceRepo implements StockVarianceRepository {
 }
 class TankRepo implements TankRepository {
   constructor(readonly rows: Tank[]) {}
-  async findById(id: string) {
-    return this.rows.find((row) => row.id === id) ?? null;
+  async findById(id: string, organizationId: string) {
+    return this.rows.find((row) => row.id === id && row.organizationId === organizationId) ?? null;
   }
-  async findByIdForUpdate(id: string) {
-    return this.findById(id);
+  async findByIdForUpdate(id: string, organizationId: string) {
+    return this.findById(id, organizationId);
   }
   async hasNozzles() {
     return false;
@@ -183,6 +183,7 @@ function stockCountDeps(
   const store = new InMemoryEventStore();
   return {
     deps: {
+      references: { exists: async () => true },
       movements,
       variances,
       tanks,
@@ -267,6 +268,7 @@ describe('RecordStockCount', () => {
     const store = new InMemoryEventStore();
     const result = await new RecordStockCount(
       withRepositoryShiftWriteGate({
+        references: { exists: async () => true },
         movements,
         variances,
         tanks: new TankRepo([]),
@@ -467,14 +469,15 @@ describe('RecordStockCount', () => {
     ]);
   });
 
-  it('records a positive Tank Dip Variance and preserves its reason', async () => {
+  it('records a positive Tank Dip Variance and preserves its reason and note', async () => {
     const { deps, movements, variances } = stockCountDeps();
     const result = await new RecordStockCount(withRepositoryShiftWriteGate(deps)).execute(
       {
         stationId: 'st-1',
         tankId: 'tank-A',
         actualQuantity: 5025,
-        reason: 'Delivery meter difference',
+        reason: 'Meter Error',
+        note: 'Delivery meter difference',
       },
       ctx(),
     );
@@ -482,12 +485,32 @@ describe('RecordStockCount', () => {
     expect(result.success).toBe(true);
     expect(variances.rows[0]).toMatchObject({
       varianceQuantity: '25',
-      reason: 'Delivery meter difference',
+      reason: 'Meter Error',
+      note: 'Delivery meter difference',
       shiftId: null,
       organizationId: 'org-1',
       stationId: 'st-1',
     });
-    expect(movements.rows[0]).toMatchObject({ quantity: '25', notes: 'Delivery meter difference' });
+    expect(movements.rows[0]).toMatchObject({
+      quantity: '25',
+      notes: 'Meter Error: Delivery meter difference',
+    });
+  });
+
+  it('rejects a variance reason outside the fixed list', async () => {
+    const { deps } = stockCountDeps();
+    const result = await new RecordStockCount(withRepositoryShiftWriteGate(deps)).execute(
+      {
+        stationId: 'st-1',
+        tankId: 'tank-A',
+        actualQuantity: 5025,
+        reason: 'Free text reason' as unknown as 'Evaporation',
+      },
+      ctx(),
+    );
+
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.code).toBe('VALIDATION_ERROR');
   });
 
   it('rejects a Station outside the execution context', async () => {

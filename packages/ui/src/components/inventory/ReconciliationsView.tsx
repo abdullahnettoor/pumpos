@@ -94,7 +94,13 @@ const COLUMNS: TableColumn<VarianceRow>[] = [
     width: '13%',
   },
   { id: 'status', header: 'Status', kind: 'status', value: stateOf, width: '11%' },
-  { id: 'reason', header: 'Reason', kind: 'text', value: (r) => r.reason || 'Stock count' },
+  {
+    id: 'reason',
+    header: 'Reason',
+    kind: 'text',
+    value: (r) =>
+      r.reason && r.note ? `${r.reason} — ${r.note}` : r.reason || r.note || 'Stock count',
+  },
 ];
 
 /**

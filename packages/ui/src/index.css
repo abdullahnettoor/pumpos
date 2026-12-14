@@ -92,6 +92,8 @@
   --radius-button: 8px;
   --radius-chip: 999px;
   --radius-drawer: 12px;
+  --radius-tooltip: 6px;
+  --timeline-popover-width: 224px;
 
   /* Spacing Grid (4px based) */
   --space-1: 4px;
@@ -382,7 +384,7 @@ select:disabled {
   padding-left: 30px;
   font-family: var(--font-mono);
   font-size: 20px;
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   text-align: left;
 }

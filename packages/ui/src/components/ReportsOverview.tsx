@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavIntentEntry, clearNavIntent } from '../nav-intent/store.js';
 import { CloudShiftService } from '../services/cloud.js';
 import { useQueryClient } from '@tanstack/react-query';
@@ -6,24 +6,54 @@ import { DailyDssrView } from './DailyDssrView.js';
 import { DSR_LABEL } from '@pump/shared';
 import { principalFor } from '../access/effectivePrincipal.js';
 import { PageFrame } from './page-frame/index.js';
-import { ROUTES } from '../nav-intent/routes.js';
-import type { NavIntent } from '../nav-intent/store.js';
+import {
+  ROUTES,
+  POS_RECONCILIATION_ROUTE,
+  CASH_BOOK_REPORT_ROUTE,
+  EXPENSE_REPORT_ROUTE,
+  GSTR1_ROUTE,
+  GSTR3B_ROUTE,
+  INCOME_REPORT_ROUTE,
+  PROFIT_LOSS_REPORT_ROUTE,
+  LEDGER_REPORT_ROUTE,
+  PRODUCT_PURCHASES_ROUTE,
+  PRODUCT_SALES_ROUTE,
+  SHIFT_CASH_VARIANCE_ROUTE,
+  STOCK_STATEMENT_ROUTE,
+  TANK_VARIATION_ROUTE,
+  isReportsSubRoute,
+  parsePosReconciliationRoute,
+  parseCashBookReportRoute,
+  parseProductPurchasesRoute,
+  parseProductSalesRoute,
+  parseShiftCashVarianceRoute,
+  parseStockStatementRoute,
+  parseTankVariationRoute,
+} from '../nav-intent/routes.js';
+import type { RouteNavigate } from '../nav-intent/useRoutePath.js';
 import { DsrListPanel } from './reports/DsrListPanel.js';
 import { ExpenseRegister } from './reports/ExpenseRegister.js';
-import { LedgersReport } from './reports/LedgersReport.js';
+import { IncomeRegister } from './reports/IncomeRegister.js';
 import { InvoicesPanel } from './reports/InvoicesPanel.js';
-import { GstReport } from './reports/gst/GstReport.js';
+import { Gstr1Panel } from './reports/Gstr1Panel.js';
+import { Gstr3bPanel } from './reports/Gstr3bPanel.js';
 import { ReportsNav, type ReportsNavGroup, type ReportsNavItem } from './reports/ReportsNav.js';
-import { ProfitLossView } from './reports/ProfitLossView.js';
+import { ProfitLossReportView } from './reports/ProfitLossReportView.js';
 import { AttendantHandoverReportPanel } from './reports/AttendantHandoverReportPanel.js';
+import { PosReconciliationPanel } from './reports/PosReconciliationPanel.js';
+import { CashBookReportPanel } from './reports/CashBookReportPanel.js';
+import { DayBookReportPanel } from './reports/DayBookReportPanel.js';
+import { LedgerReportPanel } from './reports/LedgerReportPanel.js';
+import { ShiftCashVariancePanel } from './reports/ShiftCashVariancePanel.js';
 import { DecantationReportPanel } from './reports/DecantationReportPanel.js';
-import { useAccess } from '../query/hooks.js';
-import {
-  lockedFeatureLocked,
-  lockedFeatureState,
-  lockedFeatureVisible,
-} from '../access/lockedFeatureState.js';
-import { ATTENDANT_REPORT_CAPABILITY, can, resolveBusinessDate } from '@pump/shared';
+import { ProductSalesPanel } from './reports/ProductSalesPanel.js';
+import { ProductPurchasesPanel } from './reports/ProductPurchasesPanel.js';
+import { StockStatementPanel } from './reports/StockStatementPanel.js';
+import { TankVariationPanel } from './reports/TankVariationPanel.js';
+import { DebtorsAgeingPanel } from './reports/DebtorsAgeingPanel.js';
+import { CreditorsAgeingPanel } from './reports/CreditorsAgeingPanel.js';
+import { DailyDebtorsPayablesPanel } from './reports/DailyDebtorsPayablesPanel.js';
+import { can, resolveBusinessDate } from '@pump/shared';
 import { useRunTask } from '../utils/runTask.js';
 import { officeSubmitKeys } from '../office-records/submitKeys.js';
 import { dailyDssrPreviewQuery, invalidateAfterDssrGenerate } from '../query/hooks.js';
@@ -33,29 +63,43 @@ const shiftService = new CloudShiftService();
 interface ReportsOverviewProps {
   selectedStation: any | null;
   userRole: 'Owner' | 'Manager' | 'Accountant' | 'Staff';
-  /** Leaves Reports for another page (a cash & bank row opens its account on Accounts). */
-  onNavigate?: (path: string, intent?: NavIntent) => void;
+  /** Current route (`#/reports/...`) so report filters and bookmarks resolve cleanly. */
+  route?: string;
+  onRouteChange?: RouteNavigate;
 }
 
 /**
  * Reports, grouped (#540). The Daily cash book moved to Accounts and Report
- * templates to Station; GST is one report (sales · purchases · income) and
- * Ledgers holds the party ledger and the cash & bank period view.
+ * templates to Station.
  */
 type ReportsTab =
   | 'daily-dssr'
+  | 'product-sales'
+  | 'product-purchases'
+  | 'stock-statement'
+  | 'tank-variation'
   | 'attendant-handovers'
+  | 'shift-cash-variance'
+  | 'pos-reconciliation'
+  | 'cash-book'
+  | 'day-book'
+  | 'ledger-report'
   | 'decantations'
   | 'pnl'
-  | 'ledger'
+  | 'debtors-ageing'
+  | 'creditors-ageing'
+  | 'daily-debtors-payables'
   | 'invoices'
-  | 'gst'
-  | 'expense-register';
+  | 'gstr-1'
+  | 'gstr-3b'
+  | 'expense-register'
+  | 'income-register';
 
 export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   selectedStation,
   userRole,
-  onNavigate,
+  route,
+  onRouteChange,
 }) => {
   const qc = useQueryClient();
   const runTask = useRunTask();
@@ -65,26 +109,143 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
 
   const [selectedTab, setSelectedTab] = useState<ReportsTab>('daily-dssr');
   // One decision drives both the tab and its panel, so they cannot disagree.
-  const { data: access } = useAccess();
-  const attendantReport = lockedFeatureState(access, ATTENDANT_REPORT_CAPABILITY);
-  /*
-   * Two axes, as the server checks them. The Role must allow it, or the tab
-   * would 403 on click. A locked report still shows, with a lock (#605): the
-   * panel renders the locked-feature screen — the plan and Contact us for an
-   * Owner or Manager, whom to ask for anyone else. `hidden` (access unknown)
-   * shows nothing at all.
-   */
-  const showAttendantReport =
-    can(principalFor(userRole), 'reports.attendant') && lockedFeatureVisible(attendantReport);
+  const canViewReports = can(principalFor(userRole), 'reports.view');
+  const canViewCostReports = canViewReports && can(principalFor(userRole), 'purchases.viewCosts');
+  const canViewProfitLoss = can(principalFor(userRole), 'finance.viewProfitLoss');
+  const canViewAttendantReport = can(principalFor(userRole), 'reports.attendant');
+  const canManageAccounts = can(principalFor(userRole), 'accounts.manage');
+  const canAccessTab = (tab: ReportsTab): boolean => {
+    switch (tab) {
+      case 'product-purchases':
+      case 'gstr-3b':
+        return canViewCostReports;
+      case 'pnl':
+        return canViewProfitLoss;
+      case 'attendant-handovers':
+        return canViewAttendantReport;
+      case 'daily-debtors-payables':
+        return canManageAccounts;
+      case 'product-sales':
+      case 'gstr-1':
+      case 'stock-statement':
+      case 'tank-variation':
+      case 'shift-cash-variance':
+      case 'pos-reconciliation':
+      case 'decantations':
+      case 'cash-book':
+      case 'day-book':
+      case 'expense-register':
+      case 'income-register':
+      case 'ledger-report':
+        return canViewReports;
+      case 'daily-dssr':
+      case 'debtors-ageing':
+      case 'creditors-ageing':
+      case 'invoices':
+        return true;
+    }
+  };
   const { intent, token: intentToken } = useNavIntentEntry();
+  const routeProductSales = !!route && parseProductSalesRoute(route) !== null;
+  const routeProductPurchases = !!route && parseProductPurchasesRoute(route) !== null;
+  const routeGstr1 = !!route && (route.split('?')[0] ?? '') === GSTR1_ROUTE;
+  const routeGstr3b = !!route && (route.split('?')[0] ?? '') === GSTR3B_ROUTE;
+  const routeStockStatement = !!route && parseStockStatementRoute(route) !== null;
+  const routeTankVariation = !!route && parseTankVariationRoute(route) !== null;
+  const routeShiftCashVariance = !!route && parseShiftCashVarianceRoute(route) !== null;
+  const routePosReconciliation = !!route && parsePosReconciliationRoute(route) !== null;
+  const routeCashBook = !!route && parseCashBookReportRoute(route) !== null;
+  const routeExpenseReport = !!route && (route.split('?')[0] ?? '') === EXPENSE_REPORT_ROUTE;
+  const routeIncomeReport = !!route && (route.split('?')[0] ?? '') === INCOME_REPORT_ROUTE;
+  const routeProfitLossReport = !!route && (route.split('?')[0] ?? '') === PROFIT_LOSS_REPORT_ROUTE;
+  const routeLedgerReport = !!route && (route.split('?')[0] ?? '') === LEDGER_REPORT_ROUTE;
+  const routeHiddenReport =
+    !!route &&
+    isReportsSubRoute(route) &&
+    !(routeProductSales && canViewReports) &&
+    !(routeProductPurchases && canViewCostReports) &&
+    !(routeGstr1 && canViewReports) &&
+    !(routeGstr3b && canViewCostReports) &&
+    !(routeStockStatement && canViewReports) &&
+    !(routeTankVariation && canViewReports) &&
+    !(routeShiftCashVariance && canViewReports) &&
+    !(routePosReconciliation && canViewReports) &&
+    !(routeCashBook && canViewReports) &&
+    !(routeExpenseReport && canViewReports) &&
+    !(routeIncomeReport && canViewReports) &&
+    !(routeProfitLossReport && canViewProfitLoss) &&
+    !(routeLedgerReport && canViewReports);
+  useEffect(() => {
+    if (routeHiddenReport && onRouteChange) {
+      onRouteChange(ROUTES.reports, { replace: true });
+    }
+  }, [routeHiddenReport, onRouteChange]);
+
   const activeTab: ReportsTab = intent?.openDssrDate
     ? 'daily-dssr'
-    : intent?.openReportsTab === 'gst'
-      ? 'gst'
-      : selectedTab;
+    : routeGstr1 && canViewReports
+      ? 'gstr-1'
+      : routeGstr3b && canViewCostReports
+        ? 'gstr-3b'
+        : routeProductPurchases && canViewCostReports
+          ? 'product-purchases'
+          : routeProductSales && canViewReports
+            ? 'product-sales'
+            : routeStockStatement && canViewReports
+              ? 'stock-statement'
+              : routeTankVariation && canViewReports
+                ? 'tank-variation'
+                : routeShiftCashVariance && canViewReports
+                  ? 'shift-cash-variance'
+                  : routePosReconciliation && canViewReports
+                    ? 'pos-reconciliation'
+                    : routeCashBook && canViewReports
+                      ? 'cash-book'
+                      : routeExpenseReport && canViewReports
+                        ? 'expense-register'
+                        : routeIncomeReport && canViewReports
+                          ? 'income-register'
+                          : routeProfitLossReport && canViewProfitLoss
+                            ? 'pnl'
+                            : routeLedgerReport && canViewReports
+                              ? 'ledger-report'
+                              : canAccessTab(selectedTab)
+                                ? selectedTab
+                                : 'daily-dssr';
   const setActiveTab = (tab: ReportsTab) => {
     clearNavIntent();
     setSelectedTab(tab);
+    if (onRouteChange) {
+      if (tab === 'gstr-1' && canViewReports) {
+        onRouteChange(GSTR1_ROUTE);
+      } else if (tab === 'gstr-3b' && canViewCostReports) {
+        onRouteChange(GSTR3B_ROUTE);
+      } else if (tab === 'product-purchases' && canViewCostReports) {
+        onRouteChange(PRODUCT_PURCHASES_ROUTE);
+      } else if (tab === 'product-sales' && canViewReports) {
+        onRouteChange(PRODUCT_SALES_ROUTE);
+      } else if (tab === 'stock-statement' && canViewReports) {
+        onRouteChange(STOCK_STATEMENT_ROUTE);
+      } else if (tab === 'tank-variation' && canViewReports) {
+        onRouteChange(TANK_VARIATION_ROUTE);
+      } else if (tab === 'shift-cash-variance' && canViewReports) {
+        onRouteChange(SHIFT_CASH_VARIANCE_ROUTE);
+      } else if (tab === 'pos-reconciliation' && canViewReports) {
+        onRouteChange(POS_RECONCILIATION_ROUTE);
+      } else if (tab === 'cash-book' && canViewReports) {
+        onRouteChange(CASH_BOOK_REPORT_ROUTE);
+      } else if (tab === 'expense-register' && canViewReports) {
+        onRouteChange(EXPENSE_REPORT_ROUTE);
+      } else if (tab === 'income-register' && canViewReports) {
+        onRouteChange(INCOME_REPORT_ROUTE);
+      } else if (tab === 'pnl' && canViewProfitLoss) {
+        onRouteChange(PROFIT_LOSS_REPORT_ROUTE);
+      } else if (tab === 'ledger-report' && canViewReports) {
+        onRouteChange(LEDGER_REPORT_ROUTE);
+      } else if (route && isReportsSubRoute(route)) {
+        onRouteChange(ROUTES.reports);
+      }
+    }
   };
   const [activeDailyDssr, setActiveDailyDssr] = useState<any | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(() =>
@@ -179,18 +340,45 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
       heading: 'Sales',
       items: [
         { id: 'daily-dssr', label: DSR_LABEL, concept: 'dssr' },
-        ...(showAttendantReport
+        ...(canViewReports
+          ? [
+              {
+                id: 'product-sales',
+                label: 'Product-wise sales',
+                concept: 'product-sales',
+              } satisfies ReportsNavItem<ReportsTab>,
+            ]
+          : []),
+        ...(canViewCostReports
+          ? [
+              {
+                id: 'product-purchases',
+                label: 'Product-wise purchases',
+                concept: 'purchases',
+              } satisfies ReportsNavItem<ReportsTab>,
+            ]
+          : []),
+        ...(canViewAttendantReport
           ? [
               {
                 id: 'attendant-handovers',
                 label: 'Attendant handovers',
                 concept: 'attendant-handovers',
-                locked: lockedFeatureLocked(attendantReport),
               } satisfies ReportsNavItem<ReportsTab>,
             ]
           : []),
-        ...(can(principalFor(userRole), 'reports.view')
+        ...(canViewReports
           ? [
+              {
+                id: 'shift-cash-variance',
+                label: 'Shift cash variance',
+                concept: 'shift-cash-variance',
+              } satisfies ReportsNavItem<ReportsTab>,
+              {
+                id: 'pos-reconciliation',
+                label: 'POS reconciliation',
+                concept: 'payment-terminals',
+              } satisfies ReportsNavItem<ReportsTab>,
               {
                 id: 'decantations',
                 label: 'Decantations',
@@ -201,9 +389,45 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
       ],
     },
     {
+      heading: 'Stock & inventory',
+      items: canViewReports
+        ? [
+            {
+              id: 'stock-statement',
+              label: 'Stock statement',
+              concept: 'product-stock',
+            } satisfies ReportsNavItem<ReportsTab>,
+            {
+              id: 'tank-variation',
+              label: 'Tank variation',
+              concept: 'tank-variation',
+            } satisfies ReportsNavItem<ReportsTab>,
+          ]
+        : [],
+    },
+    {
       heading: 'Finance',
       items: [
-        ...(can(principalFor(userRole), 'finance.viewProfitLoss')
+        ...(canViewReports
+          ? [
+              {
+                id: 'cash-book',
+                label: 'Cash Book',
+                concept: 'daily-cash-book',
+              } satisfies ReportsNavItem<ReportsTab>,
+              {
+                id: 'day-book',
+                label: 'Day Book',
+                concept: 'day-book',
+              } satisfies ReportsNavItem<ReportsTab>,
+              {
+                id: 'ledger-report',
+                label: 'Ledgers',
+                concept: 'ledgers',
+              } satisfies ReportsNavItem<ReportsTab>,
+            ]
+          : []),
+        ...(canViewProfitLoss
           ? [
               {
                 id: 'pnl',
@@ -212,15 +436,63 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
               } satisfies ReportsNavItem<ReportsTab>,
             ]
           : []),
-        { id: 'ledger', label: 'Ledgers', concept: 'ledgers' },
+        {
+          id: 'debtors-ageing',
+          label: 'Sundry debtors',
+          concept: 'sundry-debtors',
+        } satisfies ReportsNavItem<ReportsTab>,
+        {
+          id: 'creditors-ageing',
+          label: 'Sundry creditors',
+          concept: 'sundry-creditors',
+        } satisfies ReportsNavItem<ReportsTab>,
+        ...(canManageAccounts
+          ? [
+              {
+                id: 'daily-debtors-payables',
+                label: 'Debtors & payables',
+                concept: 'debtors-payables',
+              } satisfies ReportsNavItem<ReportsTab>,
+            ]
+          : []),
         { id: 'invoices', label: 'Invoices', concept: 'invoices' },
       ],
     },
     {
       heading: 'Tax & registers',
       items: [
-        { id: 'gst', label: 'GST', concept: 'gst' },
-        { id: 'expense-register', label: 'Expense register', concept: 'expense-register' },
+        ...(canViewReports
+          ? [
+              {
+                id: 'gstr-1',
+                label: 'GSTR-1',
+                concept: 'gstr-1',
+              } satisfies ReportsNavItem<ReportsTab>,
+            ]
+          : []),
+        ...(canViewCostReports
+          ? [
+              {
+                id: 'gstr-3b',
+                label: 'GSTR-3B',
+                concept: 'gstr-3b',
+              } satisfies ReportsNavItem<ReportsTab>,
+            ]
+          : []),
+        ...(canViewReports
+          ? [
+              {
+                id: 'expense-register',
+                label: 'Expense Report',
+                concept: 'expense-register',
+              } satisfies ReportsNavItem<ReportsTab>,
+              {
+                id: 'income-register',
+                label: 'Income Report',
+                concept: 'income',
+              } satisfies ReportsNavItem<ReportsTab>,
+            ]
+          : []),
       ],
     },
   ];
@@ -270,42 +542,103 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
             />
           )}
 
-          {activeTab === 'ledger' && (
-            <LedgersReport selectedStation={selectedStation} onNavigate={onNavigate} />
+          {activeTab === 'debtors-ageing' && <DebtorsAgeingPanel station={selectedStation} />}
+
+          {activeTab === 'creditors-ageing' && <CreditorsAgeingPanel station={selectedStation} />}
+
+          {activeTab === 'daily-debtors-payables' && canManageAccounts && (
+            <DailyDebtorsPayablesPanel station={selectedStation} clock={clock} />
           )}
 
-          {activeTab === 'pnl' && can(principalFor(userRole), 'finance.viewProfitLoss') && (
-            <ProfitLossView selectedStation={selectedStation} />
+          {activeTab === 'pnl' && canViewProfitLoss && (
+            <ProfitLossReportView selectedStation={selectedStation} />
           )}
 
           {activeTab === 'invoices' && (
             <InvoicesPanel selectedStation={selectedStation} userRole={userRole} />
           )}
 
-          {activeTab === 'gst' && (
-            <GstReport
-              selectedStation={selectedStation}
-              canViewPurchases={can(principalFor(userRole), 'purchases.viewCosts')}
-              initialView={intent?.openReportsTab === 'gst' ? intent.openGstView : undefined}
-              onViewChange={() => {
-                // Commit the durable half (we are on GST) before clearing the
-                // deep link that derived it — clearing alone falls back to DSSR.
-                setSelectedTab('gst');
-                clearNavIntent();
-              }}
-            />
+          {activeTab === 'gstr-1' && canViewReports && (
+            <Gstr1Panel selectedStation={selectedStation} />
           )}
 
-          {activeTab === 'expense-register' && (
-            <ExpenseRegister selectedStation={selectedStation} />
+          {activeTab === 'gstr-3b' && canViewCostReports && (
+            <Gstr3bPanel selectedStation={selectedStation} />
           )}
 
-          {activeTab === 'attendant-handovers' && showAttendantReport && (
+          {activeTab === 'expense-register' && canViewReports && (
+            <ExpenseRegister selectedStation={selectedStation} canViewReports={canViewReports} />
+          )}
+
+          {activeTab === 'income-register' && canViewReports && (
+            <IncomeRegister selectedStation={selectedStation} canViewReports={canViewReports} />
+          )}
+
+          {activeTab === 'attendant-handovers' && canViewAttendantReport && (
             <AttendantHandoverReportPanel selectedStation={selectedStation} />
           )}
 
-          {activeTab === 'decantations' && can(principalFor(userRole), 'reports.view') && (
+          {activeTab === 'shift-cash-variance' && canViewReports && (
+            <ShiftCashVariancePanel
+              selectedStation={selectedStation}
+              route={route}
+              onRouteChange={onRouteChange}
+            />
+          )}
+
+          {activeTab === 'pos-reconciliation' && canViewReports && (
+            <PosReconciliationPanel
+              selectedStation={selectedStation}
+              route={route}
+              onRouteChange={onRouteChange}
+            />
+          )}
+          {activeTab === 'cash-book' && canViewReports && (
+            <CashBookReportPanel
+              selectedStation={selectedStation}
+              route={route}
+              onRouteChange={onRouteChange}
+            />
+          )}
+          {activeTab === 'day-book' && canViewReports && (
+            <DayBookReportPanel selectedStation={selectedStation} />
+          )}
+          {activeTab === 'ledger-report' && canViewReports && (
+            <LedgerReportPanel selectedStation={selectedStation} />
+          )}
+
+          {activeTab === 'decantations' && canViewReports && (
             <DecantationReportPanel selectedStation={selectedStation} />
+          )}
+
+          {activeTab === 'product-purchases' && canViewCostReports && (
+            <ProductPurchasesPanel
+              selectedStation={selectedStation}
+              route={route}
+              onRouteChange={onRouteChange}
+            />
+          )}
+          {activeTab === 'product-sales' && canViewReports && (
+            <ProductSalesPanel
+              selectedStation={selectedStation}
+              route={route}
+              onRouteChange={onRouteChange}
+            />
+          )}
+
+          {activeTab === 'stock-statement' && canViewReports && (
+            <StockStatementPanel
+              selectedStation={selectedStation}
+              route={route}
+              onRouteChange={onRouteChange}
+            />
+          )}
+          {activeTab === 'tank-variation' && canViewReports && (
+            <TankVariationPanel
+              selectedStation={selectedStation}
+              route={route}
+              onRouteChange={onRouteChange}
+            />
           )}
         </div>
       </div>

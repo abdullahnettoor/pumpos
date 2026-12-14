@@ -239,8 +239,16 @@ export const products = pgTable('products', {
   // Optional merchandise refinements: manufacturer/brand, finer category label,
   // and a selling price (MRP) used to prefill merchandise sales.
   brand: varchar('brand', { length: 150 }),
+  // Free text per organization (canonical spelling reused); 'Fuel' is reserved
+  // for tank fuels, which report as Fuel from product_type (#727).
   category: varchar('category', { length: 100 }),
   sellingPrice: numeric('selling_price', { precision: 12, scale: 2 }),
+  // Stock at or below this shows as Below reorder in the stock report (#727).
+  reorderLevel: numeric('reorder_level', { precision: 14, scale: 3 }),
+  // Per-product stock variance tolerance as a % of sales (default 0.50%, #728).
+  varianceTolerancePct: numeric('variance_tolerance_pct', { precision: 5, scale: 2 })
+    .default('0.50')
+    .notNull(),
   // Rolling weighted-average landed cost per unit (pre-tax for GST items where
   // input tax is creditable; tax-inclusive for fuel/VAT). Recomputed on each
   // purchase; seeded from opening cost at onboarding. Drives COGS / margin.
@@ -330,6 +338,7 @@ export const shifts = pgTable(
     // ADR 0005: drawer accountability moved to per-attendant opening floats
     // (shift_staff_assignments.opening_float); the shift-level opening cash is gone.
     closingCash: numeric('closing_cash', { precision: 12, scale: 2 }),
+    denominationCount: jsonb('denomination_count').$type<Record<string, number>>(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
@@ -401,6 +410,7 @@ export const customers = pgTable('customers', {
   name: varchar('name', { length: 255 }).notNull(),
   phone: varchar('phone', { length: 50 }),
   creditLimit: numeric('credit_limit', { precision: 12, scale: 2 }),
+  creditDays: integer('credit_days'),
   fleetCode: varchar('fleet_code', { length: 100 }),
   isPrepaid: boolean('is_prepaid').default(false).notNull(),
   prepaidBalance: numeric('prepaid_balance', { precision: 14, scale: 2 }).default('0').notNull(),
@@ -501,6 +511,7 @@ export const suppliers = pgTable('suppliers', {
   stationId: uuid('station_id').references(() => stations.id),
   name: varchar('name', { length: 255 }).notNull(),
   phone: varchar('phone', { length: 50 }),
+  creditDays: integer('credit_days'),
   metadata: jsonb('metadata'),
   isActive: boolean('is_active').default(true).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -511,6 +522,7 @@ export const supplierTransactions = pgTable(
   'supplier_transactions',
   {
     id: uuid('id').defaultRandom().primaryKey(),
+    documentNumber: varchar('document_number', { length: 100 }).default('').notNull(),
     // ADR 0005: office record. Tenancy used to flow via business_day_id, which
     // is dropped; org/station are now explicit for RLS and date-scoped queries.
     organizationId: uuid('organization_id')
@@ -761,6 +773,7 @@ export const stockVariances = pgTable(
     actualQuantity: numeric('actual_quantity', { precision: 12, scale: 3 }).notNull(),
     varianceQuantity: numeric('variance_quantity', { precision: 12, scale: 3 }).notNull(),
     reason: varchar('reason', { length: 255 }),
+    note: varchar('note', { length: 500 }),
     approvedBy: uuid('approved_by').references(() => users.id),
     // e.g. { openShiftAtRecording: true } — mid-shift dip, no reconciliation.
     metadata: jsonb('metadata').default({}).notNull(),
@@ -772,6 +785,10 @@ export const stockVariances = pgTable(
       t.organizationId,
       t.stationId,
       t.businessDayId,
+    ),
+    reasonValid: check(
+      'stock_variances_reason_valid',
+      sql`${t.reason} IS NULL OR ${t.reason} IN ('Evaporation', 'Leakage', 'Meter Error', 'Spillage', 'Entry Mistake')`,
     ),
   }),
 );
@@ -788,6 +805,10 @@ export const expenseCategories = pgTable(
       .references(() => organizations.id)
       .notNull(),
     name: varchar('name', { length: 100 }).notNull(),
+    // Legacy head type: DIRECT | INDIRECT. Reports read the category live.
+    nature: varchar('nature', { length: 10 }).default('INDIRECT').notNull(),
+    // Canonical category kind: DIRECT | INDIRECT (issue #734).
+    kind: varchar('kind', { length: 10 }).default('INDIRECT').notNull(),
     isSystem: boolean('is_system').default(false).notNull(),
   },
   (t) => ({
@@ -799,6 +820,7 @@ export const expenses = pgTable(
   'expenses',
   {
     id: uuid('id').defaultRandom().primaryKey(),
+    documentNumber: varchar('document_number', { length: 100 }).default('').notNull(),
     // ADR 0005: office record. Tenancy used to flow via business_day_id, which
     // is dropped; org/station are now explicit for RLS and date-scoped queries.
     organizationId: uuid('organization_id')
@@ -854,6 +876,10 @@ export const incomeCategories = pgTable(
     name: varchar('name', { length: 100 }).notNull(),
     // Optional GST/tax treatment, e.g. { gst_rate: 18, hsn_code: '996601', price_inclusive: true }.
     taxConfig: jsonb('tax_config'),
+    // Legacy head type: DIRECT | INDIRECT. Reports read the category live.
+    nature: varchar('nature', { length: 10 }).default('INDIRECT').notNull(),
+    // Canonical category kind: DIRECT | INDIRECT (issue #734).
+    kind: varchar('kind', { length: 10 }).default('INDIRECT').notNull(),
     isSystem: boolean('is_system').default(false).notNull(),
     isActive: boolean('is_active').default(true).notNull(),
   },
@@ -869,6 +895,7 @@ export const otherIncome = pgTable(
   'other_income',
   {
     id: uuid('id').defaultRandom().primaryKey(),
+    documentNumber: varchar('document_number', { length: 100 }).default('').notNull(),
     // ADR 0005: office record. Tenancy used to flow via business_day_id, which
     // is dropped; org/station are now explicit for RLS and date-scoped queries.
     organizationId: uuid('organization_id')
@@ -977,9 +1004,6 @@ export const purchases = pgTable(
   {
     id: uuid('id').defaultRandom().primaryKey(),
     documentNumber: varchar('document_number', { length: 100 }).notNull(),
-    // Purchases are inventory + payable events anchored to a business day, NOT a
-    // shift. shiftId is kept only for an optional drawer-paid linkage.
-    shiftId: uuid('shift_id').references(() => shifts.id),
     // Nullable: product purchases anchor to a business day; Fuel Purchases anchor
     // to `entryDate` instead (ADR 0007). CHECK purchases_has_anchor needs one.
     businessDayId: uuid('business_day_id').references(() => businessDays.id),
@@ -1372,6 +1396,31 @@ export const dssrSnapshots = pgTable(
   }),
 );
 
+export const partyBalanceSnapshots = pgTable(
+  'party_balance_snapshots',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    organizationId: uuid('organization_id')
+      .references(() => organizations.id)
+      .notNull(),
+    stationId: uuid('station_id')
+      .references(() => stations.id)
+      .notNull(),
+    businessDate: varchar('business_date', { length: 10 }).notNull(), // YYYY-MM-DD
+    totalDebtors: numeric('total_debtors', { precision: 14, scale: 2 }).notNull(),
+    totalPayables: numeric('total_payables', { precision: 14, scale: 2 }).notNull(),
+    perParty: jsonb('per_party').notNull(),
+    generatedAt: timestamp('generated_at').defaultNow().notNull(),
+  },
+  (t) => ({
+    orgStationDateUnique: uniqueIndex('party_balance_snapshots_org_station_date_uniq').on(
+      t.organizationId,
+      t.stationId,
+      t.businessDate,
+    ),
+  }),
+);
+
 // Canonical append-only business-event log (Handbook Vol. 4). Mirrors the
 // DomainEvent envelope in @pump/core. Audit log + sync/replay source; business
 // tables remain the query-optimized projections.
@@ -1488,6 +1537,7 @@ export const attendantHandovers = pgTable(
     cashDrops: numeric('cash_drops', { precision: 12, scale: 2 }).default('0').notNull(),
     expectedCash: numeric('expected_cash', { precision: 12, scale: 2 }).default('0').notNull(),
     varianceAmount: numeric('variance_amount', { precision: 12, scale: 2 }).default('0').notNull(),
+    denominationCount: jsonb('denomination_count').$type<Record<string, number>>(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => ({

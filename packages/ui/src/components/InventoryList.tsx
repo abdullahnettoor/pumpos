@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { can, type Role } from '@pump/shared';
+import { can, type Role, type VarianceReason } from '@pump/shared';
 import { principalFor } from '../access/effectivePrincipal.js';
 import { useNavIntent, clearNavIntent } from '../nav-intent/store.js';
 import { ROUTES } from '../nav-intent/routes.js';
@@ -20,6 +20,7 @@ import { DensityTab } from './inventory/density/index.js';
 import { DecantationsTab } from './inventory/decantation/DecantationsTab.js';
 import { InventoryTiles } from './inventory/InventoryTiles.js';
 import { TanksView } from './inventory/TanksView.js';
+import { DailyDipEntryView } from './inventory/DailyDipEntryView.js';
 import { ProductStockView } from './inventory/ProductStockView.js';
 import { MovementsView } from './inventory/MovementsView.js';
 import { ReconciliationsView } from './inventory/ReconciliationsView.js';
@@ -41,7 +42,7 @@ interface InventoryListProps {
   userRole?: Role | null;
 }
 
-type TabType = 'tanks' | 'density' | 'items' | 'movements' | 'variances' | 'decantations';
+type TabType = 'tanks' | 'dips' | 'density' | 'items' | 'movements' | 'variances' | 'decantations';
 
 const TABS_ID = 'inventory';
 
@@ -78,6 +79,7 @@ export const InventoryList: React.FC<InventoryListProps> = ({ selectedStation, u
   // wins until the operator picks a different tab, which clears it.
   const intent = useNavIntent();
   const showDecantations = !!userRole && can(principalFor(userRole), 'inventory.decantation');
+  const canRecordCount = !userRole || can(principalFor(userRole), 'inventory.stockCount');
   // A deep link to a tab this role cannot see falls back to the chosen tab.
   const requestedTab = intent?.focusInventoryTab ?? null;
   const focusTab = requestedTab === 'decantations' && !showDecantations ? null : requestedTab;
@@ -107,7 +109,8 @@ export const InventoryList: React.FC<InventoryListProps> = ({ selectedStation, u
   const [countScope, setCountScope] = useState<CountScope>('item');
   const [countTargetId, setCountTargetId] = useState('');
   const [countActual, setCountActual] = useState('');
-  const [countReason, setCountReason] = useState('');
+  const [countReason, setCountReason] = useState<VarianceReason | ''>('');
+  const [countNote, setCountNote] = useState('');
   const [countSubmitting, setCountSubmitting] = useState(false);
   const [countError, setCountError] = useState<string | null>(null);
   const [countNotice, setCountNotice] = useState<string[]>([]);
@@ -124,6 +127,7 @@ export const InventoryList: React.FC<InventoryListProps> = ({ selectedStation, u
     setCountTargetId(firstTarget(scope));
     setCountActual('');
     setCountReason('');
+    setCountNote('');
     setCountError(null);
     setCountNotice([]);
     setCountOpen(true);
@@ -153,6 +157,7 @@ export const InventoryList: React.FC<InventoryListProps> = ({ selectedStation, u
         actualQuantity: Number(countActual),
         tankId,
         reason: countReason || undefined,
+        note: countNote.trim() || undefined,
       };
       countRequestRef.current = resolveStockCountRequestIdentity(countRequestRef.current, payload);
       savePendingStockCountRequest({ ...countRequestRef.current, payload });
@@ -187,6 +192,7 @@ export const InventoryList: React.FC<InventoryListProps> = ({ selectedStation, u
 
   const tabs: TabItem[] = [
     { id: 'tanks', label: 'Tanks', concept: 'tanks' },
+    { id: 'dips', label: 'Daily dips', concept: 'daily-dips' },
     ...(showDecantations
       ? [{ id: 'decantations', label: 'Decantations', concept: 'decantations' } satisfies TabItem]
       : []),
@@ -234,6 +240,9 @@ export const InventoryList: React.FC<InventoryListProps> = ({ selectedStation, u
           {activeTab === 'tanks' && (
             <TanksView tanksQ={tanksQ} tankLevels={tankLevels} highlightId={highlightId} />
           )}
+          {activeTab === 'dips' && (
+            <DailyDipEntryView stationId={stationId} clock={clock} canRecord={canRecordCount} />
+          )}
           {activeTab === 'decantations' && showDecantations && (
             <DecantationsTab station={selectedStation} userRole={userRole} clock={clock} />
           )}
@@ -257,6 +266,8 @@ export const InventoryList: React.FC<InventoryListProps> = ({ selectedStation, u
         onActualChange={setCountActual}
         reason={countReason}
         onReasonChange={setCountReason}
+        note={countNote}
+        onNoteChange={setCountNote}
         items={items}
         tanks={tanks}
         submitting={countSubmitting}

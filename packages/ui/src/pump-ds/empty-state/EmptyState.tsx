@@ -33,14 +33,14 @@ export const EmptyState = forwardRef<HTMLDivElement, EmptyStateProps>(function E
       >
         {icon && (
           <span
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border-soft bg-surface text-ink-muted [&_svg]:size-4"
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-card border border-border-soft bg-surface text-ink-muted [&_svg]:size-4"
             aria-hidden="true"
           >
             {icon}
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <div className="text-[12.5px] font-semibold text-ink-strong">{title}</div>
+          <div className="text-[13px] font-semibold text-ink-strong">{title}</div>
           {description && (
             <div className="text-[12px] leading-snug text-ink-muted">{description}</div>
           )}
@@ -61,7 +61,7 @@ export const EmptyState = forwardRef<HTMLDivElement, EmptyStateProps>(function E
     >
       {icon && (
         <span
-          className="mb-1 inline-flex size-11 items-center justify-center rounded-xl border border-border-soft bg-surface-alt text-ink-muted [&_svg]:size-5"
+          className="mb-1 inline-flex size-11 items-center justify-center rounded-card border border-border-soft bg-surface-alt text-ink-muted [&_svg]:size-5"
           aria-hidden="true"
         >
           {icon}
@@ -69,7 +69,7 @@ export const EmptyState = forwardRef<HTMLDivElement, EmptyStateProps>(function E
       )}
       <div className="text-[14px] font-semibold text-ink-strong">{title}</div>
       {description && (
-        <div className="max-w-[380px] text-[12.5px] leading-relaxed text-ink-muted">
+        <div className="max-w-[380px] text-[12px] leading-relaxed text-ink-muted">
           {description}
         </div>
       )}

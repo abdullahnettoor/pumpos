@@ -20,12 +20,19 @@ interface ColumnBase<T> {
    */
   text?: (row: T) => string;
   /**
-   * The figure the row is about, set in semibold. Not for a column with a
+   * The figure the row is about, set in semibold; a mono (money, qty) column
+   * stays at 500, the heaviest mono face that ships. Not for a column with a
    * total row: money cells are regular weight so the total stands out.
    */
   emphasis?: boolean;
   /** Fraction of the table width (`'16%'`); defaults to an equal share. */
   width?: string;
+  /**
+   * Override horizontal alignment for header, body, and total cells.
+   * Defaults to the column's `kind` alignment (`right` for `money`/`qty`, `left` otherwise).
+   * Set `'right'` on `kind: 'text'` columns that render right-aligned numeric/percentage cells.
+   */
+  align?: 'left' | 'right';
   /**
    * `false` makes the header plain, not a sort button: a column of inputs (a
    * grid the operator fills in), where sorting would reorder rows mid-entry.
@@ -136,7 +143,7 @@ const NUMERIC = 'text-right font-mono tabular-nums';
  * Every header, in both adapters: 10px uppercase, weight 500, faint sans. A
  * number's header changes only its alignment; mono sits in the body.
  */
-const HEADER = 'text-[10px] font-medium uppercase tracking-[0.04em] text-ink-faint';
+export const HEADER = 'text-[10px] font-medium uppercase tracking-[0.04em] text-ink-faint';
 
 const isEmpty = (v: unknown): boolean => v == null || v === '';
 
@@ -247,15 +254,32 @@ const kindOf = <T,>(col: TableColumn<T>): KindDef<Kind> => KINDS[col.kind] as Ki
 const totalOf = <T,>(col: TableColumn<T>): KindDef<Kind>['total'] =>
   (col as { total?: boolean }).total === false ? undefined : kindOf(col).total;
 
+const alignOf = <T,>(col: TableColumn<T>): 'text-left' | 'text-right' =>
+  col.align === 'right' ? 'text-right' : col.align === 'left' ? 'text-left' : kindOf(col).align;
+
 /** Alignment and font for a column's body and total cells. */
-export const kindClass = <T,>(col: TableColumn<T>): string => kindOf(col).className;
+export const kindClass = <T,>(col: TableColumn<T>): string => {
+  const base = kindOf(col).className;
+  if (!col.align) return base;
+  return cn(base.replace(/\btext-(?:left|right)\b/g, ''), alignOf(col));
+};
 
 /** A column's header: the one header style, aligned with its column. */
-export const headerClass = <T,>(col: TableColumn<T>): string => cn(HEADER, kindOf(col).align);
+export const headerClass = <T,>(col: TableColumn<T>): string => cn(HEADER, alignOf(col));
 
 /** Cell classes shared by both adapters: kind alignment plus emphasis. */
 export const columnClass = <T,>(col: TableColumn<T>): string =>
-  cn(kindClass(col), col.emphasis && 'font-semibold');
+  cn(kindClass(col), col.emphasis && (isMono(kindClass(col)) ? 'font-medium' : 'font-semibold'));
+
+/** Mono figures only ship at 400/500 (#701), so they never take a 600 weight. */
+const isMono = (classes: string): boolean => /(^|\s)font-mono(\s|$)/.test(classes);
+
+/**
+ * A total-row cell's classes. The row is semibold; a mono figure in it keeps
+ * 500 (no 600 face ships), while sans text inherits the row's weight.
+ */
+export const totalCellClass = (classes: string): string =>
+  cn(classes, isMono(classes) && 'font-medium');
 
 /** The body of a cell: the caller's override, else its text, else the kind's. */
 export function renderCell<T>(col: TableColumn<T>, row: T, mode: TableMode): ReactNode {

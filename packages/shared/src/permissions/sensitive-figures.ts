@@ -1,4 +1,8 @@
 import { can, type Principal } from './catalogue.js';
+import type { StockStatementReport } from '../types/stock-statement-report.js';
+import type { DayBookReport } from '../types/day-book-report.js';
+import { round2 } from '../utils/money.js';
+import { calculateDayBookKpis } from '../utils/day-book.js';
 
 type Loose = Record<string, unknown>;
 
@@ -15,7 +19,7 @@ export function redactSensitiveDssr<T>(row: T, principal: Principal): T {
   const next: Loose = { ...(data as Loose) };
   if (!can(principal, 'finance.viewMargin') && next.pnl && typeof next.pnl === 'object') {
     const pnl = next.pnl as Loose;
-    next.pnl = { ...(pnl.revenue !== undefined ? { revenue: pnl.revenue } : {}) };
+    next.pnl = pnl.revenue !== undefined ? { revenue: pnl.revenue } : {};
   }
   if (
     !can(principal, 'purchases.viewCosts') &&
@@ -55,6 +59,29 @@ export function redactStockLoss<T extends object>(rows: T[], principal: Principa
   return rows.map((r) => ({ ...r, valueAtCost: null }));
 }
 
+/** Null cost-derived Stock Statement figures without `purchases.viewCosts`. */
+export function redactStockStatementReport(
+  report: StockStatementReport,
+  principal: Principal,
+): StockStatementReport {
+  if (can(principal, 'purchases.viewCosts')) return report;
+  return {
+    ...report,
+    kpis: {
+      ...report.kpis,
+      totalStockValue: null,
+      fuelStockValue: null,
+      productStockValue: null,
+    },
+    lines: report.lines.map((line) => ({ ...line, rate: null, stockValue: null })),
+    categoryBreakdown: report.categoryBreakdown.map((category) => ({
+      ...category,
+      stockValue: null,
+      sharePct: null,
+    })),
+  };
+}
+
 /** Drop a supplier's `currentBalance` (purchases owed) without `purchases.viewCosts`. */
 export function redactSupplierBalances<T extends object>(rows: T[], principal: Principal): T[] {
   if (can(principal, 'purchases.viewCosts')) return rows;
@@ -92,4 +119,55 @@ export function redactPurchaseCosts<T extends object>(row: T, principal: Princip
   const next = { ...row } as Record<string, unknown>;
   for (const field of PURCHASE_COST_FIELDS) if (field in next) next[field] = null;
   return next as T;
+}
+
+/**
+ * Null cost-price and rupee-at-cost variance figures on a Tank Variation
+ * report when the principal lacks `purchases.viewCosts`.
+ */
+/** Null purchase and supplier-payment money in Day Book without purchase-cost access. */
+export function redactDayBookReport(report: DayBookReport, principal: Principal): DayBookReport {
+  if (can(principal, 'purchases.viewCosts')) return report;
+  const redactEntry = (entry: DayBookReport['forecourt'][number]) =>
+    entry.type === 'Purchase' || entry.type === 'Supplier payment'
+      ? { ...entry, debit: null, credit: null }
+      : entry;
+  const forecourt = report.forecourt.map(redactEntry);
+  const office = report.office.map(redactEntry);
+  const summary = report.summary.map((row) =>
+    row.type === 'Purchase' || row.type === 'Supplier payment'
+      ? { ...row, debit: 0, credit: 0 }
+      : row,
+  );
+  const forecourtDebit = round2(forecourt.reduce((sum, entry) => sum + (entry.debit ?? 0), 0));
+  const forecourtCredit = round2(forecourt.reduce((sum, entry) => sum + (entry.credit ?? 0), 0));
+  const officeDebit = round2(office.reduce((sum, entry) => sum + (entry.debit ?? 0), 0));
+  const officeCredit = round2(office.reduce((sum, entry) => sum + (entry.credit ?? 0), 0));
+  return {
+    ...report,
+    forecourt,
+    office,
+    summary,
+    forecourtDebit,
+    forecourtCredit,
+    officeDebit,
+    officeCredit,
+    totalDebit: round2(forecourtDebit + officeDebit),
+    totalCredit: round2(forecourtCredit + officeCredit),
+    kpis: calculateDayBookKpis([...forecourt, ...office]),
+  };
+}
+
+export function redactTankVariationReport<
+  T extends {
+    kpis: { netVarianceValue: number | null };
+    tanks: Array<{ costPrice: number | null; netValue: number | null }>;
+  },
+>(report: T, principal: Principal): T {
+  if (can(principal, 'purchases.viewCosts')) return report;
+  return {
+    ...report,
+    kpis: { ...report.kpis, netVarianceValue: null },
+    tanks: report.tanks.map((t) => ({ ...t, costPrice: null, netValue: null })),
+  };
 }

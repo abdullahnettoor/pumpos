@@ -20,14 +20,14 @@ interface Props {
 export const PageHeader: React.FC<Props> = ({ title, right, stationName, onStationPress }) => (
   <PinnedHeader>
     <DsPageHeader
-      className="flex-nowrap items-center px-4 pb-3 pt-1.5 [&_h1]:truncate [&_h1]:text-[22px] [&_h1]:font-extrabold [&_h1]:tracking-[-0.03em] [&_h1]:text-text-high"
+      className="flex-nowrap items-center px-4 pb-3 pt-1.5 [&_h1]:truncate [&_h1]:text-[22px] [&_h1]:font-bold [&_h1]:tracking-[-0.03em] [&_h1]:text-text-high"
       eyebrow={
         <button
           type="button"
           onClick={onStationPress}
           aria-label={`${stationName}, open account`}
           data-station-button=""
-          className="block max-w-full truncate text-left text-[11px] font-semibold text-text-muted"
+          className="block max-w-full truncate text-left text-xs font-semibold text-text-muted"
         >
           {stationName}
         </button>

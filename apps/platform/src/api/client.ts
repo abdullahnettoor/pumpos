@@ -11,7 +11,7 @@
  * ends the session. For a console whose buttons suspend live organizations,
  * re-authenticating is the right amount of friction.
  */
-import { SUPABASE_ANON_KEY, SUPABASE_URL, type ApiTarget } from './targets.js';
+import type { ApiTarget } from './targets.js';
 
 export interface PlatformSession {
   email: string;
@@ -69,11 +69,20 @@ interface PasswordGrantResponse {
   msg?: string;
 }
 
-/** Supabase password grant. Throws a readable message on bad credentials. */
-export async function signIn(email: string, password: string): Promise<PlatformSession> {
-  const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+/** Supabase password grant against the selected target's project. Throws a readable message on bad credentials. */
+export async function signIn(
+  target: ApiTarget,
+  email: string,
+  password: string,
+): Promise<PlatformSession> {
+  if (!target.supabaseAnonKey) {
+    throw new Error(
+      `Missing publishable key for ${target.label}. Set VITE_PROD_SUPABASE_PUBLISHABLE_KEY in apps/platform/.env.local.`,
+    );
+  }
+  const res = await fetch(`${target.supabaseUrl}/auth/v1/token?grant_type=password`, {
     method: 'POST',
-    headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+    headers: { apikey: target.supabaseAnonKey, 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: email.trim(), password }),
   });
   const body = (await res.json().catch(() => null)) as PasswordGrantResponse | null;

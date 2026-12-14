@@ -1,12 +1,17 @@
 import { z } from 'zod';
 import {
   decantationSettingsSchema,
+  invalidTypeError,
   resolveDecantationSettings,
   stationSchema,
+  stockVarianceTolerancePctSchema,
+  STOCK_VARIANCE_TOLERANCE_KEY,
   type DecantationSettings,
   type Station,
+  type TankRulesSettings,
 } from '@pump/shared';
 import { letterheadFromStation, type Letterhead } from '../../services/reports/letterhead.js';
+import { queryKeys } from '../../query/hooks.js';
 
 /**
  * The Station page's in-page forms (#604): each form's values built from the
@@ -23,7 +28,7 @@ export const stationGeneralSchema = z.object({
   address: z.string().max(500, 'Keep the address under 500 characters'),
   phone: z.string().max(50, 'Keep the phone under 50 characters'),
   graceMinutes: z
-    .number({ invalid_type_error: 'Enter the grace period in minutes' })
+    .number(invalidTypeError('Enter the grace period in minutes'))
     .int('Whole minutes only')
     .min(0, 'The grace period cannot be negative')
     .max(1440, 'At most 1440 minutes (a day)'),
@@ -31,6 +36,23 @@ export const stationGeneralSchema = z.object({
   businessDayStartsAt: z.string().regex(HH_MM, 'Enter a time as HH:MM'),
 });
 export type StationGeneralValues = z.input<typeof stationGeneralSchema>;
+
+export const tankVarianceLimitSchema = z.object({ tolerancePct: stockVarianceTolerancePctSchema });
+export type TankVarianceLimitValues = z.input<typeof tankVarianceLimitSchema>;
+
+/** The tank-rules body (#690): only the limit, never the rest of the settings. */
+export function tankVarianceLimitBody(tolerancePct: number): TankRulesSettings {
+  return { [STOCK_VARIANCE_TOLERANCE_KEY]: tolerancePct };
+}
+
+/**
+ * The live reads that judge tank Variance against the Station's limit (#684,
+ * #687), refreshed after the limit changes. A stored DSR keeps the limit it
+ * froze, so it is not among them.
+ */
+export function tankVarianceLimitDependentKeys(stationId: string) {
+  return [queryKeys.insightsStockLossStation(stationId), queryKeys.dssrPreviewPrefix(stationId)];
+}
 
 export function stationGeneralValues(station: Station | null): StationGeneralValues {
   return {
@@ -45,26 +67,19 @@ export function stationGeneralValues(station: Station | null): StationGeneralVal
 }
 
 /**
- * The update body for General. Settings are merged over the saved ones; the
- * onboarding status is not part of this form (read-only on the page).
+ * General owns only these settings keys. The server merges them under its
+ * Station lock; never echo another form's cached settings. Onboarding is read-only.
  */
-export function stationGeneralBody(
-  station: Station,
-  values: z.output<typeof stationGeneralSchema>,
-) {
+export function stationGeneralBody(values: z.output<typeof stationGeneralSchema>) {
   return {
     name: values.name,
     code: values.code,
     address: values.address,
     phone: values.phone,
     settings: {
-      ...(station.settings || {}),
       shift_grace_minutes: values.graceMinutes,
       timezone: values.timezone,
       business_day_starts_at: values.businessDayStartsAt,
-      shift_lock_grace_days: station.settings?.shift_lock_grace_days ?? 3,
-      offline_warning_days: station.settings?.offline_warning_days ?? 3,
-      offline_critical_days: station.settings?.offline_critical_days ?? 7,
     },
   };
 }
@@ -101,14 +116,10 @@ export function stationBrandingValues(station: Station | null): StationBrandingV
   };
 }
 
-/** The update body for Branding: blanks are sent as null. */
-export function stationBrandingBody(
-  station: Station,
-  values: z.output<typeof stationBrandingSchema>,
-) {
+/** Branding owns these three keys; blanks are null, and legal is a whole-value replacement. */
+export function stationBrandingBody(values: z.output<typeof stationBrandingSchema>) {
   return {
     settings: {
-      ...(station.settings || {}),
       legal: {
         legalName: values.legalName || null,
         gstin: values.gstin || null,
@@ -151,9 +162,9 @@ export function withDensityBand(
   return next;
 }
 
-/** The update body for Decantation guidance, merged over the saved settings. */
-export function decantationGuidanceBody(station: Station, values: DecantationSettings) {
-  return { settings: { ...(station.settings || {}), ...values } };
+/** Only the guidance keys; the server retains every other top-level setting. */
+export function decantationGuidanceBody(values: DecantationSettings) {
+  return { settings: { ...values } };
 }
 
 /**
@@ -173,9 +184,11 @@ export function newerStation(current: Station | null, incoming: Station | null):
  * address when Branding has none, the logo setting from Report templates).
  */
 export function brandingLetterhead(station: Station, values: StationBrandingValues): Letterhead {
-  const body = stationBrandingBody(station, {
+  const body = stationBrandingBody({
     ...values,
     gstin: (values.gstin ?? '').toUpperCase(),
   });
-  return letterheadFromStation({ ...station, settings: body.settings }) ?? {};
+  return (
+    letterheadFromStation({ ...station, settings: { ...station.settings, ...body.settings } }) ?? {}
+  );
 }

@@ -1,4 +1,5 @@
 import React from 'react';
+import { HERO_FIGURE } from '../../ui/typography.js';
 
 interface Props {
   /** "Receivables · 23 customers", "Owes you", ... */
@@ -38,10 +39,8 @@ export const HeroCard: React.FC<Props> = ({
   >
     <div className="flex items-start justify-between gap-2">
       <div>
-        <p className="text-[11px] font-medium text-text-muted">{label}</p>
-        <p className="num mt-1 text-[30px] font-semibold tracking-[-0.03em] text-text-high">
-          {value}
-        </p>
+        <p className="text-xs font-medium text-text-muted">{label}</p>
+        <p className={`mt-1 ${HERO_FIGURE} text-text-high`}>{value}</p>
       </div>
       {badge}
     </div>

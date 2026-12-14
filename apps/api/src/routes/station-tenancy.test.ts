@@ -49,12 +49,9 @@ const DECLARATIONS: Record<string, Tenancy> = {
   'GET /transactions/expense-categories': 'not-station-scoped',
   'GET /transactions/income-categories': 'not-station-scoped',
   'GET /transactions/income': 'org-scoped-query',
-  'GET /transactions/income/gst-register': 'org-scoped-query',
   'GET /transactions/expenses': 'org-scoped-query',
   'GET /transactions/purchases': 'org-scoped-query',
   'GET /transactions/purchases/:id/items': 'org-scoped-query',
-  'GET /transactions/purchases/gst-register': 'org-scoped-query',
-  'GET /transactions/sales/tax-register': 'org-scoped-query',
   'GET /transactions/supplier-payments': 'org-scoped-query',
   'GET /transactions/collections': 'org-scoped-query',
   'GET /transactions/credit-sales': 'org-scoped-query',
@@ -73,6 +70,7 @@ const DECLARATIONS: Record<string, Tenancy> = {
   'GET /transactions/decantations/day-close-warnings': 'refuses-foreign-station',
   'GET /transactions/decantations/:id': 'org-scoped-query',
   'GET /transactions/inventory/status': 'org-scoped-query',
+  'GET /transactions/inventory/daily-dips': 'org-scoped-query',
   'GET /transactions/inventory/items': 'org-scoped-query',
   'GET /transactions/inventory/movements': 'org-scoped-query',
   'GET /transactions/inventory/variances': 'org-scoped-query',
@@ -101,12 +99,25 @@ const DECLARATIONS: Record<string, Tenancy> = {
 
   'GET /dssr/daily': 'org-scoped-query',
   'GET /dssr/daily/preview': 'org-scoped-query',
-  'GET /dssr/profit-loss': 'org-scoped-query',
   'GET /dssr/daily/range': 'org-scoped-query',
   'GET /dssr/days': 'refuses-foreign-station',
 
   'GET /reports/attendant-handovers': 'org-scoped-query',
+  'GET /reports/pos-reconciliation': 'org-scoped-query',
+  'GET /reports/shift-cash-variance': 'org-scoped-query',
+  'GET /reports/cash-book': 'org-scoped-query',
+  'GET /reports/day-book': 'org-scoped-query',
+  'GET /reports/expense': 'org-scoped-query',
+  'GET /reports/income': 'org-scoped-query',
+  'GET /reports/gstr-1': 'org-scoped-query',
+  'GET /reports/gstr-3b': 'org-scoped-query',
+  'GET /reports/profit-loss': 'org-scoped-query',
+  'GET /reports/ledger': 'org-scoped-query',
+  'GET /reports/attendant-variance': 'org-scoped-query',
   'GET /reports/decantations': 'org-scoped-query',
+  'GET /reports/debtors-ageing': 'refuses-foreign-station',
+  'GET /reports/creditors-ageing': 'refuses-foreign-station',
+  'GET /reports/daily-debtors-payables': 'refuses-foreign-station',
   'GET /reports/insights/sales': 'org-scoped-query',
   'GET /reports/receivables': 'refuses-foreign-station',
   'GET /reports/receivables/:customerId': 'refuses-foreign-station',
@@ -115,6 +126,10 @@ const DECLARATIONS: Record<string, Tenancy> = {
   'GET /reports/insights/attendant-variance': 'org-scoped-query',
   'GET /reports/insights/stock-loss': 'org-scoped-query',
   'GET /reports/insights/credit-health': 'org-scoped-query',
+  'GET /reports/product-purchases': 'org-scoped-query',
+  'GET /reports/product-sales': 'org-scoped-query',
+  'GET /reports/stock-statement': 'org-scoped-query',
+  'GET /reports/tank-variation': 'org-scoped-query',
 
   'GET /access': 'not-station-scoped',
   'GET /organization': 'not-station-scoped',
@@ -190,7 +205,10 @@ describe('station-scoped GET tenancy coverage (#235)', () => {
     .map(([op]) => op);
 
   it.each(refusers)('%s refuses a foreign-organization stationId', async (op) => {
-    const path = op.slice('GET '.length);
+    const path = op
+      .slice('GET '.length)
+      .replace(':id', '00000000-0000-4000-8000-000000000001')
+      .replace(':businessDate', '2026-03-10');
     const res = await makeApp().request(`${path}?stationId=st-foreign&date=2026-03-10`);
     expect([403, 404]).toContain(res.status);
     const body = (await res.json()) as any;

@@ -11,7 +11,7 @@ import type {
   AttendantSaleSourceRow,
   AttendantTerminalEntrySourceRow,
 } from './ports.js';
-import { byNaturalField } from '@pump/shared';
+import { byNaturalField, round2, shiftDisplayLabel } from '@pump/shared';
 
 /** The bulk end-of-shift merchandise declaration; everything else is billed. */
 const HANDOVER_CAPTURE = 'MERCH_HANDOVER';
@@ -140,16 +140,23 @@ const byCustomerThenId = (a: AttendantReportCreditSale, b: AttendantReportCredit
 export function composeAttendantHandoverReport(
   source: AttendantHandoverReportSource,
   meta: { stationId: string; from: string; to: string; generatedAt: string },
+  options: { attendantId?: string; duId?: string; nonZeroOnly?: boolean } = {},
 ): AttendantHandoverReport {
   const { billed, handoverProduct } = indexSales(source.sales ?? []);
   const credit = indexCreditSales(source.creditSales ?? []);
   const terminalsByHandover = indexTerminals(source.terminalEntries ?? []);
   const nozzlesByShiftDu = indexNozzleReadings(source.nozzleReadings ?? []);
 
+  const handovers = (source.handovers ?? []).filter(
+    (row) =>
+      (!options.attendantId || row.attendantId === options.attendantId) &&
+      (!options.duId || row.duId === options.duId),
+  );
+
   const byAttendant = new Map<string, AttendantReportEntry>();
   const shiftsByKey = new Map<string, AttendantReportShift>();
 
-  for (const row of source.handovers) {
+  for (const row of handovers) {
     let entry = byAttendant.get(row.attendantId);
     if (!entry) {
       entry = {
@@ -198,6 +205,9 @@ export function composeAttendantHandoverReport(
       duId: row.duId,
       duName: row.duName,
       cashHandedOver: row.cashHandedOver,
+      openingFloat: row.openingFloat,
+      cashDrops: row.cashDrops,
+      expectedCash: row.expectedCash,
       cardHandedOver: row.cardHandedOver,
       upiHandedOver: row.upiHandedOver,
       creditHandedOver: row.creditHandedOver,
@@ -242,5 +252,78 @@ export function composeAttendantHandoverReport(
   }));
   attendants.sort((a, b) => a.attendantName.localeCompare(b.attendantName));
 
-  return { ...meta, attendants };
+  const allLines = attendants.flatMap((attendant) =>
+    attendant.shifts.flatMap((shift) =>
+      shift.dispensers.map((dispenser) => ({
+        date: shift.businessDate,
+        shift: shiftDisplayLabel({
+          businessDate: shift.businessDate,
+          shiftSequence: shift.shiftSequence,
+          shiftId: shift.shiftId,
+        }),
+        du: dispenser.duName,
+        expected: round2(dispenser.expectedCash),
+        declared: round2(dispenser.cashHandedOver),
+        variance: round2(dispenser.varianceAmount),
+        attendantId: attendant.attendantId,
+        attendantName: attendant.attendantName,
+      })),
+    ),
+  );
+
+  const varianceLines = options.nonZeroOnly
+    ? allLines.filter((line) => line.variance !== 0)
+    : allLines;
+
+  const summarizeVarianceLines = (lines: typeof allLines) => {
+    const shortLines = lines.filter((line) => line.variance < 0);
+    const excessLines = lines.filter((line) => line.variance > 0);
+    const short = round2(shortLines.reduce((sum, line) => sum + line.variance, 0));
+    const excess = round2(excessLines.reduce((sum, line) => sum + line.variance, 0));
+    return {
+      expected: round2(lines.reduce((sum, line) => sum + line.expected, 0)),
+      declared: round2(lines.reduce((sum, line) => sum + line.declared, 0)),
+      short,
+      excess,
+      net: round2(short + excess),
+      largestShort:
+        shortLines.length > 0
+          ? round2(shortLines.reduce((largest, line) => Math.min(largest, line.variance), 0))
+          : 0,
+      shortDrawerCount: shortLines.length,
+    };
+  };
+
+  const attendantsSummary = attendants.map((attendant) => {
+    const lines = allLines.filter((line) => line.attendantId === attendant.attendantId);
+    const visibleLines = varianceLines.filter((line) => line.attendantId === attendant.attendantId);
+    const allSummary = summarizeVarianceLines(lines);
+    const visibleSummary = summarizeVarianceLines(visibleLines);
+    return {
+      attendantId: attendant.attendantId,
+      attendantName: attendant.attendantName,
+      shiftCount: attendant.shiftsWorked,
+      drawerCount: lines.length,
+      ...allSummary,
+      visibleExpected: visibleSummary.expected,
+      visibleDeclared: visibleSummary.declared,
+    };
+  });
+
+  const allSummary = summarizeVarianceLines(allLines);
+  const variance = {
+    shiftCount: attendantsSummary.reduce((sum, attendant) => sum + attendant.shiftCount, 0),
+    drawerCount: allLines.length,
+    expected: allSummary.expected,
+    declared: allSummary.declared,
+    shortDrawerCount: allSummary.shortDrawerCount,
+    short: allSummary.short,
+    excess: allSummary.excess,
+    net: allSummary.net,
+    largestShort: allSummary.largestShort,
+    attendants: attendantsSummary,
+    lines: varianceLines,
+  };
+
+  return { ...meta, attendants, variance };
 }

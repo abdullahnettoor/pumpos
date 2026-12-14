@@ -40,14 +40,14 @@ interface Props {
 const CarriedForward: React.FC<{ period: StatementWindow }> = ({ period }) => {
   const settled = isBalancedVariance(period.openingBalance);
   return (
-    <div className="flex items-center gap-2.5 border-t border-line bg-card-alt px-3 py-2.5 text-[11.5px] text-text-muted">
+    <div className="flex items-center gap-2.5 border-t border-line bg-card-alt px-3 py-2.5 text-xs text-text-muted">
       <p className="min-w-0 flex-1">
         {settled
           ? `Nothing owed before ${fullDayLabel(period.from)}.`
           : `Balance brought forward from before ${fullDayLabel(period.from)}`}
       </p>
       {!settled && (
-        <p className="num flex-shrink-0 text-[13px] font-semibold text-text-high">
+        <p className="num flex-shrink-0 text-[13px] font-medium text-text-high">
           {period.openingBalance < 0
             ? signedMoney(period.openingBalance)
             : inr(period.openingBalance)}
@@ -97,7 +97,7 @@ export const StatementSection: React.FC<Props> = ({
       >
         Statement
       </SectionLabel>
-      {period && <p className="-mt-1 px-4 pb-2 text-[11.5px] text-text-muted">{period.label}</p>}
+      {period && <p className="-mt-1 px-4 pb-2 text-xs text-text-muted">{period.label}</p>}
       {isLoading ? (
         <Note>Loading statement…</Note>
       ) : isError ? (

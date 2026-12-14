@@ -196,6 +196,7 @@ export class DrizzleInsightsStockLossReader implements InsightsStockLossReader {
         GROUP BY n.tank_id
       )
       SELECT t.id AS "tankId", t.name AS "tankName", p.code AS "productCode",
+             p.variance_tolerance_pct AS "varianceTolerancePct",
              COALESCE(dips.variance, 0) AS "varianceLitres",
              COALESCE(sold.litres, 0) AS "soldLitres",
              COALESCE(dips.dips, 0) AS dips,
@@ -217,6 +218,7 @@ export class DrizzleInsightsStockLossReader implements InsightsStockLossReader {
       soldLitres: num(r.soldLitres),
       dips: num(r.dips),
       valueAtCost: r.valueAtCost === null ? null : num(r.valueAtCost),
+      varianceTolerancePct: r.varianceTolerancePct == null ? null : num(r.varianceTolerancePct),
     }));
   }
 }

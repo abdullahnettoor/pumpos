@@ -12,6 +12,11 @@
  *                    values, constants, ternaries, SVG attributes, and
  *                    fallbacks like `var(--text-on-brand, #fff)`.
  * - `palette-class`  Tailwind's default palette (`text-gray-500`, `text-white`).
+ * - `off-scale-text` an arbitrary `text-[Npx]` size not on the DESIGN.md type
+ *                    scale (the `fontSize` values in DESIGN.md's frontmatter), e.g. `text-[12.5px]` (#700).
+ * - `untokenized-depth` default radii, pixel radii and default shadows (#699).
+ * - `inline-style`   JSX style object literals (#697), including computed values.
+ *                    Counts ratchet remaining inline styles; static looks belong in classes.
  * - `fill-text-pair` a solid tone fill with a `text-on-*` that is not its pair
  *                    (`bg-danger-fg text-on-brand`, `hover:` states too),
  *                    also when split across ternary branches or `cn()` args.
@@ -21,6 +26,10 @@
  *                    under 12px. Only react-pdf typography is skipped (a
  *                    `StyleSheet.create` argument or the `style` prop of a
  *                    react-pdf element: print points, not screen px).
+ *
+ * - `mono-weight`   `font-mono` with `font-semibold`/`font-bold` on one element, or
+ *                    an inline style or CSS rule with the mono family and weight 600+ (#701): only
+ *                    Geist Mono 400/500 ship, so the browser fakes the bold.
  *
  * Class strings are `className` / `cn()` values, plus any other string whose
  * tokens are all class-shaped with at least one utility prefix (class maps).
@@ -33,12 +42,14 @@
  * (may raise entries): one-off rebaselines only, never in a normal PR.
  *
  * Documented exceptions (the only entries the list may keep, #539):
+ * - `inline-style` (#697): a per-file migration ceiling for existing objects,
+ *   including runtime positions/sizes and PDF styles. Only decreases are allowed.
  * - `theme/config.ts` raw-color 2: `THEME_COLORS` is the canvas as literal hex
  *   because the pre-paint script sets `<meta name="theme-color">` before any
  *   CSS loads. `theme/tokens.test.ts` keeps it equal to `--bg-canvas`.
  * - `small-text` (#602), table headers only (10px uppercase, the one exception
- *   to the 12px floor): `pump-ds/table/columns.tsx` 1 (`HEADER`) and
- *   `components/primitives/DataTable.tsx` 1 (`HEADER_CLASS`).
+ *   to the 12px floor): `pump-ds/table/columns.tsx` 1 (`HEADER`), which
+ *   `components/primitives/DataTable.tsx` reuses.
  * - `small-text` `components/Shifts/OpenShiftForm.tsx` 1: temporary, swept once
  *   #619 (which rewrites that form) merges. Remove the entry then.
  *
@@ -62,8 +73,11 @@ import {
   RULES,
   cssDefinitions,
   findFillTextMismatches,
+  readTypeScale,
   scanCss,
+  scanCssMonoWeight,
   scanCssSmallText,
+  findMonoWeightMismatches,
   scanSource,
   sourceDefinitions,
   type Findings,
@@ -145,8 +159,14 @@ async function scanTree(): Promise<Map<string, Findings>> {
   for (const file of CSS_FILES) {
     const undef = scanCss(read(file), ctx.definedVars);
     const small = scanCssSmallText(read(file));
-    if (undef.length || small.length)
-      out.set(file, { ...emptyFindings(), 'undefined-var': undef, 'small-text': small });
+    const mono = scanCssMonoWeight(read(file));
+    if (undef.length || small.length || mono.length)
+      out.set(file, {
+        ...emptyFindings(),
+        'undefined-var': undef,
+        'small-text': small,
+        'mono-weight': mono,
+      });
   }
   return out;
 }
@@ -170,7 +190,7 @@ describe('style check: packages/ui/src stays within the design system', () => {
     const actual = countsOf(tree);
     let allowed = readAllowList();
     if (BASELINE || UPDATE) {
-      allowed = BASELINE ? baselineAllowList(actual) : lowerAllowList(actual, allowed);
+      allowed = BASELINE ? baselineAllowList(actual, allowed) : lowerAllowList(actual, allowed);
       writeFileSync(ALLOW_LIST, `${JSON.stringify(allowed, null, 2)}\n`);
     }
     const problems = compareToAllowList(actual, allowed).map((p) =>
@@ -179,13 +199,62 @@ describe('style check: packages/ui/src stays within the design system', () => {
         : `${p.file} [${p.rule}] ${p.actual} < allowed ${p.allowed}: lower the entry with \`npm run test:classes:update -w @pump/ui\``,
     );
     expect(problems, 'style-check ratchet (class-guard/allowlist.json)').toEqual([]);
-  });
+  }, 60000);
 });
 
 /** A compiler that knows only `ok`. */
 const fake = (ok: string[]) => ({ generates: (t: string) => ok.includes(t) });
 
 describe('style check rules', () => {
+  it('inline-style: counts every JSX object, including computed positions, but not comments or forwarded props', () => {
+    const fixture =
+      "// style={{ color: 'red' }}\n<i style={{ top: pos.top }} />; <b style = { { width: size } } />; <u style={style} />;";
+    expect(scanSource(fixture, 'x.tsx', { generates: () => true })['inline-style']).toEqual([
+      '{ top: pos.top }',
+      '{ width: size }',
+    ]);
+  });
+
+  it('untokenized-depth: rejects default and pixel radii and default shadows, including variants and maps', () => {
+    const fixture =
+      "<i className='rounded-sm rounded-md hover:rounded-lg rounded-xl rounded-[6px] rounded-[7.5px] shadow-sm md:shadow-md shadow-lg' />; const T = 'rounded-[8px]';";
+    expect(scanSource(fixture, 'x.tsx', { generates: () => true })['untokenized-depth']).toEqual([
+      'rounded-sm',
+      'rounded-md',
+      'hover:rounded-lg',
+      'rounded-xl',
+      'rounded-[6px]',
+      'rounded-[7.5px]',
+      'shadow-sm',
+      'md:shadow-md',
+      'shadow-lg',
+      'rounded-[8px]',
+    ]);
+  });
+
+  it('untokenized-depth: radius and layer tokens compile and pass', async () => {
+    const generates = await makeBuilder();
+    const tokens = [
+      'rounded-button',
+      'rounded-input',
+      'rounded-card',
+      'rounded-drawer',
+      'rounded-chip',
+      'rounded-tooltip',
+      'shadow-(--shadow-popover)',
+      'shadow-(--shadow-dialog)',
+      'shadow-(--shadow-tooltip)',
+      'shadow-(--shadow-drawer)',
+      'shadow-(--shadow-control)',
+    ];
+    for (const token of tokens) expect(generates(token), token).toBe(true);
+    expect(
+      scanSource(`<i className='${tokens.join(' ')}' />`, 'x.tsx', { generates })[
+        'untokenized-depth'
+      ],
+    ).toEqual([]);
+  });
+
   it('dead-class: a class that compiles to nothing, in className and in .ts class maps', async () => {
     const generates = await makeBuilder();
     const fixture =
@@ -339,6 +408,81 @@ describe('style check rules', () => {
   });
 });
 
+describe('style check: off-scale-text (#700)', () => {
+  const off = (src: string) => scanSource(src, 'x.tsx', fake([]))['off-scale-text'];
+
+  it('reads the scale only from the front-matter typography block', () => {
+    const md = [
+      '---',
+      'name: x',
+      'typography:',
+      '  body:',
+      '    fontSize: 14px',
+      '  caption:',
+      '    fontSize: 12px',
+      'rounded:',
+      '  card: 16px',
+      '---',
+      '',
+      '```yaml',
+      '  fontSize: 16px',
+      '```',
+    ].join('\n');
+    expect([...readTypeScale(md)].sort()).toEqual([12, 14]);
+    expect(() => readTypeScale('# no front matter\n  fontSize: 16px\n')).toThrow();
+  });
+
+  it('keeps mobile-only typography keys out of the desktop scale', () => {
+    const md = [
+      '---',
+      'typography:',
+      '  body:',
+      '    fontSize: 14px',
+      '  mobile-hero-figure:',
+      '    fontSize: 30px',
+      '  mobile-page-title:',
+      '    fontSize: 22px',
+      '---',
+      '',
+    ].join('\n');
+    expect([...readTypeScale(md)]).toEqual([14]);
+    expect([...readTypeScale(md, 'mobile')].sort()).toEqual([14, 22, 30]);
+    expect(() =>
+      readTypeScale('---\ntypography:\n  mobile-x:\n    fontSize: 30px\n---\n'),
+    ).toThrow();
+  });
+
+  it('desktop rejects the mobile hero and page-title sizes in the real scale', () => {
+    expect(off("<i className='text-[22px] text-[30px] text-[24px]' />")).toEqual([
+      'text-[22px]',
+      'text-[30px]',
+    ]);
+  });
+
+  it('flags arbitrary sizes off the type scale, with variants', () => {
+    expect(
+      off(
+        "<i className='text-[12.5px] hover:text-[17px] text-[13.5px] text-[19px] text-[16px] text-[28px] text-[0.8125rem]' />",
+      ),
+    ).toEqual([
+      'text-[12.5px]',
+      'hover:text-[17px]',
+      'text-[13.5px]',
+      'text-[19px]',
+      'text-[16px]',
+      'text-[28px]',
+    ]);
+  });
+
+  it('passes scale sizes and non-size text utilities', () => {
+    expect(
+      off(
+        "<i className='text-[12px] text-[13px] text-[14px] text-[15px] text-[18px] text-[20px] text-[24px] text-ink-muted text-sm' />",
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe('style check: small-text (#602)', () => {
   const small = (src: string, file = 'x.tsx') => scanSource(src, file, fake([]))['small-text'];
 
@@ -448,6 +592,31 @@ describe('style check: strings outside className', () => {
 });
 
 describe('style check ratchet', () => {
+  it('baseline never raises or adds inline-style entries, but can lower them while rebaselining other rules', () => {
+    const allowed: Counts = { 'inline-style': { 'popover.tsx': 1, 'removed.tsx': 2 } };
+    const actual: Counts = {
+      'inline-style': { 'popover.tsx': 2, 'new.tsx': 1, 'removed.tsx': 1 },
+      'dead-class': { 'other.tsx': 3 },
+    };
+    expect(baselineAllowList(actual, allowed)).toEqual({
+      'dead-class': { 'other.tsx': 3 },
+      'inline-style': { 'popover.tsx': 1, 'removed.tsx': 1 },
+    });
+    expect(baselineAllowList(actual)).toEqual({ 'dead-class': { 'other.tsx': 3 } });
+    expect(baselineAllowList({ 'inline-style': {} }, allowed)).toEqual({});
+  });
+
+  it('inline-style: rejects growth and new files, and its update can only lower the recorded count', () => {
+    const ceiling: Counts = { 'inline-style': { 'popover.tsx': 1 } };
+    const grown: Counts = { 'inline-style': { 'popover.tsx': 2, 'new.tsx': 1 } };
+    expect(compareToAllowList(grown, ceiling)).toEqual([
+      { rule: 'inline-style', file: 'new.tsx', allowed: 0, actual: 1 },
+      { rule: 'inline-style', file: 'popover.tsx', allowed: 1, actual: 2 },
+    ]);
+    expect(lowerAllowList(grown, ceiling)).toEqual(ceiling);
+    expect(lowerAllowList({ 'inline-style': { 'popover.tsx': 0 } }, ceiling)).toEqual({});
+  });
+
   const allowed: Counts = { 'dead-class': { 'a.tsx': 2, 'b.tsx': 1 } };
 
   it('passes when every count equals its entry', () => {
@@ -542,5 +711,93 @@ describe('class guard: border and interpolation pitfalls (dashboard / pump-ds / 
     expect(bad).toEqual([]);
     expect(pitfalls('<i className="size-2 ${SW[i]}" />')['quoted-interpolation']).toHaveLength(1);
     expect(pitfalls('<i className={`size-2 ${SW[i]}`} />')['quoted-interpolation']).toHaveLength(0);
+  });
+});
+
+describe('style check: mono-weight (#701)', () => {
+  const mono = (src: string) => scanSource(src, 'x.tsx', fake([]))['mono-weight'];
+
+  it('counts extra mono classes passed in the scan context (mobile `num`)', () => {
+    const ctx = { ...fake([]), monoClasses: ['font-mono', 'num'] };
+    expect(scanSource("<i className='num font-bold' />", 'x.tsx', ctx)['mono-weight']).toEqual([
+      'num + font-bold',
+    ]);
+    expect(mono("<i className='num font-bold' />")).toEqual([]);
+  });
+
+  it('flags font-mono with font-semibold/font-bold, also split across cn() args', () => {
+    expect(mono("<i className='font-mono text-sm font-semibold' />")).toEqual([
+      'font-mono + font-semibold',
+    ]);
+    expect(mono("<i className={cn('font-mono', ok && 'font-bold')} />")).toEqual([
+      'font-mono + font-bold',
+    ]);
+    expect(findMonoWeightMismatches('font-mono hover:font-bold')).toEqual([
+      'font-mono + font-bold',
+    ]);
+  });
+
+  it('passes font-mono at 400/500 and font-semibold without mono', () => {
+    expect(mono("<i className='font-mono font-medium' /><b className='font-semibold' />")).toEqual(
+      [],
+    );
+  });
+
+  it('inline style: mono family with fontWeight 600+', () => {
+    expect(mono("<i style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }} />")).toEqual([
+      'style: fontFamily mono + fontWeight 700',
+    ]);
+    expect(mono("<i style={{ fontFamily: 'var(--font-mono)', fontWeight: 500 }} />")).toEqual([]);
+    expect(mono("<i style={{ fontFamily: 'var(--font-sans)', fontWeight: 600 }} />")).toEqual([]);
+  });
+
+  it('inline style: the last property wins, spreads included', () => {
+    const M = "const M = { fontFamily: 'var(--font-mono)' };\n";
+    const W5 = 'const W = { fontWeight: 500 };\n';
+    // A later spread overrides the heavy weight.
+    expect(
+      mono(`${W5}<i style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, ...W }} />`),
+    ).toEqual([]);
+    // A later sans family overrides the spread mono family.
+    expect(
+      mono(`${M}<i style={{ ...M, fontFamily: 'var(--font-sans)', fontWeight: 700 }} />`),
+    ).toEqual([]);
+    // A later heavy weight overrides a spread light one.
+    expect(
+      mono(`${W5}<i style={{ ...W, fontFamily: 'var(--font-mono)', fontWeight: 700 }} />`),
+    ).toEqual(['style: fontFamily mono + fontWeight 700']);
+  });
+
+  it('inline style: resolves same-file const spreads recursively, through as / satisfies', () => {
+    const chain =
+      "const W = { fontWeight: 700 };\nconst M = { ...W };\n<i style={{ fontFamily: 'var(--font-mono)', ...M }} />";
+    expect(mono(chain)).toEqual(['style: fontFamily mono + fontWeight 700']);
+    const wrapped = [
+      'const W = { fontWeight: 600 } as const;',
+      'const M = ({ ...W }) satisfies React.CSSProperties;',
+      "<i style={{ fontFamily: 'var(--font-mono)', ...(M as React.CSSProperties) }} />",
+    ].join('\n');
+    expect(mono(wrapped)).toEqual(['style: fontFamily mono + fontWeight 600']);
+  });
+
+  it('inline style: an unresolvable spread (import, call, parameter) is unknown, not flagged', () => {
+    const imported =
+      "import { W } from './w';\n<i style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, ...W }} />";
+    expect(mono(imported)).toEqual([]);
+    expect(
+      mono("<i style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, ...f() }} />"),
+    ).toEqual([]);
+  });
+
+  it('inline style: react-pdf files are exempt (their own fonts)', () => {
+    const pdf =
+      "import { Text } from '@react-pdf/renderer';\n<Text style={{ fontFamily: 'Courier', fontWeight: 700 }} />;\nconst s = { fontFamily: 'var(--font-mono)', fontWeight: 700 };";
+    expect(mono(pdf)).toEqual([]);
+  });
+
+  it('CSS: mono family with weight 600+', () => {
+    const css =
+      '.a { font-family: var(--font-mono); font-weight: 600; }\n.b { font-family: var(--font-mono); font-weight: 500; }\n.c { font-weight: 700; }';
+    expect(scanCssMonoWeight(css)).toEqual(['.a: font-weight 600']);
   });
 });

@@ -9,7 +9,7 @@ import { schema, type DbClient } from '@pump/db';
 import { defaultPermissionsFor } from '@pump/shared';
 import { transactionsRouter } from '../../../routes/transactions.js';
 import { financeRouter } from '../../../routes/finance.js';
-import { dssrRouter } from '../../../routes/dssr.js';
+import { reportsRouter } from '../../../routes/reports.js';
 
 /**
  * Office Records against a real Postgres (ADR 0005, #273 / #275 / #276).
@@ -122,7 +122,7 @@ describe.skipIf(!CONNECTION)('Office Records against real Postgres (ADR 0005)', 
     });
     a.route('/transactions', transactionsRouter);
     a.route('/finance', financeRouter);
-    a.route('/dssr', dssrRouter);
+    a.route('/reports', reportsRouter);
     app = a as unknown as Hono;
   }, 60_000);
 
@@ -677,9 +677,93 @@ describe.skipIf(!CONNECTION)('Office Records against real Postgres (ADR 0005)', 
   });
 
   it('composes the period P&L server-side: expenses by entry date (ADR 0005)', async () => {
-    const r = await get(`/dssr/profit-loss?stationId=${STATION}&from=2026-03-01&to=2026-03-31`);
-    const day15 = r.data.days.find((d: any) => d.date === '2026-03-15');
-    expect(day15).toMatchObject({ expenses: 250, otherIncome: 0 });
-    expect(r.data.totals.expenses).toBe(250);
+    const r = await get(`/reports/profit-loss?stationId=${STATION}&from=2026-03-01&to=2026-03-31`);
+    expect(r.data.totals.direct.now + r.data.totals.indirect.now).toBe(250);
+    expect(r.data.totals.income.now).toBe(0);
+  });
+
+  it('reclassifies past office items using the current head Type', async () => {
+    const [expenseHead] = await db
+      .insert(schema.expenseCategories)
+      .values({
+        organizationId: ORG,
+        name: 'Direct P&L expense',
+        nature: 'DIRECT',
+      })
+      .returning();
+    const [incomeHead] = await db
+      .insert(schema.incomeCategories)
+      .values({
+        organizationId: ORG,
+        name: 'Direct P&L income',
+        nature: 'DIRECT',
+      })
+      .returning();
+    await db.insert(schema.expenses).values([
+      {
+        organizationId: ORG,
+        stationId: STATION,
+        entryDate: '2026-02-01',
+        categoryId: expenseHead.id,
+        amount: '100',
+        fundingAccountId: PETTY,
+      },
+      {
+        organizationId: ORG,
+        stationId: STATION,
+        entryDate: '2026-02-01',
+        categoryId: CATEGORY,
+        amount: '200',
+        fundingAccountId: PETTY,
+      },
+      {
+        organizationId: ORG,
+        stationId: STATION,
+        entryDate: '2026-02-01',
+        categoryId: expenseHead.id,
+        amount: '999',
+        fundingAccountId: PETTY,
+        status: 'VOIDED',
+      },
+      {
+        organizationId: ORG,
+        stationId: OTHER_STATION,
+        entryDate: '2026-02-01',
+        categoryId: expenseHead.id,
+        amount: '999',
+        fundingAccountId: PETTY,
+      },
+    ]);
+    await db.insert(schema.otherIncome).values({
+      organizationId: ORG,
+      stationId: STATION,
+      entryDate: '2026-02-01',
+      categoryId: incomeHead.id,
+      amount: '50',
+      fundingAccountId: PETTY,
+    });
+    const url = `/reports/profit-loss?stationId=${STATION}&from=2026-02-01&to=2026-02-01`;
+    const before = await get(url);
+    expect(before.data.totals).toMatchObject({
+      direct: { now: 100 },
+      indirect: { now: 200 },
+      income: { now: 50 },
+      net: { now: -250 },
+    });
+    await db
+      .update(schema.expenseCategories)
+      .set({ nature: 'INDIRECT' })
+      .where(eq(schema.expenseCategories.id, expenseHead.id));
+    await db
+      .update(schema.incomeCategories)
+      .set({ nature: 'INDIRECT' })
+      .where(eq(schema.incomeCategories.id, incomeHead.id));
+    const after = await get(url);
+    expect(after.data.totals).toMatchObject({
+      direct: { now: 0 },
+      indirect: { now: 300 },
+      income: { now: 50 },
+      net: { now: -250 },
+    });
   });
 });

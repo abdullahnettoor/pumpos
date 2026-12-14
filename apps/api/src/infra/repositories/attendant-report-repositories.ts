@@ -34,6 +34,9 @@ export class DrizzleAttendantHandoverReportReader implements AttendantHandoverRe
     if (query.attendantId) {
       filters.push(eq(schema.attendantHandovers.userId, query.attendantId));
     }
+    if (query.duId) {
+      filters.push(eq(schema.attendantHandovers.duId, query.duId));
+    }
 
     const rows = await this.db
       .select({
@@ -48,6 +51,9 @@ export class DrizzleAttendantHandoverReportReader implements AttendantHandoverRe
         duId: schema.attendantHandovers.duId,
         duName: schema.dispenserUnits.name,
         cashHandedOver: schema.attendantHandovers.cashHandedOver,
+        openingFloat: schema.attendantHandovers.openingFloat,
+        cashDrops: schema.attendantHandovers.cashDrops,
+        expectedCash: schema.attendantHandovers.expectedCash,
         cardHandedOver: schema.attendantHandovers.cardHandedOver,
         upiHandedOver: schema.attendantHandovers.upiHandedOver,
         creditHandedOver: schema.attendantHandovers.creditHandedOver,
@@ -78,6 +84,9 @@ export class DrizzleAttendantHandoverReportReader implements AttendantHandoverRe
       duId: r.duId,
       duName: r.duName,
       cashHandedOver: num(r.cashHandedOver),
+      openingFloat: num(r.openingFloat),
+      cashDrops: num(r.cashDrops),
+      expectedCash: num(r.expectedCash),
       cardHandedOver: num(r.cardHandedOver),
       upiHandedOver: num(r.upiHandedOver),
       creditHandedOver: num(r.creditHandedOver),
@@ -172,7 +181,13 @@ export class DrizzleAttendantHandoverReportReader implements AttendantHandoverRe
       })
       .from(schema.nozzleReadings)
       .innerJoin(schema.nozzles, eq(schema.nozzleReadings.nozzleId, schema.nozzles.id))
-      .leftJoin(schema.products, eq(schema.nozzles.productId, schema.products.id))
+      .leftJoin(
+        schema.products,
+        and(
+          eq(schema.nozzles.productId, schema.products.id),
+          eq(schema.products.organizationId, query.organizationId),
+        ),
+      )
       .where(
         and(
           inArray(schema.nozzleReadings.shiftId, shiftIds),
@@ -280,12 +295,27 @@ export class DrizzleAttendantHandoverReportReader implements AttendantHandoverRe
       // Left joins throughout: a chit names a customer, but product and vehicle
       // are optional on the ledger row, and a missing one must not drop the
       // chit out of a breakdown that has to sum to the shift total.
-      .leftJoin(schema.customers, eq(schema.customerTransactions.customerId, schema.customers.id))
+      .leftJoin(
+        schema.customers,
+        and(
+          eq(schema.customerTransactions.customerId, schema.customers.id),
+          eq(schema.customers.organizationId, query.organizationId),
+        ),
+      )
       .leftJoin(
         schema.customerVehicles,
-        eq(schema.customerTransactions.vehicleId, schema.customerVehicles.id),
+        and(
+          eq(schema.customerTransactions.vehicleId, schema.customerVehicles.id),
+          eq(schema.customerVehicles.organizationId, query.organizationId),
+        ),
       )
-      .leftJoin(schema.products, eq(schema.customerTransactions.productId, schema.products.id))
+      .leftJoin(
+        schema.products,
+        and(
+          eq(schema.customerTransactions.productId, schema.products.id),
+          eq(schema.products.organizationId, query.organizationId),
+        ),
+      )
       .where(and(...filters));
 
     return rows.map((r) => ({

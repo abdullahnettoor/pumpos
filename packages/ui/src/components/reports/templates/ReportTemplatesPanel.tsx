@@ -1,9 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ATTENDANT_REPORT_CAPABILITY } from '@pump/shared';
 import { CloudStationService } from '../../../services/cloud.js';
 import { queryKeys } from '../../../query/hooks.js';
-import { useCapability } from '../../../access/CapabilityGate.js';
 import { useToast, withNextStep } from '../../primitives/ToastProvider.js';
 import { Switch } from '../../primitives/Toggle.js';
 import { Button, Chip, Panel, SectionHeader, SegmentedControl } from '../../../pump-ds/index.js';
@@ -54,12 +52,7 @@ export const ReportTemplatesPanel: React.FC<ReportTemplatesPanelProps> = ({ sele
   const formScope = (form: string) => `setup:stations:${selectedStation.id}:${form}`;
   const [editing, setEditing] = useState<ReportTemplateId | null>(null);
   const [savingPage, setSavingPage] = useState(false);
-  // The Attendant Handover Report is gated: an Organization without it is not
-  // offered a template for a report it cannot open.
-  const attendantReport = useCapability(ATTENDANT_REPORT_CAPABILITY);
-  const templates = REPORT_TEMPLATES.filter(
-    (t) => t.id !== 'attendantReport' || attendantReport.status === 'enabled',
-  );
+  const templates = REPORT_TEMPLATES;
 
   const paper = paperFromStation(selectedStation);
   const showLogo = showLogoFromStation(selectedStation);

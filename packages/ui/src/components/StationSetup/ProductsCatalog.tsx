@@ -1,8 +1,19 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CloudProductService } from '../../services/cloud.js';
 import { queryKeys, useProducts } from '../../query/hooks.js';
-import { can, Product, PRODUCT_UNITS, type TaxCategory } from '@pump/shared';
+import {
+  can,
+  distinctCategories,
+  FUEL_CATEGORY,
+  isReservedProductCategory,
+  categoryKey,
+  Product,
+  PRODUCT_UNITS,
+  sameCategory,
+  STOCK_VARIANCE_TOLERANCE_PCT,
+  type TaxCategory,
+} from '@pump/shared';
 import { currentPrincipal } from '../../access/effectivePrincipal.js';
 import {
   Button,
@@ -30,6 +41,7 @@ import {
   type SubmitKeySession,
 } from '../../office-records/submitKeys.js';
 import { useCreateRequest, type CreateRequestProps } from './useCreateRequest.js';
+import { ProductCategoryField } from './ProductCategoryField.js';
 
 const productService = new CloudProductService();
 
@@ -37,6 +49,12 @@ type ProductType = Product['productType'];
 
 const Faint: React.FC = () => <span className="text-ink-faint">—</span>;
 
+/** Tank fuels report as Fuel; a non-fuel keeps its own category, never Fuel. */
+const displayCategory = (p: Product): string | null => {
+  if (p.productType === 'FUEL') return FUEL_CATEGORY;
+  if (!categoryKey(p.category) || isReservedProductCategory(p.category)) return null;
+  return (p.category as string).trim();
+};
 const taxText = (p: any): string => {
   const cat = p.taxCategory || (p.productType === 'FUEL' ? 'FUEL_VAT' : 'GST');
   return cat === 'FUEL_VAT'
@@ -83,6 +101,16 @@ const buildProductColumns = (
         {p.productType}
       </Chip>
     ),
+  },
+  {
+    id: 'category',
+    header: 'Category',
+    kind: 'text',
+    value: (p) => displayCategory(p),
+    cell: (p) => {
+      const category = displayCategory(p);
+      return category ? <span className="text-ink-muted">{category}</span> : <Faint />;
+    },
   },
   {
     id: 'tax',
@@ -145,7 +173,12 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isCodeEdited, setIsCodeEdited] = useState(false);
   const [filterType, setFilterType] = useState('');
+  const [filterCategory, setFilterCategory] = useState('');
   const [filterText, setFilterText] = useState('');
+  const categories = useMemo(
+    () => distinctCategories((productsQ.data ?? []).map((p) => ({ category: displayCategory(p) }))),
+    [productsQ.data],
+  );
 
   // Form states
   const [name, setName] = useState('');
@@ -165,7 +198,12 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
   const [taxCategory, setTaxCategory] = useState<TaxCategory>('FUEL_VAT');
   const [unit, setUnit] = useState('L');
   const [brand, setBrand] = useState('');
+  const [category, setCategory] = useState('');
   const [sellingPrice, setSellingPrice] = useState('');
+  const [reorderLevel, setReorderLevel] = useState('');
+  const [varianceTolerancePct, setVarianceTolerancePct] = useState(
+    String(STOCK_VARIANCE_TOLERANCE_PCT),
+  );
   const [costPrice, setCostPrice] = useState('');
   const [openingStock, setOpeningStock] = useState('');
   const [gstRate, setGstRate] = useState(18);
@@ -204,7 +242,16 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
         taxCategory,
         unit,
         brand: brand.trim() || null,
+        category: category.trim() || null,
         sellingPrice: sellingPrice === '' ? null : Number(sellingPrice),
+        reorderLevel:
+          productType !== 'FUEL' && inventoryType === 'ITEM' && stockTracked && reorderLevel !== ''
+            ? Number(reorderLevel)
+            : null,
+        varianceTolerancePct:
+          stockTracked && varianceTolerancePct !== ''
+            ? Number(varianceTolerancePct)
+            : STOCK_VARIANCE_TOLERANCE_PCT,
         taxConfig: {
           gst_rate: gstRate,
           vat_rate: vatRate,
@@ -262,7 +309,14 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
     setTaxCategory(p.taxCategory || (p.productType === 'FUEL' ? 'FUEL_VAT' : 'GST'));
     setUnit(p.unit);
     setBrand(p.brand ?? '');
+    setCategory(p.category ?? '');
     setSellingPrice(p.sellingPrice != null ? String(p.sellingPrice) : '');
+    setReorderLevel(p.reorderLevel != null ? String(Number(p.reorderLevel)) : '');
+    setVarianceTolerancePct(
+      p.varianceTolerancePct != null
+        ? String(Number(p.varianceTolerancePct))
+        : String(STOCK_VARIANCE_TOLERANCE_PCT),
+    );
     setCostPrice(p.costBasis != null && Number(p.costBasis) > 0 ? String(p.costBasis) : '');
     // taxConfig is a jsonb column; normalize in case it arrives as a JSON string
     // so the GST rate / HSN / inclusive flag reliably repopulate on edit.
@@ -321,7 +375,10 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
     setTaxCategory('FUEL_VAT');
     setUnit('L');
     setBrand('');
+    setCategory('');
     setSellingPrice('');
+    setReorderLevel('');
+    setVarianceTolerancePct(String(STOCK_VARIANCE_TOLERANCE_PCT));
     setCostPrice('');
     setOpeningStock('');
     setGstRate(18);
@@ -342,6 +399,9 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
 
   const visible = products.filter((p) => {
     if (filterType && p.productType !== filterType) return false;
+    if (filterCategory && !sameCategory(displayCategory(p), filterCategory)) {
+      return false;
+    }
     if (filterText) {
       const q = filterText.toLowerCase();
       const hay = `${p.name} ${p.code} ${p.brand ?? ''} ${p.category ?? ''}`.toLowerCase();
@@ -349,7 +409,7 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
     }
     return true;
   });
-  const filtered = !!filterType || !!filterText.trim();
+  const filtered = !!filterType || !!filterCategory || !!filterText.trim();
 
   return (
     <section className="flex flex-col gap-2">
@@ -374,21 +434,35 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
             </div>
           ),
           filters: (
-            <Select
-              aria-label="Product type"
-              value={filterType}
-              onChange={(e) => setFilterType(e.target.value)}
-            >
-              <option value="">All types</option>
-              <option value="FUEL">FUEL</option>
-              <option value="LUBRICANT">LUBRICANT</option>
-              <option value="ADDITIVE">ADDITIVE</option>
-              <option value="ACCESSORY">ACCESSORY</option>
-              <option value="CONSUMABLE">CONSUMABLE</option>
-              <option value="SPARE_PART">SPARE PART</option>
-              <option value="SERVICE">SERVICE</option>
-              <option value="OTHER">OTHER</option>
-            </Select>
+            <div className="flex items-center gap-2">
+              <Select
+                aria-label="Product type"
+                value={filterType}
+                onChange={(e) => setFilterType(e.target.value)}
+              >
+                <option value="">All types</option>
+                <option value="FUEL">FUEL</option>
+                <option value="LUBRICANT">LUBRICANT</option>
+                <option value="ADDITIVE">ADDITIVE</option>
+                <option value="ACCESSORY">ACCESSORY</option>
+                <option value="CONSUMABLE">CONSUMABLE</option>
+                <option value="SPARE_PART">SPARE PART</option>
+                <option value="SERVICE">SERVICE</option>
+                <option value="OTHER">OTHER</option>
+              </Select>
+              <Select
+                aria-label="Category"
+                value={filterCategory}
+                onChange={(e) => setFilterCategory(e.target.value)}
+              >
+                <option value="">All categories</option>
+                {categories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </Select>
+            </div>
           ),
         }}
       />
@@ -410,7 +484,7 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
               description={
                 products.length === 0
                   ? 'No products added to the catalogue yet.'
-                  : 'Try a different search or type.'
+                  : 'Try a different search, type, or category.'
               }
             />
           </div>
@@ -509,6 +583,13 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
             />
           </Field>
 
+          <ProductCategoryField
+            value={category}
+            onChange={setCategory}
+            categories={categories}
+            isFuel={productType === 'FUEL'}
+          />
+
           <Field
             label={`Selling price (₹)${productType === 'FUEL' ? ' — fuel uses price schedule' : ''}`}
           >
@@ -538,6 +619,36 @@ export const ProductsCatalog: React.FC<ProductsCatalogProps> = ({
                 />
               </Field>
             )}
+
+          {stockTracked && (
+            <Field
+              label="Variance tolerance (%)"
+              hint="Allowed stock variance as % of sales (0–5%, default 0.5%)."
+            >
+              <NumberInput
+                value={varianceTolerancePct}
+                onChange={(e) => setVarianceTolerancePct(e.target.value)}
+                min={0}
+                max={5}
+                step="0.01"
+                placeholder="0.5"
+              />
+            </Field>
+          )}
+
+          {productType !== 'FUEL' && inventoryType === 'ITEM' && stockTracked && (
+            <Field
+              label={`Reorder level (${unit || 'units'})`}
+              hint="Stock at or below this shows as Below reorder in the stock report."
+            >
+              <NumberInput
+                value={reorderLevel}
+                onChange={(e) => setReorderLevel(e.target.value)}
+                min={0}
+                placeholder="Optional"
+              />
+            </Field>
+          )}
 
           {productType !== 'FUEL' && !editingProduct && inventoryType === 'ITEM' && (
             <Field

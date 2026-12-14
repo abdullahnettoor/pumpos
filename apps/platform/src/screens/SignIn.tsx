@@ -22,7 +22,7 @@ export const SignIn: React.FC<SignInProps> = ({ target, onTargetChange }) => {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    void signIn(email, password).catch((err: unknown) => {
+    void signIn(target, email, password).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : 'Sign-in failed.');
     });
   };

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vite-plus/test';
+import type { StockStatementReport } from '../types/stock-statement-report.js';
 import { principalOf } from './catalogue.js';
 import {
   redactPurchaseCosts,
   redactSensitiveDssr,
   redactProductCosts,
   redactStockLoss,
+  redactStockStatementReport,
   redactSupplierBalances,
 } from './sensitive-figures.js';
 
@@ -15,6 +17,63 @@ const row = () => ({
     purchases: { total: 50, count: 2 },
   },
 });
+
+const stockStatementReport = {
+  stationId: 'station-1',
+  from: '2026-10-01',
+  to: '2026-10-01',
+  generatedAt: '2026-10-02T00:00:00.000Z',
+  filters: { category: null, productId: null, lowStockOnly: false },
+  previewDates: [],
+  kpis: {
+    totalStockValue: 100,
+    fuelStockValue: 100,
+    productStockValue: 0,
+    lossOverToleranceCount: 0,
+    belowReorderCount: 0,
+  },
+  lines: [
+    {
+      productId: 'fuel-1',
+      product: 'Petrol',
+      code: 'MS',
+      category: 'Fuel',
+      type: 'Fuel',
+      unit: 'L',
+      opening: 10,
+      inQty: 0,
+      outQty: 0,
+      adjustedQty: 0,
+      expectedClosing: 10,
+      closing: 10,
+      variance: 0,
+      tolerancePct: 0.5,
+      remark: 'OK',
+      reason: null,
+      rate: 10,
+      stockValue: 100,
+      reorderLevel: null,
+      isLow: false,
+    },
+  ],
+  categoryBreakdown: [
+    {
+      category: 'Fuel',
+      itemCount: 1,
+      closingQty: 10,
+      unit: 'L',
+      stockValue: 100,
+      sharePct: 100,
+      belowReorderCount: 0,
+    },
+  ],
+  belowReorder: [],
+  variationGraph: null,
+  availableFilters: {
+    categories: ['Fuel'],
+    products: [{ id: 'fuel-1', name: 'Petrol', category: 'Fuel', type: 'Fuel' }],
+  },
+} satisfies StockStatementReport;
 
 describe('redactSensitiveDssr', () => {
   it('leaves the figures for a principal that holds both', () => {
@@ -84,6 +143,19 @@ describe('unit-cost figures', () => {
     const l = [{ tankId: 't', valueAtCost: 10 }];
     expect(redactStockLoss(l, noCosts)).toEqual([{ tankId: 't', valueAtCost: null }]);
     expect(redactStockLoss(l, principalOf('Owner'))).toBe(l);
+  });
+  it('nulls Stock Statement cost and derived value figures without View costs', () => {
+    const redacted = redactStockStatementReport(stockStatementReport, noCosts);
+    expect(redacted.kpis).toMatchObject({
+      totalStockValue: null,
+      fuelStockValue: null,
+      productStockValue: null,
+    });
+    expect(redacted.lines[0]).toMatchObject({ rate: null, stockValue: null });
+    expect(redacted.categoryBreakdown[0]).toMatchObject({ stockValue: null, sharePct: null });
+    expect(redactStockStatementReport(stockStatementReport, principalOf('Owner'))).toBe(
+      stockStatementReport,
+    );
   });
   it('drops supplier balances (purchases owed) without View costs', () => {
     const l = [{ id: 's', name: 'IOCL', currentBalance: 5000 }];

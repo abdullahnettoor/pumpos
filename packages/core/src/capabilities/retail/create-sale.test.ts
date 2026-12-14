@@ -147,6 +147,7 @@ function customer(): Customer {
     name: 'Ravi',
     phone: null,
     creditLimit: '100000',
+    creditDays: null,
     fleetCode: null,
     isPrepaid: false,
     prepaidBalance: '0',
@@ -171,6 +172,7 @@ function deps(
   const store = over.store ?? new InMemoryEventStore();
   return {
     sales: over.sales ?? new SaleRepo(),
+    references: { exists: async () => true },
     stock: over.stock ?? new StockRepo(),
     ledger: over.ledger ?? new LedgerRepo(),
     customers: over.customers ?? new CustomerRepo([customer()]),

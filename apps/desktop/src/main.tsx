@@ -7,6 +7,7 @@ import {
   ErrorBoundary,
   setPdfSaver,
   setPdfPrinter,
+  setFileSaver,
   ConfirmProvider,
   ToastProvider,
   TooltipProvider,
@@ -36,6 +37,21 @@ if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
     const path = await save({
       defaultPath: filename,
       filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    });
+    if (path) await writeFile(path, bytes);
+  });
+
+  // Report exports other than PDF (Excel CSV, #726) take the same route.
+  setFileSaver(async (bytes, filename) => {
+    const [{ save }, { writeFile }] = await Promise.all([
+      import('@tauri-apps/plugin-dialog'),
+      import('@tauri-apps/plugin-fs'),
+    ]);
+    const dot = filename.lastIndexOf('.');
+    const ext = dot > 0 ? filename.slice(dot + 1) : '';
+    const path = await save({
+      defaultPath: filename,
+      filters: ext ? [{ name: ext.toUpperCase(), extensions: [ext] }] : [],
     });
     if (path) await writeFile(path, bytes);
   });

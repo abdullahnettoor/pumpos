@@ -23,9 +23,39 @@ import {
   AccessDocument,
   DesktopDownloads,
   AttendantHandoverReport,
+  PosReconciliationFilters,
+  PosReconciliationReport,
+  ShiftCashVarianceFilters,
+  ShiftCashVarianceReport,
   AttendantReportFilters,
   DecantationReport,
   DecantationReportFilters,
+  ExpenseReport,
+  ExpenseReportQuery,
+  Gstr1Report,
+  Gstr1ReportQuery,
+  Gstr3bReport,
+  Gstr3bReportQuery,
+  ProductPurchasesReport,
+  ProductPurchasesReportQuery,
+  IncomeReport,
+  IncomeReportQuery,
+  ProfitLossStatementReport,
+  ProductSalesQuery,
+  ProductSalesReport,
+  StockStatementQuery,
+  StockStatementReport,
+  TankVariationQuery,
+  TankVariationReport,
+  DebtorsAgeingReport,
+  CreditorsAgeingReport,
+  DailyDebtorsPayablesReport,
+  CashBookReport,
+  CashBookReportFilters,
+  DayBookReport,
+  DayBookReportFilters,
+  LedgerReportData,
+  LedgerType,
   BusinessDayList,
   InsightsAttendantVariance,
   InsightsCreditHealth,
@@ -49,6 +79,8 @@ import {
   OrganizationPayload,
   type RoleChangePreview,
   type UserPermissionsView,
+  type HeadNature,
+  type TankRulesSettings,
 } from '@pump/shared';
 import { getAccessToken, refreshAccessToken } from './auth/tokenStore.js';
 
@@ -87,6 +119,7 @@ export interface RecordHandoverResult {
     cashDrops: string;
     expectedCash: string;
     varianceAmount: string;
+    denominationCount?: Record<string, number> | null;
     createdAt: string;
   };
   terminalEntries: Array<{
@@ -155,6 +188,7 @@ export function formatDecantationWarningSummary(warnings: DecantationDayCloseWar
 /** `GET /transactions/supplier-payments`: one Supplier Payment (an Office Record). */
 export interface SupplierPaymentRow {
   id: string;
+  documentNumber: string;
   stationId: string;
   supplierId: string;
   supplierName: string;
@@ -174,7 +208,9 @@ export interface RecordStockCountPayload {
   productId?: string;
   tankId?: string | null;
   shiftId?: string | null;
+  businessDate?: string | null;
   reason?: string;
+  note?: string;
 }
 
 export interface RecordStockCountResult {
@@ -194,6 +230,41 @@ export interface RecordStockCountResult {
   varianceQuantity: number;
   /** Advisory (e.g. DECANTATION_PENDING_OPEN_SHIFT); never blocks the dip. */
   warnings?: Array<{ code: string; message: string; documentNumbers?: string[] }>;
+}
+
+export interface DailyTankDipLatest {
+  id: string;
+  actualQuantity: number;
+  expectedQuantity: number;
+  varianceQuantity: number;
+  reason: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface DailyTankDipRow {
+  tankId: string;
+  tankName: string;
+  productId: string;
+  productName: string;
+  productCode: string | null;
+  productUnit: string;
+  varianceTolerancePct: number;
+  openingQuantity: number;
+  receivedQuantity: number;
+  soldQuantity: number;
+  adjustedQuantity: number;
+  expectedQuantity: number;
+  latestDip: DailyTankDipLatest | null;
+}
+
+export interface DailyTankDipsResponse {
+  businessDate: string;
+  currentBusinessDate: string;
+  isToday: boolean;
+  businessDayStatus: 'OPEN' | 'CLOSED' | 'NOT_OPENED';
+  openShiftAtStation: boolean;
+  tanks: DailyTankDipRow[];
 }
 
 function getHeaders(token: string) {
@@ -367,6 +438,22 @@ export class CloudStationService implements IStationService {
     return request<Station>(
       `/setup/stations/${id}`,
       { method: 'PUT', body: JSON.stringify(data) },
+      { idempotencyKey: opts?.idempotencyKey },
+    );
+  }
+
+  /**
+   * Tank-level thresholds and tank variance limit (#690): authorized by
+   * `station.tankLevels`, writes only these settings keys.
+   */
+  async updateStationTankRules(
+    id: string,
+    settings: TankRulesSettings,
+    opts?: { idempotencyKey?: string },
+  ): Promise<Station> {
+    return request<Station>(
+      `/setup/stations/${id}/tank-levels`,
+      { method: 'PUT', body: JSON.stringify(settings) },
       { idempotencyKey: opts?.idempotencyKey },
     );
   }
@@ -1013,12 +1100,6 @@ export class CloudShiftService {
     return request<any>(`/dssr/daily/preview?stationId=${stationId}&date=${date}`);
   }
 
-  async getProfitLoss(stationId: string, from: string, to: string): Promise<ProfitLossReport> {
-    return request<ProfitLossReport>(
-      `/dssr/profit-loss?stationId=${stationId}&from=${from}&to=${to}`,
-    );
-  }
-
   /**
    * One month page of the Reports tab's Business Day list (Live / Draft /
    * Sealed) plus the week tiles. `month` is `YYYY-MM`; omit it for the month of
@@ -1037,10 +1118,6 @@ export class CloudShiftService {
     return data || [];
   }
 
-  /**
-   * Attendant Handover Report for a Business-Date range. Gated server-side on
-   * the `reports.attendant` Product Capability.
-   */
   async getDecantationReport(filters: DecantationReportFilters): Promise<DecantationReport> {
     const query = new URLSearchParams({
       stationId: filters.stationId,
@@ -1050,6 +1127,7 @@ export class CloudShiftService {
     return request<DecantationReport>(`/reports/decantations?${query.toString()}`);
   }
 
+  /** Attendant Handover Report for a Business-Date range (requires `reports.attendant`). */
   async getAttendantHandoverReport(
     filters: AttendantReportFilters,
   ): Promise<AttendantHandoverReport> {
@@ -1059,7 +1137,206 @@ export class CloudShiftService {
       to: filters.to,
     });
     if (filters.attendantId) query.set('attendantId', filters.attendantId);
+    if (filters.duId) query.set('duId', filters.duId);
+    if (filters.nonZeroOnly) query.set('nonZeroOnly', 'true');
     return request<AttendantHandoverReport>(`/reports/attendant-handovers?${query.toString()}`);
+  }
+
+  /** Shift Cash Variance Report (R06). */
+  async getShiftCashVarianceReport(
+    filters: ShiftCashVarianceFilters & {
+      stationId: string;
+      from: string;
+      to: string;
+    },
+  ): Promise<ShiftCashVarianceReport> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    if (filters.shiftId) query.set('shiftId', filters.shiftId);
+    if (filters.attendantId) query.set('attendantId', filters.attendantId);
+    if (filters.duId) query.set('duId', filters.duId);
+    if (filters.varianceOnly) query.set('varianceOnly', 'true');
+    return request<ShiftCashVarianceReport>(`/reports/shift-cash-variance?${query.toString()}`);
+  }
+
+  /** POS Collection & Reconciliation Report (R08). */
+  async getPosReconciliationReport(
+    filters: PosReconciliationFilters & {
+      stationId: string;
+      from: string;
+      to: string;
+    },
+  ): Promise<PosReconciliationReport> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    if (filters.settledTo) query.set('settledTo', filters.settledTo);
+    if (filters.mode) query.set('mode', filters.mode);
+    if (filters.terminalId) query.set('terminalId', filters.terminalId);
+    return request<PosReconciliationReport>(`/reports/pos-reconciliation?${query.toString()}`);
+  }
+
+  /** GSTR-1 first version (R14). */
+  async getGstr1Report(filters: Gstr1ReportQuery): Promise<Gstr1Report> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    return request<Gstr1Report>(`/reports/gstr-1?${query.toString()}`);
+  }
+
+  /** GSTR-3B first version (R15). */
+  async getGstr3bReport(filters: Gstr3bReportQuery): Promise<Gstr3bReport> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    return request<Gstr3bReport>(`/reports/gstr-3b?${query.toString()}`);
+  }
+
+  /** Product-wise Purchases Report (R02). */
+  async getProductPurchasesReport(
+    filters: ProductPurchasesReportQuery,
+  ): Promise<ProductPurchasesReport> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    if (filters.supplierId) query.set('supplierId', filters.supplierId);
+    if (filters.productId) query.set('productId', filters.productId);
+    if (filters.category) query.set('category', filters.category);
+    return request<ProductPurchasesReport>(`/reports/product-purchases?${query.toString()}`);
+  }
+
+  /** Expense Report (R12). */
+  async getExpenseReport(filters: ExpenseReportQuery): Promise<ExpenseReport> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    if (filters.headId) query.set('headId', filters.headId);
+    if (filters.type) query.set('type', filters.type);
+    if (filters.fundingAccountId) query.set('fundingAccountId', filters.fundingAccountId);
+    return request<ExpenseReport>(`/reports/expense?${query.toString()}`);
+  }
+
+  /** Income Report (R13). */
+  async getIncomeReport(filters: IncomeReportQuery): Promise<IncomeReport> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    if (filters.headId) query.set('headId', filters.headId);
+    if (filters.type) query.set('type', filters.type);
+    if (filters.fundingAccountId) query.set('fundingAccountId', filters.fundingAccountId);
+    return request<IncomeReport>(`/reports/income?${query.toString()}`);
+  }
+
+  /** Profit & Loss statement report (R16, Owner-only). */
+  async getProfitLossReport(
+    stationId: string,
+    from: string,
+    to: string,
+  ): Promise<ProfitLossStatementReport> {
+    const query = new URLSearchParams({ stationId, from, to });
+    return request<ProfitLossStatementReport>(`/reports/profit-loss?${query.toString()}`);
+  }
+
+  /** Product-wise Sales report (R01). */
+  async getProductSalesReport(filters: ProductSalesQuery): Promise<ProductSalesReport> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    if (filters.category) query.set('category', filters.category);
+    if (filters.productId) query.set('productId', filters.productId);
+    if (filters.shiftId) query.set('shiftId', filters.shiftId);
+    if (filters.nozzleId) query.set('nozzleId', filters.nozzleId);
+    if (filters.attendantId) query.set('attendantId', filters.attendantId);
+    return request<ProductSalesReport>(`/reports/product-sales?${query.toString()}`);
+  }
+
+  /** Stock Statement (period) report (R03). */
+  async getStockStatementReport(filters: StockStatementQuery): Promise<StockStatementReport> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    if (filters.category) query.set('category', filters.category);
+    if (filters.productId) query.set('productId', filters.productId);
+    if (filters.lowStockOnly) query.set('lowStockOnly', 'true');
+    return request<StockStatementReport>(`/reports/stock-statement?${query.toString()}`);
+  }
+
+  /** Fuel Tank Stock & Variation Register (R04). */
+  async getTankVariationReport(filters: TankVariationQuery): Promise<TankVariationReport> {
+    const query = new URLSearchParams({
+      stationId: filters.stationId,
+      from: filters.from,
+      to: filters.to,
+    });
+    if (filters.tankId) query.set('tankId', filters.tankId);
+    if (filters.productId) query.set('productId', filters.productId);
+    return request<TankVariationReport>(`/reports/tank-variation?${query.toString()}`);
+  }
+
+  async getDebtorsAgeing(filters: {
+    stationId: string;
+    asOf?: string;
+    customerId?: string;
+    customerType?: string;
+    bucket?: string;
+    overLimit?: boolean;
+  }): Promise<DebtorsAgeingReport> {
+    const query = new URLSearchParams({ stationId: filters.stationId });
+    if (filters.asOf) query.set('asOf', filters.asOf);
+    if (filters.customerId) query.set('customerId', filters.customerId);
+    if (filters.customerType) query.set('customerType', filters.customerType);
+    if (filters.bucket) query.set('bucket', filters.bucket);
+    if (filters.overLimit) query.set('overLimit', 'true');
+    return request<DebtorsAgeingReport>(`/reports/debtors-ageing?${query.toString()}`);
+  }
+
+  async getCreditorsAgeing(filters: {
+    stationId: string;
+    asOf?: string;
+    supplierId?: string;
+    bucket?: string;
+  }): Promise<CreditorsAgeingReport> {
+    const query = new URLSearchParams({ stationId: filters.stationId });
+    if (filters.asOf) query.set('asOf', filters.asOf);
+    if (filters.supplierId) query.set('supplierId', filters.supplierId);
+    if (filters.bucket) query.set('bucket', filters.bucket);
+    return request<CreditorsAgeingReport>(`/reports/creditors-ageing?${query.toString()}`);
+  }
+
+  async getDailyDebtorsPayables(filters: {
+    stationId: string;
+    from?: string;
+    to?: string;
+    customerId?: string;
+    supplierId?: string;
+  }): Promise<DailyDebtorsPayablesReport> {
+    const query = new URLSearchParams({ stationId: filters.stationId });
+    if (filters.from) query.set('from', filters.from);
+    if (filters.to) query.set('to', filters.to);
+    if (filters.customerId) query.set('customerId', filters.customerId);
+    if (filters.supplierId) query.set('supplierId', filters.supplierId);
+    return request<DailyDebtorsPayablesReport>(
+      `/reports/daily-debtors-payables?${query.toString()}`,
+    );
   }
 
   /**
@@ -1102,10 +1379,7 @@ export class CloudShiftService {
     );
   }
 
-  /**
-   * Cash variance by Attendant over the same range (#402). Refused with
-   * CAPABILITY_NOT_ENTITLED unless the Organization has `reports.attendant`.
-   */
+  /** Cash variance by Attendant over the same range (#402, requires `reports.attendant`). */
   async getInsightsAttendantVariance(
     stationId: string,
     days: InsightsRangeDays,
@@ -1184,14 +1458,21 @@ export class CloudTransactionService {
     return request<any>('/transactions/expense-categories');
   }
 
-  async createExpenseCategory(payload: { name: string }): Promise<any> {
+  async createExpenseCategory(payload: {
+    name: string;
+    nature?: HeadNature;
+    kind?: HeadNature;
+  }): Promise<any> {
     return request<any>('/transactions/expense-categories', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
   }
 
-  async updateExpenseCategory(id: string, payload: { name: string }): Promise<any> {
+  async updateExpenseCategory(
+    id: string,
+    payload: { name?: string; nature?: HeadNature; kind?: HeadNature },
+  ): Promise<any> {
     return request<any>(`/transactions/expense-categories/${id}`, {
       method: 'PUT',
       body: JSON.stringify(payload),
@@ -1205,6 +1486,8 @@ export class CloudTransactionService {
   async createIncomeCategory(payload: {
     name: string;
     taxConfig?: Record<string, unknown> | null;
+    nature?: HeadNature;
+    kind?: HeadNature;
   }): Promise<any> {
     return request<any>('/transactions/income-categories', {
       method: 'POST',
@@ -1214,7 +1497,13 @@ export class CloudTransactionService {
 
   async updateIncomeCategory(
     id: string,
-    payload: { name?: string; taxConfig?: Record<string, unknown> | null; isActive?: boolean },
+    payload: {
+      name?: string;
+      taxConfig?: Record<string, unknown> | null;
+      isActive?: boolean;
+      nature?: HeadNature;
+      kind?: HeadNature;
+    },
   ): Promise<any> {
     return request<any>(`/transactions/income-categories/${id}`, {
       method: 'PUT',
@@ -1236,6 +1525,7 @@ export class CloudTransactionService {
   async createSupplier(payload: {
     name: string;
     phone?: string | null;
+    creditDays?: number | null;
     isActive?: boolean;
     metadata?: {
       gstin?: string | null;
@@ -1258,6 +1548,7 @@ export class CloudTransactionService {
     payload: {
       name: string;
       phone?: string | null;
+      creditDays?: number | null;
       isActive?: boolean;
       metadata?: {
         gstin?: string | null;
@@ -1288,6 +1579,7 @@ export class CloudTransactionService {
     phone?: string | null;
     customerType: 'Regular' | 'Credit' | 'Fleet';
     creditLimit?: number | null;
+    creditDays?: number | null;
     fleetCode?: string | null;
     isPrepaid?: boolean;
     settlementCycle?: 'OPEN' | 'EOD';
@@ -1321,6 +1613,7 @@ export class CloudTransactionService {
       phone?: string | null;
       customerType?: 'Regular' | 'Credit' | 'Fleet';
       creditLimit?: number | null;
+      creditDays?: number | null;
       fleetCode?: string | null;
       isPrepaid?: boolean;
       settlementCycle?: 'OPEN' | 'EOD';
@@ -1440,36 +1733,6 @@ export class CloudTransactionService {
 
   async getPurchaseItems(purchaseId: string): Promise<any[]> {
     return request<any[]>(`/transactions/purchases/${purchaseId}/items`);
-  }
-
-  async getPurchaseGstRegister(from?: string, to?: string, stationId?: string): Promise<any[]> {
-    const qs = new URLSearchParams();
-    if (from) qs.set('from', from);
-    if (to) qs.set('to', to);
-    if (stationId) qs.set('stationId', stationId);
-    const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return request<any[]>(`/transactions/purchases/gst-register${suffix}`);
-  }
-
-  async getSalesTaxRegister(
-    params: { from?: string; to?: string; stationId?: string; taxCategory?: string } = {},
-  ): Promise<any[]> {
-    const qs = new URLSearchParams();
-    if (params.from) qs.set('from', params.from);
-    if (params.to) qs.set('to', params.to);
-    if (params.stationId) qs.set('stationId', params.stationId);
-    if (params.taxCategory) qs.set('taxCategory', params.taxCategory);
-    const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return request<any[]>(`/transactions/sales/tax-register${suffix}`);
-  }
-
-  async getIncomeGstRegister(from?: string, to?: string, stationId?: string): Promise<any[]> {
-    const qs = new URLSearchParams();
-    if (from) qs.set('from', from);
-    if (to) qs.set('to', to);
-    if (stationId) qs.set('stationId', stationId);
-    const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return request<any[]>(`/transactions/income/gst-register${suffix}`);
   }
 
   async getCollections(): Promise<any[]> {
@@ -1744,6 +2007,12 @@ export class CloudTransactionService {
 
   async getInventoryVariances(stationId: string): Promise<any[]> {
     return request<any[]>(`/transactions/inventory/variances?stationId=${stationId}`);
+  }
+
+  async getDailyTankDips(stationId: string, date?: string): Promise<DailyTankDipsResponse> {
+    const qs = new URLSearchParams({ stationId });
+    if (date) qs.set('date', date);
+    return request<DailyTankDipsResponse>(`/transactions/inventory/daily-dips?${qs.toString()}`);
   }
 
   async getCustomerLedger(customerId: string): Promise<any[]> {
@@ -2091,6 +2360,16 @@ export interface StationMovement {
 }
 
 /** GET /finance/movements — one account's opening (Σ before `from`). */
+export interface FinancialAccountRow {
+  id: string;
+  name: string;
+  accountType: string;
+  balance: string | number;
+  openingBalance?: string | number | null;
+  openingDate?: string | null;
+  isActive?: boolean;
+}
+
 export interface StationAccountOpening {
   accountId: string;
   accountType: string;
@@ -2107,43 +2386,6 @@ export interface StationMovements {
 }
 
 /** GET /finance/cash-book — one ledger entry on the requested date. */
-/** GET /dssr/profit-loss — composed server-side (core composeProfitLoss). */
-export interface ProfitLossFigures {
-  revenueFuel: number;
-  revenueMerch: number;
-  revenue: number;
-  cogsFuel: number;
-  cogsMerch: number;
-  cogs: number;
-  grossMargin: number;
-  expenses: number;
-  otherIncome: number;
-  netProfit: number;
-}
-export interface ProfitLossDay extends ProfitLossFigures {
-  date: string;
-  live: boolean;
-  hasSales: boolean;
-}
-export interface ProfitLossProductMargin {
-  productId: string;
-  name: string;
-  code: string;
-  kind: string;
-  quantity: number;
-  revenue: number;
-  cogs: number;
-  margin: number;
-  marginPct: number;
-}
-export interface ProfitLossReport {
-  from: string;
-  to: string;
-  days: ProfitLossDay[];
-  totals: ProfitLossFigures & { marginPct: number };
-  byProduct: ProfitLossProductMargin[];
-}
-
 export interface DailyCashBookEntry {
   id: string;
   direction: 'in' | 'out';
@@ -2174,6 +2416,53 @@ export interface DailyCashBook {
 }
 
 export class CloudFinanceService {
+  async getCashBookReport(params: {
+    stationId: string;
+    from: string;
+    to: string;
+    filters?: CashBookReportFilters;
+  }): Promise<CashBookReport> {
+    const qs = new URLSearchParams({
+      stationId: params.stationId,
+      from: params.from,
+      to: params.to,
+    });
+    if (params.filters?.accountId) qs.set('accountId', params.filters.accountId);
+    if (params.filters?.entryType) qs.set('entryType', params.filters.entryType);
+    if (params.filters?.voucherType) qs.set('voucherType', params.filters.voucherType);
+    return request<CashBookReport>(`/reports/cash-book?${qs.toString()}`);
+  }
+
+  async getDayBookReport(params: {
+    stationId: string;
+    date: string;
+    filters?: DayBookReportFilters;
+  }): Promise<DayBookReport> {
+    const qs = new URLSearchParams({ stationId: params.stationId, date: params.date });
+    if (params.filters?.voucherType) qs.set('voucherType', params.filters.voucherType);
+    if (params.filters?.party) qs.set('party', params.filters.party);
+    if (params.filters?.accountId) qs.set('accountId', params.filters.accountId);
+    if (params.filters?.accountName) qs.set('accountName', params.filters.accountName);
+    return request<DayBookReport>(`/reports/day-book?${qs.toString()}`);
+  }
+
+  async getLedgerReport(params: {
+    stationId: string;
+    ledgerType: LedgerType;
+    ledgerId: string;
+    from: string;
+    to: string;
+  }): Promise<LedgerReportData> {
+    const qs = new URLSearchParams({
+      stationId: params.stationId,
+      ledgerType: params.ledgerType,
+      ledgerId: params.ledgerId,
+      from: params.from,
+      to: params.to,
+    });
+    return request<LedgerReportData>(`/reports/ledger?${qs.toString()}`);
+  }
+
   /** Daily Cash Book: per-account opening / in / out / closing for a station calendar date. */
   async getDailyCashBook(stationId: string, date: string): Promise<DailyCashBook> {
     const qs = new URLSearchParams({ stationId, date });
@@ -2181,8 +2470,10 @@ export class CloudFinanceService {
   }
 
   /** Money accounts with current balances (cash / petty / bank / clearing / owner). */
-  async listAccounts(stationId?: string | null): Promise<any[]> {
-    return request<any[]>(`/finance/accounts${stationId ? `?stationId=${stationId}` : ''}`);
+  async listAccounts(stationId?: string | null): Promise<FinancialAccountRow[]> {
+    return request<FinancialAccountRow[]>(
+      `/finance/accounts${stationId ? `?stationId=${stationId}` : ''}`,
+    );
   }
 
   /** Active accounts an Office Record can be paid from / received into (no balances). */

@@ -50,6 +50,9 @@ export interface AttendantHandoverSourceRow {
   duId: string;
   duName: string;
   cashHandedOver: number;
+  openingFloat: number;
+  cashDrops: number;
+  expectedCash: number;
   cardHandedOver: number;
   upiHandedOver: number;
   creditHandedOver: number;

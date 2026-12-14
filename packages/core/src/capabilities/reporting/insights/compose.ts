@@ -1,4 +1,11 @@
-import { INSIGHTS_MIN_COMPARABLE_DAYS, isStockVarianceWithinTolerance, round2 } from '@pump/shared';
+import {
+  INSIGHTS_MIN_COMPARABLE_DAYS,
+  isStockVarianceWithinTolerance,
+  resolveProductVarianceTolerance,
+  round2,
+  shiftBusinessDate,
+  STOCK_VARIANCE_TOLERANCE_PCT,
+} from '@pump/shared';
 import type {
   InsightsAttendantVariance,
   InsightsCreditHealth,
@@ -25,14 +32,8 @@ export function percentChange(current: number, previous: number): number | null 
 
 /** Every calendar date from `from` to `to`, inclusive (plain `YYYY-MM-DD`, no timezone). */
 export function eachDate(from: string, to: string): string[] {
-  const [y, m, d] = from.split('-').map(Number);
-  const cursor = new Date(Date.UTC(y, m - 1, d));
   const out: string[] = [];
-  for (let date = from; date <= to;) {
-    out.push(date);
-    cursor.setUTCDate(cursor.getUTCDate() + 1);
-    date = cursor.toISOString().slice(0, 10);
-  }
+  for (let date = from; date <= to; date = shiftBusinessDate(date, 1)) out.push(date);
   return out;
 }
 
@@ -187,14 +188,20 @@ export function composeAttendantVariance(
 /**
  * The stock-loss block. Per tank: the dip variance in litres (negative =
  * loss), against what the tank sold, and its rupee value as frozen in the
- * DSSR snapshots. Tolerance is `isStockVarianceWithinTolerance` (see
- * `STOCK_VARIANCE_TOLERANCE_PCT`, an open owner decision).
+ * DSSR snapshots. The Station's limit determines the tolerance flag.
  */
-export function composeStockLoss(rows: InsightsStockLossRow[]): InsightsStockLoss[] {
+export function composeStockLoss(
+  rows: InsightsStockLossRow[],
+  tolerancePct = STOCK_VARIANCE_TOLERANCE_PCT,
+): InsightsStockLoss[] {
   return rows
     .map((r): InsightsStockLoss => {
       const varianceLitres = round3(r.varianceLitres);
       const soldLitres = round3(r.soldLitres);
+      const rowTolerance =
+        r.varianceTolerancePct != null
+          ? resolveProductVarianceTolerance(r.varianceTolerancePct)
+          : tolerancePct;
       return {
         tankId: r.tankId,
         tankName: r.tankName,
@@ -204,7 +211,8 @@ export function composeStockLoss(rows: InsightsStockLossRow[]): InsightsStockLos
         pctOfSold: soldLitres > 0 ? round2((varianceLitres / soldLitres) * 100) : null,
         dips: r.dips,
         valueAtCost: r.valueAtCost === null ? null : round2(r.valueAtCost),
-        withinTolerance: isStockVarianceWithinTolerance(varianceLitres, soldLitres),
+        tolerancePct: rowTolerance,
+        withinTolerance: isStockVarianceWithinTolerance(varianceLitres, soldLitres, rowTolerance),
       };
     })
     .sort((a, b) => a.varianceLitres - b.varianceLitres || a.tankName.localeCompare(b.tankName));

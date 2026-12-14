@@ -1,12 +1,13 @@
 import React from 'react';
 import { Document, Page, View, Text } from '@react-pdf/renderer';
-import { C, s, TableView, LetterheadBand } from './shiftSummaryDoc.js';
+import { C, s, LetterheadBand } from './shiftSummaryDoc.js';
 import { DSR_FULL_NAME, DSR_LABEL } from '@pump/shared';
 import type { TableColumn, TotalRow } from '../../pump-ds/table/columns.js';
 import { totalTexts } from '../../pump-ds/table/columns.js';
 import { formatBusinessDate, formatDateTime } from '../../utils/format.js';
 import {
   readDssrDay,
+  stockToleranceSubtitle,
   type DssrDay,
   type DssrRow,
 } from '../../components/reports/dssr/dssrModel.js';
@@ -170,7 +171,10 @@ const builders: Record<DssrSection, (day: DssrDay, cfg: DssrReportConfig) => Rea
   fuelStockVariance: (day) =>
     day.fuelStock.length === 0 ? null : (
       <View key="fuelStockVariance">
-        <Title title={DSSR_TITLES.fuelStock} />
+        <Title
+          title={DSSR_TITLES.fuelStock}
+          subtitle={stockToleranceSubtitle(day.stockTolerancePct)}
+        />
         <Table columns={FUEL_STOCK_COLUMNS} rows={day.fuelStock} empty="" />
       </View>
     ),

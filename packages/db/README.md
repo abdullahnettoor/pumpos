@@ -5,17 +5,17 @@ Drizzle schema, client, and the migration chain for PumpOS.
 ## Migrations: one source
 
 ```text
-src/schema.ts                  declarative schema (tables, FKs, checks, indexes)
-        │  npm run db:generate
+src/schema.ts                        declarative schema (tables, FKs, checks, indexes)
+        │  npm run db:generate -w @pump/db -- <snake_case_name>
         ▼
-migrations/                    THE migration source (drizzle journal)
-  0000_baseline.sql            generated from schema.ts
-  0001_rls_and_triggers.sql    custom: auth shim, provisioning triggers, RLS
-  meta/                        journal + snapshots (never hand-edit)
+migrations/                          THE migration source (drizzle journal)
+  0000_initial_schema.sql            generated from schema.ts
+  0001_rls_triggers_and_functions.sql  custom: auth shim, triggers, functions, RLS
+  meta/                              journal + snapshots (never hand-edit)
         │  npm run db:sync-supabase   (runs inside db:generate)
         ▼
-../../supabase/migrations/     DERIVED copy for `supabase start` and the
-                               integration suite; never edit by hand
+../../supabase/migrations/           DERIVED copy for `supabase start` and the
+                                     integration suite; never edit by hand
 ```
 
 `drizzle-kit migrate` (the `DB migrate` workflow) applies `migrations/` to real
@@ -26,8 +26,9 @@ databases. `supabase/migrations` carries the same SQL under timestamp names
 
 | Change                                         | Command                                                                                                        |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Table / column / index / FK / check            | edit `src/schema.ts`, then `npm run db:generate -w @pump/db`                                                   |
+| Table / column / index / FK / check            | edit `src/schema.ts`, then `npm run db:generate -w @pump/db -- <snake_case_name>`                              |
 | RLS policy, trigger, function, grant, backfill | `npm run db:generate:custom -w @pump/db -- <name>`, write the SQL, then `npm run db:sync-supabase -w @pump/db` |
+| Check applied vs. pending migrations           | `DIRECT_DATABASE_URL=… npm run db:status -w @pump/db`                                                          |
 | Verify (CI runs this too)                      | `npx tsc -b && npm run db:check -w @pump/db`                                                                   |
 
 Commit `schema.ts`, `migrations/**`, and `supabase/migrations/**` together. To
@@ -49,13 +50,31 @@ CI also replays `supabase/migrations` into an empty Postgres and runs
 `supabase/tests/rls_tenancy.test.sql`, which fails if any `public` table lacks
 row level security.
 
-## Re-baseline (#271): recreate, don't migrate
+## Post-launch immutability policy
 
-The chain was collapsed to two files on 2026-09-23, before any production
-database existed. **Every database provisioned from the old chain is
-orphaned**: its `drizzle.__drizzle_migrations` rows name migrations that no
-longer exist, so `drizzle-kit migrate` would try to re-create every table.
-Recreate it instead:
+Once production is provisioned, the migration chain becomes permanently
+**append-only**:
+
+- **Never squash or edit applied migrations.** Every change ships as a new
+  numbered migration at the end of the journal.
+- **Breaking column changes follow Expand → Backfill → Contract** across
+  separate releases (add nullable/new column → backfill and dual-read/write →
+  enforce `NOT NULL` / drop old column after the API no longer references it).
+- **Large-table indexes use `CREATE INDEX CONCURRENTLY`** in a custom migration
+  (per ADR 0012) so production traffic is never blocked by table locks.
+- **New tables and their RLS policies ship together in the same PR**:
+  `NNNN_add_<entity>.sql` (generated from `schema.ts`) plus
+  `NNNN+1_add_<entity>_rls.sql` (custom migration enabling RLS and adding
+  tenant policies).
+
+## Pre-production re-baseline (#271, #804): recreate, don't migrate
+
+Before production existed, the pre-prod chain was collapsed to the two baseline
+files (`0000_initial_schema.sql` and `0001_rls_triggers_and_functions.sql`).
+**Any dev/staging database provisioned from an older chain is orphaned**: its
+`drizzle.__drizzle_migrations` rows reference migrations that no longer exist,
+so `drizzle-kit migrate` would try to re-create every table. Recreate it
+instead:
 
 ```sh
 # 1. Wipe (DESTROYS ALL DATA): public schema objects, drizzle bookkeeping,
@@ -83,4 +102,4 @@ The grants in step 1 restore what a new Supabase project gives `public`; RLS
 (from `0001`) is what keeps tenant roles out of the rows. A local
 `supabase start` database needs only `supabase db reset`.
 
-Recover old SQL from git history: `git show <sha>:packages/db/migrations/…`.
+Recover pre-baseline SQL from git history: `git show <sha>:packages/db/migrations/…`.

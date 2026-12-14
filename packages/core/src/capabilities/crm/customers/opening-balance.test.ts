@@ -71,6 +71,7 @@ function customer(): Customer {
     name: 'Acme',
     phone: null,
     creditLimit: '100000',
+    creditDays: null,
     fleetCode: null,
     isPrepaid: false,
     prepaidBalance: '0',

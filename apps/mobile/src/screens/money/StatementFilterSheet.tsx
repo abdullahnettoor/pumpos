@@ -41,10 +41,10 @@ const DateField: React.FC<{
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-baseline justify-between gap-2">
-        <label htmlFor={id} className="text-[11.5px] font-semibold text-text-muted">
+        <label htmlFor={id} className="text-xs font-semibold text-text-muted">
           {label}
         </label>
-        <span className="num truncate text-xs font-semibold text-text-high">
+        <span className="num truncate text-xs font-medium text-text-high">
           {pickedDateLabel(value)}
         </span>
       </div>
@@ -60,7 +60,7 @@ const DateField: React.FC<{
       <p
         id={errorId}
         role={error ? 'alert' : undefined}
-        className="m-0 text-[11px] text-bad-fg empty:hidden"
+        className="m-0 text-xs text-bad-fg empty:hidden"
       >
         {error}
       </p>
@@ -149,13 +149,13 @@ const Form: React.FC<Omit<Props, 'open'>> = ({ onClose, today, choice, onApply }
         <button
           type="button"
           onClick={onClose}
-          className="flex h-11 items-center justify-center rounded-[13px] border border-line bg-card text-[13.5px] font-bold text-text-high"
+          className="flex h-11 items-center justify-center rounded-[13px] border border-line bg-card text-sm font-bold text-text-high"
         >
           Cancel
         </button>
         <button
           type="submit"
-          className="flex h-11 items-center justify-center rounded-[13px] bg-accent text-[13.5px] font-bold text-on-accent"
+          className="flex h-11 items-center justify-center rounded-[13px] bg-accent text-sm font-bold text-on-accent"
         >
           Apply
         </button>

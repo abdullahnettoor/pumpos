@@ -1,4 +1,5 @@
 import { and, eq } from 'drizzle-orm';
+import { DrizzleTenantReferenceReader } from '../../infra/repositories/tenant-reference-reader.js';
 import { schema, type DbClient } from '@pump/db';
 import {
   CloseBusinessDayAndGenerateDssr,
@@ -15,13 +16,16 @@ import {
   type EventPublisher,
   type ExecutionContext,
 } from '@pump/core';
-import { resolveBusinessDate } from '@pump/shared';
+import { resolveBusinessDate, shiftBusinessDate } from '@pump/shared';
 import { createDensityHelpers } from './demo-density.js';
 import { createDecantationHelpers } from './demo-decantations.js';
 import { DemoSeedError, must, type DemoContext } from './demo-context.js';
 import { createDispatcher } from '../../infra/events.js';
 import { LedgerPostingService } from '../../infra/ledger-posting.js';
-import { TimestampDocumentNumberGenerator } from '../../infra/doc-numbers.js';
+import {
+  SequenceDocumentNumberGenerator,
+  TimestampDocumentNumberGenerator,
+} from '../../infra/doc-numbers.js';
 import { DrizzleShiftSummaryProjector } from '../../infra/shift-summary-projection.js';
 import {
   DrizzleBusinessDayRepository,
@@ -45,6 +49,7 @@ import {
   DrizzleDssrDataReader,
   DrizzleDssrSnapshotRepository,
 } from '../../infra/repositories/reporting-repositories.js';
+import { DrizzlePartyBalanceSnapshotRepository } from '../../infra/repositories/party-balance-snapshot-repositories.js';
 import { DrizzleSupplierTransactionRepository } from '../../infra/repositories/purchasing-repositories.js';
 import {
   DrizzleCollectionRepository,
@@ -95,12 +100,6 @@ export interface DemoHistoryResult {
   eveningShiftId: string;
   pendingHandoverId: string;
   closedBusinessDays: number;
-}
-
-function shiftDate(date: string, days: number): string {
-  const [year, month, day] = date.split('-').map(Number);
-  const shifted = new Date(Date.UTC(year, month - 1, day + days));
-  return shifted.toISOString().slice(0, 10);
 }
 
 /** Offset (ms) of `timeZone` from UTC at `instant`. */
@@ -312,7 +311,7 @@ export async function seedDemoHistory(
   const readings = new DrizzleNozzleReadingRepository(tx);
 
   // Fuel prices take effect before the first historical shift.
-  const firstDay = shiftDate(today, -DEMO_HISTORY_DAYS);
+  const firstDay = shiftBusinessDate(today, -DEMO_HISTORY_DAYS);
   for (const product of [petrol, diesel]) {
     must(
       await new RecordFuelPrice({ repository: new DrizzleFuelPriceRepository(tx), events }).execute(
@@ -326,6 +325,7 @@ export async function seedDemoHistory(
   const openShift = async (date: string, templateId: string, at: Date) =>
     must(
       await new OpenShift({
+        references: new DrizzleTenantReferenceReader(tx),
         shifts,
         businessDays,
         nozzles: new DrizzleNozzleRepository(tx),
@@ -404,6 +404,7 @@ export async function seedDemoHistory(
   ) =>
     must(
       await new RecordCreditSale({
+        references: new DrizzleTenantReferenceReader(tx),
         ledger: new DrizzleCustomerLedgerRepository(tx),
         customers: new DrizzleCustomerRepository(tx),
         shifts,
@@ -574,7 +575,7 @@ export async function seedDemoHistory(
   let closedBusinessDays = 0;
   const pendingDips: Array<{ tankId: string; productId: string; actual: number }> = [];
   for (let age = DEMO_HISTORY_DAYS; age >= 1; age -= 1) {
-    const date = shiftDate(today, -age);
+    const date = shiftBusinessDate(today, -age);
     const at = (time: string) => stationInstant(date, time, timeZone);
     const dayIndex = DEMO_HISTORY_DAYS - age;
 
@@ -590,6 +591,7 @@ export async function seedDemoHistory(
           target.tankId,
           target.actual,
           at('05:30'),
+          null,
           'Routine morning dip (also measures yesterday’s HSD tanker)',
         );
       pendingDips.length = 0;
@@ -770,8 +772,10 @@ export async function seedDemoHistory(
     if (age === 5) {
       const expense = must(
         await new RecordExpense({
+          references: new DrizzleTenantReferenceReader(tx),
           expenses: new DrizzleExpenseRepository(tx),
           accounts: new DrizzleFinancialAccountRepository(tx),
+          docNumbers: new SequenceDocumentNumberGenerator(tx, organizationId),
           events,
         }).execute(
           {
@@ -794,6 +798,7 @@ export async function seedDemoHistory(
           supplierTxns: new DrizzleSupplierTransactionRepository(tx),
           suppliers: new DrizzleSupplierRepository(tx),
           accounts: new DrizzleFinancialAccountRepository(tx),
+          docNumbers: new SequenceDocumentNumberGenerator(tx, organizationId),
           events,
         }).execute(
           {
@@ -817,6 +822,7 @@ export async function seedDemoHistory(
         openShifts: shifts,
         snapshots: new DrizzleDssrSnapshotRepository(tx),
         dssrData: new DrizzleDssrDataReader(tx),
+        partyBalances: new DrizzlePartyBalanceSnapshotRepository(tx),
         events,
       }).execute(
         { businessDayId: morningShift.businessDay.id, stationId },
@@ -869,12 +875,14 @@ export async function seedDemoHistory(
     dieselTank.id,
     book + DEMO_DIP_VARIANCE_LITRES,
     todayAt(0.44),
+    'Evaporation',
     'Dip 18 L below book stock — evaporation and meter drift suspected',
   );
 
   // Exactly one bank collection from Malabar Transports today.
   const collection = must(
     await new RecordCollection({
+      references: new DrizzleTenantReferenceReader(tx),
       collections: new DrizzleCollectionRepository(tx),
       customers: new DrizzleCustomerRepository(tx),
       accounts: new DrizzleFinancialAccountRepository(tx),

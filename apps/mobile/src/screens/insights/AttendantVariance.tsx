@@ -1,11 +1,14 @@
 import React from 'react';
-import { ATTENDANT_REPORT_CAPABILITY, type InsightsRangeDays } from '@pump/shared';
-import { CapabilityGate, useInsightsAttendantVariance } from '@pump/ui';
+import type { InsightsRangeDays } from '@pump/shared';
+import { useInsightsAttendantVariance } from '@pump/ui';
 import { attendantBars, attendantNote } from '../../lib/insights/blocks.js';
 import { Avatar, ListGroup, TONE_TEXT } from '../../ui/index.js';
 import { BlockFrame } from './BlockFrame.js';
 
-const Block: React.FC<{ stationId: string; days: InsightsRangeDays }> = ({ stationId, days }) => {
+export const AttendantVariance: React.FC<{ stationId: string; days: InsightsRangeDays }> = ({
+  stationId,
+  days,
+}) => {
   const q = useInsightsAttendantVariance(stationId, days);
   const rows = q.data ?? [];
   const bars = attendantBars(rows);
@@ -34,7 +37,7 @@ const Block: React.FC<{ stationId: string; days: InsightsRangeDays }> = ({ stati
               <Avatar name={a.name} size="sm" />
               <div className="min-w-0">
                 <p className="truncate text-[13px] font-semibold text-text-high">{a.name}</p>
-                <p className="truncate text-[11px] text-text-muted">{attendantNote(a)}</p>
+                <p className="truncate text-xs text-text-muted">{attendantNote(a)}</p>
               </div>
               {/* Decorative: the signed net beside it says the same in words and figures. */}
               <div aria-hidden="true" className="relative h-2 rounded-full bg-track">
@@ -50,7 +53,7 @@ const Block: React.FC<{ stationId: string; days: InsightsRangeDays }> = ({ stati
                   />
                 )}
               </div>
-              <span className={`num text-right text-[13px] font-semibold ${TONE_TEXT[view.tone]}`}>
+              <span className={`num text-right text-[13px] font-medium ${TONE_TEXT[view.tone]}`}>
                 {view.text}
               </span>
             </div>
@@ -60,16 +63,3 @@ const Block: React.FC<{ stationId: string; days: InsightsRangeDays }> = ({ stati
     </BlockFrame>
   );
 };
-
-/**
- * Gated on the `reports.attendant` Product Capability, like the Attendant
- * Handover Report: hidden (and never fetched) unless the Organization has it.
- * The server refuses the read the same way, so this is presentation, not the guard.
- */
-export const AttendantVariance: React.FC<{ stationId: string; days: InsightsRangeDays }> = (
-  props,
-) => (
-  <CapabilityGate capability={ATTENDANT_REPORT_CAPABILITY} upgrade={null}>
-    <Block {...props} />
-  </CapabilityGate>
-);

@@ -11,6 +11,8 @@ export interface GetAttendantHandoverReportCommand {
   /** Inclusive Business Date (YYYY-MM-DD). */
   to: string;
   attendantId?: string;
+  duId?: string;
+  nonZeroOnly?: boolean;
 }
 
 const businessDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected a YYYY-MM-DD Business Date');
@@ -20,7 +22,9 @@ const schema = z
     stationId: z.string().min(1, 'stationId is required'),
     from: businessDate,
     to: businessDate,
-    attendantId: z.string().min(1).optional(),
+    attendantId: z.string().uuid().optional(),
+    duId: z.string().uuid().optional(),
+    nonZeroOnly: z.boolean().optional(),
   })
   .refine((v) => v.from <= v.to, { message: '`from` must not be after `to`', path: ['from'] });
 
@@ -60,15 +64,25 @@ export class GetAttendantHandoverReport implements UseCase<
       from: p.data.from,
       to: p.data.to,
       attendantId: p.data.attendantId,
+      duId: p.data.duId,
+      nonZeroOnly: p.data.nonZeroOnly,
     });
 
     return ok(
-      composeAttendantHandoverReport(source, {
-        stationId: p.data.stationId,
-        from: p.data.from,
-        to: p.data.to,
-        generatedAt: ctx.clock.now().toISOString(),
-      }),
+      composeAttendantHandoverReport(
+        source,
+        {
+          stationId: p.data.stationId,
+          from: p.data.from,
+          to: p.data.to,
+          generatedAt: ctx.clock.now().toISOString(),
+        },
+        {
+          attendantId: p.data.attendantId,
+          duId: p.data.duId,
+          nonZeroOnly: p.data.nonZeroOnly,
+        },
+      ),
     );
   }
 }

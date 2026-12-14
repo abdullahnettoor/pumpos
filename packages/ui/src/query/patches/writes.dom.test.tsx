@@ -357,6 +357,7 @@ describe('Office Records', () => {
     expect(queryClient.getQueryData(payments)).toEqual([
       {
         id: 'pay-1',
+        documentNumber: null,
         stationId: 'station-1',
         supplierId: 's-1',
         entryDate: '2026-10-14',

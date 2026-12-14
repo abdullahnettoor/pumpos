@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
-import { and, desc, eq, gt, inArray, lt, ne, sql } from 'drizzle-orm';
+import { DrizzleTenantReferenceReader } from '../infra/repositories/tenant-reference-reader.js';
+import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { schema, type DbClient } from '@pump/db';
 import {
   attendantHandoverSchema,
@@ -26,7 +27,6 @@ import {
   GetBusinessDayStatus,
   RecordHandover,
   expectedShiftDrawerCash,
-  type Result,
 } from '@pump/core';
 import { buildContext } from '../infra/context.js';
 import { requireCapabilityGuard } from '../infra/capability-guard.js';
@@ -62,6 +62,7 @@ import {
   DrizzleDssrDataReader,
   DrizzleDssrSnapshotRepository,
 } from '../infra/repositories/reporting-repositories.js';
+import { DrizzlePartyBalanceSnapshotRepository } from '../infra/repositories/party-balance-snapshot-repositories.js';
 import { LedgerPostingService } from '../infra/ledger-posting.js';
 import { DrizzleStockVarianceRepository } from '../infra/repositories/inventory-repositories.js';
 import { DrizzleShiftSummaryProjector } from '../infra/shift-summary-projection.js';
@@ -581,8 +582,8 @@ shiftsRouter.get('/status', async (c) => {
           ) ORDER BY nr.created_at, nr.id)
           FROM nozzle_readings nr
           LEFT JOIN nozzles nz ON nz.id = nr.nozzle_id
-          LEFT JOIN products prod ON prod.id = nz.product_id
-          LEFT JOIN tanks tnk ON tnk.id = nz.tank_id
+          LEFT JOIN products prod ON prod.id = nz.product_id AND prod.organization_id = ${user.organizationId}
+          LEFT JOIN tanks tnk ON tnk.id = nz.tank_id AND tnk.organization_id = ${user.organizationId}
           LEFT JOIN dispenser_units du ON du.id = nz.du_id
           WHERE nr.shift_id = ${dbActiveShift.id}), '[]'::jsonb) AS nozzle_readings,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -606,8 +607,8 @@ shiftsRouter.get('/status', async (c) => {
             'productCode', prod.code
           ) ORDER BY ct.created_at, ct.id)
           FROM customer_transactions ct
-          LEFT JOIN customers cust ON cust.id = ct.customer_id
-          LEFT JOIN products prod ON prod.id = ct.product_id
+          LEFT JOIN customers cust ON cust.id = ct.customer_id AND cust.organization_id = ${user.organizationId}
+          LEFT JOIN products prod ON prod.id = ct.product_id AND prod.organization_id = ${user.organizationId}
           WHERE ct.shift_id = ${dbActiveShift.id}
             AND ct.transaction_type = 'Credit Sale'
             AND ct.reference_type = 'CREDIT_SALE'), '[]'::jsonb) AS credit_lines,
@@ -619,8 +620,8 @@ shiftsRouter.get('/status', async (c) => {
             'productCode', prod.code
           ) ORDER BY ct.created_at, ct.id)
           FROM customer_transactions ct
-          LEFT JOIN customers cust ON cust.id = ct.customer_id
-          LEFT JOIN products prod ON prod.id = ct.product_id
+          LEFT JOIN customers cust ON cust.id = ct.customer_id AND cust.organization_id = ${user.organizationId}
+          LEFT JOIN products prod ON prod.id = ct.product_id AND prod.organization_id = ${user.organizationId}
           WHERE ct.shift_id = ${dbActiveShift.id}
             AND ct.transaction_type = 'OMC Sale'
             AND ct.reference_type = 'OMC_CARD_SALE'), '[]'::jsonb) AS omc_lines,
@@ -674,7 +675,7 @@ shiftsRouter.get('/status', async (c) => {
           ) ORDER BY s.created_at DESC)
           FROM sales s
           LEFT JOIN users u ON u.id = s.attendant_id
-          LEFT JOIN customers c2 ON c2.id = s.customer_id
+          LEFT JOIN customers c2 ON c2.id = s.customer_id AND c2.organization_id = ${user.organizationId}
           WHERE s.shift_id = ${dbActiveShift.id}
             AND s.sale_type <> 'Fuel'
             AND s.capture_mechanism <> 'MERCH_HANDOVER'), '[]'::jsonb) AS merch_sales,
@@ -690,7 +691,7 @@ shiftsRouter.get('/status', async (c) => {
           JOIN sales s ON s.id = si.sale_id
             AND s.shift_id = ${dbActiveShift.id}
             AND s.capture_mechanism = 'MERCH_HANDOVER'
-          LEFT JOIN products p ON p.id = si.product_id), '[]'::jsonb) AS merch_items,
+          LEFT JOIN products p ON p.id = si.product_id AND p.organization_id = ${user.organizationId}), '[]'::jsonb) AS merch_items,
         ${reconTotalsJson(dbActiveShift.id)} AS recon
     `)) as unknown as [Record<string, any>];
 
@@ -1009,8 +1010,8 @@ shiftsRouter.get('/status', async (c) => {
         ))
         FROM nozzles nz
         JOIN dispenser_units nzdu ON nzdu.id = nz.du_id
-        LEFT JOIN products prod ON prod.id = nz.product_id
-        LEFT JOIN tanks tnk ON tnk.id = nz.tank_id
+        LEFT JOIN products prod ON prod.id = nz.product_id AND prod.organization_id = ${user.organizationId}
+        LEFT JOIN tanks tnk ON tnk.id = nz.tank_id AND tnk.organization_id = ${user.organizationId}
         WHERE nz.station_id = ${stationId} AND nz.organization_id = ${orgId}
           AND nzdu.status = 'ACTIVE'), '[]'::jsonb) AS nozzles,
       COALESCE((SELECT jsonb_agg(${rowJson(schema.users, 'u')})
@@ -1109,8 +1110,20 @@ shiftsRouter.get('/my-assignment', async (c) => {
           })
           .from(schema.nozzleReadings)
           .innerJoin(schema.nozzles, eq(schema.nozzles.id, schema.nozzleReadings.nozzleId))
-          .leftJoin(schema.products, eq(schema.products.id, schema.nozzles.productId))
-          .leftJoin(schema.tanks, eq(schema.tanks.id, schema.nozzles.tankId))
+          .leftJoin(
+            schema.products,
+            and(
+              eq(schema.products.id, schema.nozzles.productId),
+              eq(schema.products.organizationId, user.organizationId),
+            ),
+          )
+          .leftJoin(
+            schema.tanks,
+            and(
+              eq(schema.tanks.id, schema.nozzles.tankId),
+              eq(schema.tanks.organizationId, user.organizationId),
+            ),
+          )
           .where(
             and(eq(schema.nozzleReadings.shiftId, shift.id), inArray(schema.nozzles.duId, duIds)),
           )
@@ -1143,8 +1156,20 @@ shiftsRouter.get('/my-assignment', async (c) => {
         productName: schema.products.name,
       })
       .from(schema.customerTransactions)
-      .leftJoin(schema.customers, eq(schema.customers.id, schema.customerTransactions.customerId))
-      .leftJoin(schema.products, eq(schema.products.id, schema.customerTransactions.productId))
+      .leftJoin(
+        schema.customers,
+        and(
+          eq(schema.customers.id, schema.customerTransactions.customerId),
+          eq(schema.customers.organizationId, user.organizationId),
+        ),
+      )
+      .leftJoin(
+        schema.products,
+        and(
+          eq(schema.products.id, schema.customerTransactions.productId),
+          eq(schema.products.organizationId, user.organizationId),
+        ),
+      )
       .where(
         and(
           eq(schema.customerTransactions.shiftId, shift.id),
@@ -1160,8 +1185,20 @@ shiftsRouter.get('/my-assignment', async (c) => {
         productName: schema.products.name,
       })
       .from(schema.customerTransactions)
-      .leftJoin(schema.customers, eq(schema.customers.id, schema.customerTransactions.customerId))
-      .leftJoin(schema.products, eq(schema.products.id, schema.customerTransactions.productId))
+      .leftJoin(
+        schema.customers,
+        and(
+          eq(schema.customers.id, schema.customerTransactions.customerId),
+          eq(schema.customers.organizationId, user.organizationId),
+        ),
+      )
+      .leftJoin(
+        schema.products,
+        and(
+          eq(schema.products.id, schema.customerTransactions.productId),
+          eq(schema.products.organizationId, user.organizationId),
+        ),
+      )
       .where(
         and(
           eq(schema.customerTransactions.shiftId, shift.id),
@@ -1388,6 +1425,7 @@ shiftsRouter.post(
       userId,
       duId,
       cashHandedOver,
+      denominationCount,
       cashDrops,
       cardHandedOver,
       upiHandedOver,
@@ -1456,6 +1494,7 @@ shiftsRouter.post(
           attendantId,
           duId,
           cashHandedOver,
+          denominationCount,
           cashDrops,
           cardHandedOver,
           upiHandedOver,
@@ -1503,6 +1542,7 @@ shiftsRouter.post(
     const result = await runInTransaction(db, async (tx, events) => {
       await lockStationInventory(tx, user.organizationId, body?.stationId);
       return new OpenShift({
+        references: new DrizzleTenantReferenceReader(tx),
         shifts: new DrizzleShiftRepository(tx),
         businessDays: new DrizzleBusinessDayRepository(tx),
         nozzles: new DrizzleNozzleRepository(tx),
@@ -1597,7 +1637,7 @@ shiftsRouter.post(
       );
     }
     const body = await c.req.json().catch(() => ({}));
-    const command = { ...(body?.payload ?? {}), shiftId: body?.shiftId };
+    const command = { ...body?.payload, shiftId: body?.shiftId };
     const db = c.var.db;
     // Authorize the shift's stored station (matches open/readings/reopen): a
     // Manager assigned to Station A must not close Station B's shift.
@@ -1862,6 +1902,8 @@ shiftsRouter.post(
         403,
       );
     }
+    const clock = await loadStationClock(db, user.organizationId, body.stationId);
+    if (!clock) return stationNotFound(c);
     const result = await runInTransaction(db, async (tx, events) => {
       const businessDays = new DrizzleBusinessDayRepository(tx);
       return new CloseBusinessDayAndGenerateDssr({
@@ -1869,10 +1911,15 @@ shiftsRouter.post(
         openShifts: new DrizzleShiftRepository(tx),
         snapshots: new DrizzleDssrSnapshotRepository(tx),
         dssrData: new DrizzleDssrDataReader(tx),
+        partyBalances: new DrizzlePartyBalanceSnapshotRepository(tx),
         events,
       }).execute(
         body,
-        buildContext(user, { stationId: body.stationId, businessDayId: body.businessDayId }),
+        buildContext(user, {
+          stationId: body.stationId,
+          businessDayId: body.businessDayId,
+          ...clock,
+        }),
       );
     });
     return sendResult(c, result);

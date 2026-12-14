@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { publishNavIntent, __resetNavIntentForTests } from '../nav-intent/store.js';
 import { QueryObserver } from '@tanstack/react-query';
@@ -9,12 +9,9 @@ import { createTestQueryClient, renderWithProviders } from '../test/renderWithPr
 import { queryKeys } from '../query/hooks.js';
 
 const range = vi.hoisted(() => ({ data: [] as unknown[] }));
-/** The role-filtered Access Document the screen reads; entitled unless a test says otherwise. */
-const access = vi.hoisted(() => ({ doc: undefined as unknown }));
 vi.mock('../query/hooks.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useDailyDssrRange: () => ({ data: range.data, isLoading: false, error: null }),
-  useAccess: () => ({ data: access.doc, isPending: false }),
 }));
 const preview = vi.hoisted(() => ({
   fn: (() => new Promise(() => {})) as (stationId: string, date: string) => Promise<unknown>,
@@ -41,29 +38,8 @@ vi.mock('./DailyDssrView.js', () => ({
   },
 }));
 const gen = vi.hoisted(() => ({ calls: [] as unknown[][], result: null as unknown }));
-vi.mock('../access/CapabilityGate.js', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  useCapability: () => ({ status: 'enabled' }),
-}));
 
 const { ReportsOverview } = await import('./ReportsOverview.js');
-
-const accessDoc = (capabilities: Record<string, unknown>, plan: 'CORE' | null = 'CORE') => ({
-  ...(plan ? { plan } : {}),
-  capabilities,
-  limits: {
-    station_count: { value: 1, used: 1, reached: true },
-    login_count: { value: 3, used: 0, reached: false },
-  },
-  subscription: { status: 'ACTIVE', mode: 'NORMAL' },
-});
-const ENTITLED = accessDoc({
-  'reports.attendant': { enabled: true, title: 'Attendant Handover Report' },
-});
-
-beforeEach(() => {
-  access.doc = ENTITLED;
-});
 
 afterEach(() => {
   cleanup();
@@ -76,22 +52,36 @@ const station = { id: 'st-1', name: 'Station', settings: {} };
 const navText = () => screen.getByRole('navigation', { name: 'Reports' }).textContent!;
 const item = (name: string | RegExp) => screen.queryByRole('button', { name });
 
-describe('Reports sub-navigation (#540)', () => {
-  it('groups the reports for an Owner: Sales · Finance · Tax & registers', () => {
+describe('Reports sub-navigation (#540, #797)', () => {
+  it('groups the reports for an Owner: Sales · Stock & inventory · Finance · Tax & registers', () => {
     renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
     expect(navText()).toBe(
       [
         'Sales',
         'DSR',
+        'Product-wise sales',
+        'Product-wise purchases',
         'Attendant handovers',
+        'Shift cash variance',
+        'POS reconciliation',
         'Decantations',
+        'Stock & inventory',
+        'Stock statement',
+        'Tank variation',
         'Finance',
-        'Profit & loss',
+        'Cash Book',
+        'Day Book',
         'Ledgers',
+        'Profit & loss',
+        'Sundry debtors',
+        'Sundry creditors',
+        'Debtors & payables',
         'Invoices',
         'Tax & registers',
-        'GST',
-        'Expense register',
+        'GSTR-1',
+        'GSTR-3B',
+        'Expense Report',
+        'Income Report',
       ].join(''),
     );
   });
@@ -101,9 +91,12 @@ describe('Reports sub-navigation (#540)', () => {
     expect(item('DSR')!.getAttribute('aria-current')).toBe('page');
   });
 
-  it('no longer lists the Daily cash book, Templates or Cash & bank', () => {
+  it('no longer lists retired surfaces (Templates, Cash & bank, Tax register, GST working tab, Expense register)', () => {
     renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
-    expect(navText()).not.toMatch(/cash book|Templates|Cash & bank|Tax register/i);
+    expect(navText()).not.toMatch(
+      /Templates|Cash & bank|Tax register|Expense register|Ledger Report/i,
+    );
+    expect(item(/^GST$/)).toBeNull();
   });
 
   it.each(['Manager', 'Accountant'] as const)('hides Profit & loss from %s', (role) => {
@@ -112,95 +105,32 @@ describe('Reports sub-navigation (#540)', () => {
     expect(item('Ledgers')).toBeTruthy();
   });
 
-  it('GST is one report with Sales · Purchases (ITC) · Income views', () => {
-    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
-    fireEvent.click(item('GST')!);
-    const views = screen.getByRole('radiogroup', { name: 'GST view' });
-    expect(views.textContent).toBe('SalesPurchases (ITC)Income');
-  });
-
-  it('a GST deep link opens the requested view', () => {
-    act(() => publishNavIntent({ openReportsTab: 'gst', openGstView: 'income' }));
-    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
-    expect(item('GST')!.getAttribute('aria-current')).toBe('page');
-    expect(screen.getByRole('radio', { name: 'Income' }).getAttribute('aria-checked')).toBe('true');
-  });
-
-  it('switching view after a GST deep link stays on GST (review #545)', () => {
-    act(() => publishNavIntent({ openReportsTab: 'gst', openGstView: 'purchases' }));
-    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
-    fireEvent.click(screen.getByRole('radio', { name: 'Income' }));
-    expect(item('GST')!.getAttribute('aria-current')).toBe('page');
-    expect(item('DSR')!.getAttribute('aria-current')).toBeNull();
-    expect(screen.getByRole('radio', { name: 'Income' }).getAttribute('aria-checked')).toBe('true');
-  });
-
-  it('GST views share one period', () => {
-    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
-    fireEvent.click(item('GST')!);
-    fireEvent.click(screen.getByRole('radio', { name: 'Purchases (ITC)' }));
-    const period = () => screen.getByRole('button', { name: /GST period/ });
-    fireEvent.click(period());
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /Last month/ }));
-    fireEvent.click(screen.getByRole('radio', { name: 'Income' }));
-    expect(period().textContent).toMatch(/^Last month/);
-    fireEvent.click(screen.getByRole('radio', { name: 'Purchases (ITC)' }));
-    expect(period().textContent).toMatch(/^Last month/);
-  });
-
-  it('Ledgers holds the party ledger and cash & bank', () => {
-    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
-    fireEvent.click(item('Ledgers')!);
-    expect(screen.getByRole('radiogroup', { name: 'Ledger view' }).textContent).toBe(
-      'PartyCash & bank',
+  it('opens Ledgers (R11) at #/reports/ledger', () => {
+    const onRouteChange = vi.fn();
+    renderWithProviders(
+      <ReportsOverview
+        selectedStation={station}
+        userRole="Owner"
+        route="/reports/ledger"
+        onRouteChange={onRouteChange}
+      />,
     );
+    expect(item('Ledgers')!.getAttribute('aria-current')).toBe('page');
+    expect(onRouteChange).not.toHaveBeenCalled();
   });
 });
 
-describe('Locked Attendant handovers (#605)', () => {
-  const navButton = () => screen.getByRole('button', { name: /Attendant handovers/ });
+describe('Attendant handovers role access (#796)', () => {
+  it.each(['Owner', 'Manager', 'Accountant'] as const)(
+    'shows Attendant handovers unlocked to %s on every plan',
+    (role) => {
+      renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
+      expect(screen.getByRole('button', { name: /Attendant handovers/ })).toBeTruthy();
+      expect(screen.queryByRole('img', { name: 'Locked' })).toBeNull();
+    },
+  );
 
-  it('an Owner sees the report locked: the plan and Contact us', () => {
-    access.doc = accessDoc({
-      'reports.attendant': {
-        enabled: false,
-        title: 'Attendant Handover Report',
-        visibility: 'UPGRADE',
-        unavailableMessage: 'Not part of your plan.',
-        resolution: 'CONTACT_PUMPOS',
-      },
-    });
-    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
-    expect(screen.getByRole('img', { name: 'Locked' })).toBeTruthy();
-    fireEvent.click(navButton());
-    const locked = screen.getByRole('region', { name: 'Attendant Handover Report is locked' });
-    expect(locked.textContent).toMatch('Not included in your Core plan.');
-    expect(screen.getByRole('button', { name: 'Contact us' })).toBeTruthy();
-  });
-
-  it('an Accountant sees it locked with whom to ask, and nothing commercial', () => {
-    // The server sends other Roles no plan and no disabled entry.
-    access.doc = accessDoc({}, null);
-    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Accountant" />);
-    expect(screen.getByRole('img', { name: 'Locked' })).toBeTruthy();
-    fireEvent.click(navButton());
-    const locked = screen.getByRole('region', { name: 'Attendant Handover Report is locked' });
-    expect(locked.textContent).toMatch('Ask your Owner or Manager to enable it.');
-    expect(locked.textContent).not.toMatch(/plan|Contact/i);
-    expect(screen.queryByRole('button', { name: 'Contact us' })).toBeNull();
-  });
-
-  it('shows no lock when the report is entitled, and no entry before access is known', () => {
-    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
-    expect(screen.queryByRole('img', { name: 'Locked' })).toBeNull();
-    cleanup();
-    access.doc = undefined;
-    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Owner" />);
-    expect(screen.queryByRole('button', { name: /Attendant handovers/ })).toBeNull();
-  });
-
-  it('Staff never see it: the Role comes first', () => {
-    access.doc = accessDoc({}, null);
+  it('keeps Attendant handovers hidden from Staff', () => {
     renderWithProviders(<ReportsOverview selectedStation={station} userRole="Staff" />);
     expect(screen.queryByRole('button', { name: /Attendant handovers/ })).toBeNull();
   });
@@ -402,5 +332,179 @@ describe('Reports → Daily DSR KPI strip (#516)', () => {
       return r.querySelectorAll('td')[i].textContent;
     };
     expect(rows.map(cashCell)).toEqual(['₹71,275.00', '—']);
+  });
+});
+
+describe('Reports → Product-wise sales (R01, #735)', () => {
+  it.each(['Owner', 'Manager', 'Accountant'] as const)('shows Product-wise sales to %s', (role) => {
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
+    expect(item(/Product-wise sales/)).toBeTruthy();
+  });
+
+  it('keeps Product-wise sales hidden from Staff and redirects bookmarked routes', () => {
+    const onRouteChange = vi.fn();
+    renderWithProviders(
+      <ReportsOverview
+        selectedStation={station}
+        userRole="Staff"
+        route="/reports/product-sales?category=Fuel"
+        onRouteChange={onRouteChange}
+      />,
+    );
+    expect(item(/Product-wise sales/)).toBeNull();
+    expect(onRouteChange).toHaveBeenCalledWith('/reports', { replace: true });
+  });
+
+  it('opens Product-wise sales directly from a bookmarked route', () => {
+    renderWithProviders(
+      <ReportsOverview selectedStation={station} userRole="Owner" route="/reports/product-sales" />,
+    );
+    expect(item(/Product-wise sales/)!.getAttribute('aria-current')).toBe('page');
+    expect(screen.getByLabelText('Filter by category')).toBeTruthy();
+  });
+});
+
+describe('Reports → Stock statement (R03, #737)', () => {
+  it.each(['Owner', 'Manager', 'Accountant'] as const)('shows Stock statement to %s', (role) => {
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
+    expect(item(/Stock statement/)).toBeTruthy();
+  });
+
+  it('keeps Stock statement hidden from Staff', () => {
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Staff" />);
+    expect(item(/Stock statement/)).toBeNull();
+  });
+
+  it('opens Stock statement directly from a bookmarked route', () => {
+    renderWithProviders(
+      <ReportsOverview
+        selectedStation={station}
+        userRole="Owner"
+        route="/reports/stock-statement"
+      />,
+    );
+    expect(item(/Stock statement/)!.getAttribute('aria-current')).toBe('page');
+    expect(screen.getByLabelText('Low stock only')).toBeTruthy();
+  });
+});
+
+describe('Reports → Tank variation (R04, #736)', () => {
+  it.each(['Owner', 'Manager', 'Accountant'] as const)('shows Tank variation to %s', (role) => {
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
+    expect(item(/Tank variation/)).toBeTruthy();
+  });
+
+  it('keeps Tank variation hidden from Staff', () => {
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Staff" />);
+    expect(item(/Tank variation/)).toBeNull();
+  });
+
+  it('opens Tank variation directly from a bookmarked route', () => {
+    renderWithProviders(
+      <ReportsOverview
+        selectedStation={station}
+        userRole="Owner"
+        route="/reports/tank-variation"
+      />,
+    );
+    expect(item(/Tank variation/)!.getAttribute('aria-current')).toBe('page');
+    expect(screen.getByLabelText('Filter by tank')).toBeTruthy();
+  });
+});
+
+describe('Reports → Expense Report (R12, #747)', () => {
+  it.each(['Owner', 'Manager', 'Accountant'] as const)('shows Expense Report to %s', (role) => {
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
+    expect(item(/Expense Report/)).toBeTruthy();
+  });
+
+  it('keeps Expense Report hidden from Staff', () => {
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Staff" />);
+    expect(item(/Expense Report/)).toBeNull();
+    expect(item(/Expense register/i)).toBeNull();
+  });
+
+  it('opens Expense Report directly from a bookmarked route', () => {
+    renderWithProviders(
+      <ReportsOverview selectedStation={station} userRole="Owner" route="/reports/expense" />,
+    );
+    expect(item(/Expense Report/)!.getAttribute('aria-current')).toBe('page');
+    expect(screen.getByLabelText('Head')).toBeTruthy();
+    expect(screen.getByLabelText('Type')).toBeTruthy();
+    expect(screen.getByLabelText('Funding account')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Report period/ })).toBeTruthy();
+  });
+});
+
+describe('Reports → Income Report (R13, #748)', () => {
+  it.each(['Owner', 'Manager', 'Accountant'] as const)('shows Income Report to %s', (role) => {
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole={role} />);
+    expect(item(/Income Report/)).toBeTruthy();
+  });
+
+  it('keeps Income Report hidden from Staff', () => {
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Staff" />);
+    expect(item(/Income Report/)).toBeNull();
+  });
+
+  it('opens Income Report directly from a bookmarked route', () => {
+    renderWithProviders(
+      <ReportsOverview selectedStation={station} userRole="Owner" route="/reports/income" />,
+    );
+    expect(item(/Income Report/)!.getAttribute('aria-current')).toBe('page');
+    expect(screen.getByLabelText('Head')).toBeTruthy();
+    expect(screen.getByLabelText('Type')).toBeTruthy();
+    expect(screen.getByLabelText('Funding Account')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Report period/ })).toBeTruthy();
+  });
+});
+
+describe('Reports → Profit & Loss report (R16, #749)', () => {
+  it('opens Profit & Loss report from /reports/profit-loss for Owner', () => {
+    renderWithProviders(
+      <ReportsOverview selectedStation={station} userRole="Owner" route="/reports/profit-loss" />,
+    );
+    expect(item(/Profit & loss/)!.getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('button', { name: /Report period/ })).toBeTruthy();
+  });
+
+  it('redirects /reports/profit-loss for non-Owner roles', () => {
+    const onRouteChange = vi.fn();
+    renderWithProviders(
+      <ReportsOverview
+        selectedStation={station}
+        userRole="Manager"
+        route="/reports/profit-loss"
+        onRouteChange={onRouteChange}
+      />,
+    );
+    expect(item(/Profit & loss/)).toBeNull();
+    expect(onRouteChange).toHaveBeenCalledWith('/reports', { replace: true });
+  });
+});
+
+describe('Reports role visibility & fallback (#800)', () => {
+  it('shows only Staff-permitted tabs to Staff', () => {
+    renderWithProviders(<ReportsOverview selectedStation={station} userRole="Staff" />);
+    expect(item('DSR')).toBeTruthy();
+    expect(item('Sundry debtors')).toBeTruthy();
+    expect(item('Sundry creditors')).toBeTruthy();
+    expect(item('Invoices')).toBeTruthy();
+    expect(item('Product-wise purchases')).toBeNull();
+    expect(item('GSTR-3B')).toBeNull();
+    expect(item('Debtors & payables')).toBeNull();
+    expect(item('Profit & loss')).toBeNull();
+    expect(item('Attendant handovers')).toBeNull();
+  });
+
+  it('falls back to DSR when role drops access to the active tab', () => {
+    const { rerender } = renderWithProviders(
+      <ReportsOverview selectedStation={station} userRole="Owner" />,
+    );
+    fireEvent.click(item('Decantations')!);
+    expect(item('Decantations')!.getAttribute('aria-current')).toBe('page');
+
+    rerender(<ReportsOverview selectedStation={station} userRole="Staff" />);
+    expect(item('DSR')!.getAttribute('aria-current')).toBe('page');
   });
 });

@@ -58,6 +58,7 @@ describe('supplier figures (#528)', () => {
       supplierId = 's1',
     ): SupplierPaymentRow => ({
       id,
+      documentNumber: 'SPY-000001',
       stationId: 'st',
       supplierId,
       supplierName: 'S',

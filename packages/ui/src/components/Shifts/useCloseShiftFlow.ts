@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { buildCloseCashSummary, parseDrawerKey } from '@pump/shared';
+import {
+  buildCloseCashSummary,
+  parseDrawerKey,
+  type VarianceReason,
+  varianceReasonSchema,
+} from '@pump/shared';
 import type { CloseCashDrawer, ShiftStaffAssignment } from '@pump/shared';
 import { shiftCloseRoute, ROUTES, type ShiftCloseStep } from '../../nav-intent/routes.js';
 import type { RouteNavigate } from '../../nav-intent/useRoutePath.js';
@@ -18,7 +23,7 @@ import {
 import { inr } from '../../utils/format.js';
 import { useConfirm } from '../primitives/ConfirmDialog.js';
 import { useToast, withNextStep } from '../primitives/ToastProvider.js';
-import { useRefreshTask, useRunTask } from '../../utils/runTask.js';
+import { useRefreshTask } from '../../utils/runTask.js';
 import type { DrawerRow } from './DrawerReconciliationTable.js';
 import {
   EMPTY_CLOSE_DRAFT,
@@ -120,7 +125,6 @@ export function useCloseShiftFlow(input: CloseShiftFlowInput) {
   } = input;
   const toast = useToast();
   const confirm = useConfirm();
-  const runTask = useRunTask();
   const refresh = useRefreshTask();
   const data = statusQ.data ?? null;
   const activeShift = data?.activeShift ?? null;
@@ -359,14 +363,22 @@ export function useCloseShiftFlow(input: CloseShiftFlowInput) {
       }));
       const tankDips = Object.entries(draft.dipReadings)
         .filter(([, q]) => q !== undefined && q !== null && q !== '')
-        .map(([tankId, q]) => ({
-          tankId,
-          tankName: tanks.find((tank) => tank.id === tankId)?.name ?? 'Tank',
-          actualQuantity: Number(q),
-          reason: draft.dipReasons[tankId]?.trim() || undefined,
-          status: 'pending' as const,
-          idempotencyKey: createStockCountIdempotencyKey(),
-        }));
+        .map(([tankId, q]) => {
+          const rawReason = draft.dipReasons[tankId]?.trim();
+          const reason =
+            rawReason && varianceReasonSchema.safeParse(rawReason).success
+              ? (rawReason as VarianceReason)
+              : undefined;
+          return {
+            tankId,
+            tankName: tanks.find((tank) => tank.id === tankId)?.name ?? 'Tank',
+            actualQuantity: Number(q),
+            reason,
+            note: draft.dipNotes?.[tankId]?.trim() || undefined,
+            status: 'pending' as const,
+            idempotencyKey: createStockCountIdempotencyKey(),
+          };
+        });
       const closedId: string = activeShift.id;
       const prepared: PendingTankDipWorkflow = {
         expectedCash,
@@ -392,6 +404,8 @@ export function useCloseShiftFlow(input: CloseShiftFlowInput) {
       // refuses an edited retry) rather than closing twice.
       const payload = {
         closingCash: draft.closingCash,
+        denominationCount:
+          Object.keys(draft.cashBreakdown).length > 0 ? draft.cashBreakdown : undefined,
         nozzleReadings,
         ...(closeDropEntries.length > 0 ? { closeCashDrops: closeDropEntries } : {}),
       };

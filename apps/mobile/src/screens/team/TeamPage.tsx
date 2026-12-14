@@ -57,14 +57,14 @@ export const TeamPage: React.FC = () => {
   const actions = canAdd ? (
     <>
       {gate.reason && (
-        <PausedReason id={gate.reasonId} className="px-1 text-center text-[11.5px]">
+        <PausedReason id={gate.reasonId} className="px-1 text-center text-xs">
           {gate.reason}
         </PausedReason>
       )}
       <button
         type="button"
         {...gate.buttonProps(() => setAdding(true))}
-        className="flex h-11 items-center justify-center rounded-[13px] bg-accent text-[13.5px] font-bold text-on-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        className="flex h-11 items-center justify-center rounded-[13px] bg-accent text-sm font-bold text-on-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
       >
         Add member
       </button>

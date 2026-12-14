@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vite-plus/test';
 import {
+  fuelPriceSchema,
   stationSchema,
   nozzleReadingSchema,
   supplierPaymentSchema,
-  shiftPurchaseSchema,
   onboardingDraftSchema,
   finalizeOnboardingSchema,
   createOpenShiftFormSchema,
@@ -38,6 +38,16 @@ describe('Validation Schemas Tests', () => {
   });
 
   describe('stationSchema', () => {
+    it('preserves a valid tank variance limit and rejects invalid values on updates', () => {
+      const schema = stationSchema.partial();
+      const result = schema.parse({ settings: { stock_variance_tolerance_pct: 0.25 } });
+      expect(result.settings?.stock_variance_tolerance_pct).toBe(0.25);
+      for (const value of [-1, 6, 0.005, 'abc']) {
+        expect(
+          schema.safeParse({ settings: { stock_variance_tolerance_pct: value } }).success,
+        ).toBe(false);
+      }
+    });
     it('should validate correct station inputs', () => {
       const valid = {
         name: 'Main Station A',
@@ -173,6 +183,16 @@ describe('Validation Schemas Tests', () => {
       expect(attendantHandoverSchema.safeParse(valid).success).toBe(true);
     });
 
+    it('accepts whole non-negative denomination counts', () => {
+      expect(
+        attendantHandoverSchema.safeParse({ ...valid, denominationCount: { '500': 3, '100': 8 } })
+          .success,
+      ).toBe(true);
+      expect(
+        attendantHandoverSchema.safeParse({ ...valid, denominationCount: { '500': 1.5 } }).success,
+      ).toBe(false);
+    });
+
     it.each([
       'expectedSales',
       'varianceAmount',
@@ -186,6 +206,21 @@ describe('Validation Schemas Tests', () => {
   });
 
   describe('shiftCloseSchema', () => {
+    it('accepts whole non-negative denomination counts', () => {
+      const base = {
+        closingCash: 100,
+        nozzleReadings: [
+          { nozzleId: '550e8400-e29b-41d4-a716-446655440003', closingReading: 1300 },
+        ],
+      };
+      expect(shiftCloseSchema.safeParse({ ...base, denominationCount: { '500': 2 } }).success).toBe(
+        true,
+      );
+      expect(
+        shiftCloseSchema.safeParse({ ...base, denominationCount: { '500': -1 } }).success,
+      ).toBe(false);
+    });
+
     it('rejects Tank Dip input because dips are recorded after close as a separate action', () => {
       const result = shiftCloseSchema.safeParse({
         closingCash: 100,
@@ -195,56 +230,6 @@ describe('Validation Schemas Tests', () => {
         dipReadings: [{ tankId: '550e8400-e29b-41d4-a716-446655440004', actualQuantity: 5000 }],
       });
 
-      expect(result.success).toBe(false);
-    });
-  });
-
-  describe('shiftPurchaseSchema', () => {
-    it('should validate correct purchase inputs without tank allocations', () => {
-      const valid = {
-        shiftId: '550e8400-e29b-41d4-a716-446655440000',
-        supplierId: '550e8400-e29b-41d4-a716-446655440001',
-        productId: '550e8400-e29b-41d4-a716-446655440002',
-        quantity: 12000,
-        unitPrice: 96.5,
-        invoiceNumber: 'INV-HPCL-1234',
-        notes: 'Bulk HPCL delivery',
-      };
-
-      const result = shiftPurchaseSchema.safeParse(valid);
-      expect(result.success).toBe(true);
-    });
-
-    it('should validate correct purchase inputs with tank allocations', () => {
-      const valid = {
-        shiftId: '550e8400-e29b-41d4-a716-446655440000',
-        supplierId: '550e8400-e29b-41d4-a716-446655440001',
-        productId: '550e8400-e29b-41d4-a716-446655440002',
-        quantity: 12000,
-        unitPrice: 96.5,
-        invoiceNumber: 'INV-HPCL-1234',
-        notes: 'Bulk HPCL delivery',
-        tankAllocations: [
-          { tankId: '550e8400-e29b-41d4-a716-446655440003', quantity: 7000 },
-          { tankId: '550e8400-e29b-41d4-a716-446655440004', quantity: 5000 },
-        ],
-      };
-
-      const result = shiftPurchaseSchema.safeParse(valid);
-      expect(result.success).toBe(true);
-    });
-
-    it('should reject purchase with negative allocation quantity', () => {
-      const invalid = {
-        shiftId: '550e8400-e29b-41d4-a716-446655440000',
-        supplierId: '550e8400-e29b-41d4-a716-446655440001',
-        productId: '550e8400-e29b-41d4-a716-446655440002',
-        quantity: 12000,
-        unitPrice: 96.5,
-        tankAllocations: [{ tankId: '550e8400-e29b-41d4-a716-446655440003', quantity: -100 }],
-      };
-
-      const result = shiftPurchaseSchema.safeParse(invalid);
       expect(result.success).toBe(false);
     });
   });
@@ -371,5 +356,34 @@ describe('Validation Schemas Tests', () => {
     it('is the rule the Customer form uses', () => {
       expect(customerCreateSchema.shape.creditLimit).toBe(creditLimitSchema);
     });
+  });
+});
+
+describe('fuelPriceSchema effectiveFrom (#722)', () => {
+  const price = (effectiveFrom: unknown) =>
+    fuelPriceSchema.safeParse({
+      stationId: '00000000-0000-0000-0000-0000000000a1',
+      productId: '00000000-0000-0000-0000-0000000000a2',
+      price: 102.5,
+      effectiveFrom,
+    });
+
+  it('accepts a UTC timestamp with or without seconds, as Zod 3 did', () => {
+    for (const at of [
+      '2026-01-01T10:00Z',
+      '2026-01-01T10:00:00Z',
+      '2026-01-01T10:00:00.123Z',
+      null,
+      undefined,
+    ])
+      expect(price(at).success).toBe(true);
+  });
+
+  it('refuses an offset or a malformed timestamp with Invalid datetime', () => {
+    for (const at of ['2026-01-01T10:00:00+05:30', '2026-01-01T10Z', '2026-13-01T10:00Z']) {
+      const result = price(at);
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.message).toBe('Invalid datetime');
+    }
   });
 });

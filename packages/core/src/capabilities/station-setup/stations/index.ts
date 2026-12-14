@@ -1,10 +1,16 @@
 import { z } from 'zod';
 import {
   can,
-  type Role,
   TANK_LEVEL_SETTINGS_KEY,
   tankLevelsChanged,
   tankLevelSettingsSchema,
+  tankRulesSettingsSchema,
+  resolveTankLevelSettings,
+  type TankRulesSettings,
+  STOCK_VARIANCE_TOLERANCE_KEY,
+  stockVarianceToleranceChanged,
+  stockVarianceTolerancePctSchema,
+  resolveStockVarianceTolerance,
 } from '@pump/shared';
 import {
   actorPrincipal,
@@ -19,7 +25,7 @@ import {
 import type {
   EventPublisher,
   ExecutionContext,
-  Repository,
+  TenantRepository,
   Result,
   UseCase,
 } from '../../../kernel/index.js';
@@ -42,8 +48,29 @@ export interface Station {
   updatedAt: string;
 }
 
-export interface StationRepository extends Repository<Station> {
+export interface StationRepository extends TenantRepository<Station> {
+  lockForUpdate(id: string, organizationId: string): Promise<Station | null>;
   listByOrganization(organizationId: string): Promise<Station[]>;
+}
+
+/**
+ * Narrow write port for the tank rules (#690): merges only the given keys into
+ * the stored settings in one statement, so no other key is read back or
+ * rewritten. Null when the Station is not in the Organization.
+ */
+export interface StationSettingsPatchRepository {
+  /**
+   * Reads the Station for update: scoped to the Organization and row-locked
+   * until the transaction ends, so concurrent saves queue and each sees the
+   * last one's result. Null when the Station is not in the Organization.
+   */
+  lockForUpdate(id: string, organizationId: string): Promise<Station | null>;
+  patchSettings(
+    id: string,
+    organizationId: string,
+    patch: Record<string, unknown>,
+    updatedAt: string,
+  ): Promise<Station | null>;
 }
 
 export interface CreateStationCommand {
@@ -79,7 +106,7 @@ const createSchema = z.object({
   code: z.string().trim().min(1, 'code is required').max(50),
   address: z.string().max(500).nullish(),
   phone: z.string().max(50).nullish(),
-  settings: z.record(z.any()).optional(),
+  settings: z.record(z.string(), z.any()).optional(),
   onboardingStatus: z.string().max(50).optional(),
   isActive: z.boolean().optional(),
 });
@@ -89,7 +116,7 @@ const updateSchema = z.object({
   code: z.string().trim().min(1).max(50).optional(),
   address: z.string().max(500).nullish(),
   phone: z.string().max(50).nullish(),
-  settings: z.record(z.any()).optional(),
+  settings: z.record(z.string(), z.any()).optional(),
   onboardingStatus: z.string().max(50).optional(),
   isActive: z.boolean().optional(),
 });
@@ -121,6 +148,21 @@ function tankLevelsChangeError(
     return forbiddenError('Only an Owner or Manager can change tank levels');
   if (after !== undefined && !tankLevelSettingsSchema.safeParse(after).success)
     return validationError('Tank levels need 0 < critical < low ≤ 100');
+  return null;
+}
+
+function stockVarianceToleranceChangeError(
+  existing: Record<string, unknown>,
+  next: Record<string, unknown> | undefined,
+  ctx: ExecutionContext,
+) {
+  if (!next || !(STOCK_VARIANCE_TOLERANCE_KEY in next)) return null;
+  const after = next[STOCK_VARIANCE_TOLERANCE_KEY];
+  if (!stockVarianceToleranceChanged(existing[STOCK_VARIANCE_TOLERANCE_KEY], after)) return null;
+  if (!mayChangeTankLevels(ctx))
+    return forbiddenError('Only an Owner or Manager can change the tank variance limit');
+  if (!stockVarianceTolerancePctSchema.safeParse(after).success)
+    return validationError('Tank variance limit must be 0 to 5, up to 2 decimals');
   return null;
 }
 
@@ -182,18 +224,32 @@ export class UpdateStation implements UseCase<UpdateStationCommand, Station> {
     const p = updateSchema.safeParse(input);
     if (!p.success)
       return err(validationError('Invalid UpdateStation command', { issues: p.error.flatten() }));
-    const existing = await this.deps.repository.findById(p.data.id);
+    const existing = await this.deps.repository.lockForUpdate(p.data.id, ctx.organizationId);
     if (!existing || existing.organizationId !== ctx.organizationId)
       return err(notFoundError('Station', p.data.id));
-    const tankLevelsError = tankLevelsChangeError(existing.settings ?? {}, p.data.settings, ctx);
+    const settings = { ...existing.settings, ...p.data.settings };
+    const tankLevelsError = tankLevelsChangeError(existing.settings ?? {}, settings, ctx);
     if (tankLevelsError) return err(tankLevelsError);
+    const varianceError = stockVarianceToleranceChangeError(
+      existing.settings ?? {},
+      p.data.settings,
+      ctx,
+    );
+    if (varianceError) return err(varianceError);
+    const varianceChanged =
+      p.data.settings !== undefined &&
+      STOCK_VARIANCE_TOLERANCE_KEY in p.data.settings &&
+      stockVarianceToleranceChanged(
+        existing.settings[STOCK_VARIANCE_TOLERANCE_KEY],
+        p.data.settings[STOCK_VARIANCE_TOLERANCE_KEY],
+      );
     const updated: Station = {
       ...existing,
       name: p.data.name ?? existing.name,
       code: p.data.code ?? existing.code,
       address: p.data.address !== undefined ? p.data.address : existing.address,
       phone: p.data.phone !== undefined ? p.data.phone : existing.phone,
-      settings: p.data.settings ?? existing.settings,
+      settings,
       onboardingStatus: p.data.onboardingStatus ?? existing.onboardingStatus,
       isActive: p.data.isActive ?? existing.isActive,
       updatedAt: ctx.clock.now().toISOString(),
@@ -205,7 +261,109 @@ export class UpdateStation implements UseCase<UpdateStationCommand, Station> {
         aggregateType: 'Station',
         aggregateId: updated.id,
         stationId: updated.id,
-        payload: { stationId: updated.id },
+        payload: {
+          stationId: updated.id,
+          ...(varianceChanged
+            ? {
+                stockVarianceTolerancePct: {
+                  before: resolveStockVarianceTolerance(existing.settings),
+                  after: resolveStockVarianceTolerance(updated.settings),
+                },
+              }
+            : {}),
+        },
+      }),
+    ]);
+    return ok(updated);
+  }
+}
+
+export interface UpdateStationTankRulesCommand {
+  id: string;
+  /** Only `tankLevels` and `stock_variance_tolerance_pct`; anything else is refused. */
+  settings: TankRulesSettings;
+}
+
+export interface UpdateStationTankRulesDeps {
+  repository: StationSettingsPatchRepository;
+  events: EventPublisher;
+}
+
+/**
+ * Saves the tank-level thresholds and tank variance limit under
+ * `station.tankLevels` alone (#690), so a user holding it needs no
+ * `station.manage`. Writes only the submitted keys; the caller's Station
+ * assignment is checked at the route.
+ */
+export class UpdateStationTankRules implements UseCase<UpdateStationTankRulesCommand, Station> {
+  constructor(private readonly deps: UpdateStationTankRulesDeps) {}
+  async execute(
+    input: UpdateStationTankRulesCommand,
+    ctx: ExecutionContext,
+  ): Promise<Result<Station>> {
+    const settings = tankRulesSettingsSchema.safeParse(input.settings);
+    if (!input.id || !settings.success)
+      return err(
+        validationError('Invalid tank rules', {
+          issues: settings.success ? undefined : settings.error.flatten(),
+        }),
+      );
+    if (!mayChangeTankLevels(ctx))
+      return err(forbiddenError('Only a user with tank-level permission can change these rules'));
+    const existing = await this.deps.repository.lockForUpdate(input.id, ctx.organizationId);
+    if (!existing) return err(notFoundError('Station', input.id));
+
+    const submitted = settings.data;
+    const levelsChanged =
+      submitted[TANK_LEVEL_SETTINGS_KEY] !== undefined &&
+      tankLevelsChanged(
+        existing.settings[TANK_LEVEL_SETTINGS_KEY],
+        submitted[TANK_LEVEL_SETTINGS_KEY],
+      );
+    const varianceChanged =
+      submitted[STOCK_VARIANCE_TOLERANCE_KEY] !== undefined &&
+      stockVarianceToleranceChanged(
+        existing.settings[STOCK_VARIANCE_TOLERANCE_KEY],
+        submitted[STOCK_VARIANCE_TOLERANCE_KEY],
+      );
+    if (!levelsChanged && !varianceChanged) return ok(existing);
+
+    const patch: Record<string, unknown> = {};
+    if (levelsChanged) patch[TANK_LEVEL_SETTINGS_KEY] = submitted[TANK_LEVEL_SETTINGS_KEY];
+    if (varianceChanged)
+      patch[STOCK_VARIANCE_TOLERANCE_KEY] = submitted[STOCK_VARIANCE_TOLERANCE_KEY];
+    const updated = await this.deps.repository.patchSettings(
+      existing.id,
+      ctx.organizationId,
+      patch,
+      ctx.clock.now().toISOString(),
+    );
+    if (!updated) return err(notFoundError('Station', input.id));
+    await this.deps.events.publish([
+      eventFromContext(ctx, {
+        eventType: BusinessEvents.STATION_UPDATED,
+        aggregateType: 'Station',
+        aggregateId: updated.id,
+        stationId: updated.id,
+        payload: {
+          stationId: updated.id,
+          ...(levelsChanged
+            ? {
+                tankLevels: {
+                  before: resolveTankLevelSettings(existing.settings),
+                  after: resolveTankLevelSettings(updated.settings),
+                },
+              }
+            : {}),
+          ...(varianceChanged
+            ? {
+                stockVarianceTolerancePct: {
+                  before: resolveStockVarianceTolerance(existing.settings),
+                  after: resolveStockVarianceTolerance(updated.settings),
+                },
+              }
+            : {}),
+        },
       }),
     ]);
     return ok(updated);

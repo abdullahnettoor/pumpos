@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { round2 } from '@pump/shared';
-import type { TaxCategory } from '@pump/shared';
+import type { HeadNature, TaxCategory } from '@pump/shared';
 import {
   BusinessEvents,
   err,
@@ -9,8 +9,16 @@ import {
   notFoundError,
   ok,
   validationError,
+  requireTenantReference,
 } from '../../../kernel/index.js';
-import type { EventPublisher, ExecutionContext, Result, UseCase } from '../../../kernel/index.js';
+import type {
+  DocumentNumberGenerator,
+  EventPublisher,
+  ExecutionContext,
+  Result,
+  UseCase,
+  TenantReferenceReader,
+} from '../../../kernel/index.js';
 import type { FinancialAccountRepository } from '../accounts/index.js';
 import {
   OFFICE_ACCOUNT_TYPES,
@@ -23,6 +31,8 @@ export interface IncomeCategory {
   id: string;
   organizationId: string;
   name: string;
+  nature: HeadNature;
+  kind: HeadNature;
   taxConfig: Record<string, unknown> | null;
   isSystem: boolean;
   isActive: boolean;
@@ -49,6 +59,7 @@ export interface IncomeTax {
 /** Other income is an Office Record (ADR 0005): Entry Date + Funding Account. */
 export interface OtherIncome {
   id: string;
+  documentNumber: string;
   organizationId: string;
   stationId: string;
   entryDate: string;
@@ -196,11 +207,13 @@ const schema = z.object({
 });
 
 export interface RecordIncomeDeps {
+  references: TenantReferenceReader;
   income: IncomeRepository;
   accounts: FinancialAccountRepository;
   terminals?: PaymentTerminalLookup;
   /** Optional (FI4): resolves the category's tax_config to split GST at capture. */
   incomeCategories?: IncomeCategoryRepository;
+  docNumbers: DocumentNumberGenerator;
   events: EventPublisher;
 }
 
@@ -217,6 +230,14 @@ export class RecordIncome implements UseCase<RecordIncomeCommand, OtherIncome> {
     if (!p.success)
       return err(validationError('Invalid RecordIncome command', { issues: p.error.flatten() }));
     const cmd = p.data;
+
+    const head = await requireTenantReference(
+      this.deps.references,
+      ctx.organizationId,
+      'Income head',
+      cmd.categoryId,
+    );
+    if (!head.success) return head;
 
     // Through a terminal (#276) the money lands in a clearing account and the
     // terminal must support the method; otherwise an ordinary office account.
@@ -245,8 +266,10 @@ export class RecordIncome implements UseCase<RecordIncomeCommand, OtherIncome> {
     });
 
     const now = ctx.clock.now().toISOString();
+    const documentNumber = await this.deps.docNumbers.next('INCOME');
     const income: OtherIncome = {
       id: ctx.ids.newId(),
+      documentNumber,
       organizationId: ctx.organizationId,
       stationId,
       entryDate,

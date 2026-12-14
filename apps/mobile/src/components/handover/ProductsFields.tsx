@@ -74,7 +74,7 @@ export const ProductsFields: React.FC<{
                 placeholder="Select product…"
                 searchPlaceholder="Search product…"
               />
-              {caption && <p className="num truncate text-[11px] text-text-muted">{caption}</p>}
+              {caption && <p className="num truncate text-xs text-text-muted">{caption}</p>}
               <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2" data-stepper-row>
                 <div aria-hidden="true" />
                 <div className="flex items-center justify-center gap-2" data-stepper>
@@ -92,7 +92,7 @@ export const ProductsFields: React.FC<{
                     placeholder="0"
                     aria-label="Quantity"
                     onChange={(e) => patch(idx, { quantity: e.target.value })}
-                    className="num h-9 w-14 flex-shrink-0 rounded-xl border border-line-strong bg-card px-0 text-center text-[15px] font-semibold leading-none text-text-high placeholder:text-center focus:border-accent focus:outline-none focus:ring-[3px] focus:ring-accent/20"
+                    className="num h-9 w-14 flex-shrink-0 rounded-xl border border-line-strong bg-card px-0 text-center text-[15px] font-medium leading-none text-text-high placeholder:text-center focus:border-accent focus:outline-none focus:ring-[3px] focus:ring-accent/20"
                   />
                   <StepperButton
                     label="Increase quantity"

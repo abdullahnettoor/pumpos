@@ -7,8 +7,16 @@ import {
   notFoundError,
   ok,
   validationError,
+  requireTenantReference,
 } from '../../../kernel/index.js';
-import type { EventPublisher, ExecutionContext, Result, UseCase } from '../../../kernel/index.js';
+import type {
+  DocumentNumberGenerator,
+  EventPublisher,
+  ExecutionContext,
+  Result,
+  UseCase,
+  TenantReferenceReader,
+} from '../../../kernel/index.js';
 import type { FinancialAccountRepository } from '../accounts/index.js';
 import { OFFICE_ACCOUNT_TYPES, resolveOfficeEntry } from '../office-entry.js';
 
@@ -19,6 +27,7 @@ import { OFFICE_ACCOUNT_TYPES, resolveOfficeEntry } from '../office-entry.js';
  */
 export interface Expense {
   id: string;
+  documentNumber: string;
   organizationId: string;
   stationId: string;
   entryDate: string;
@@ -56,8 +65,10 @@ const schema = z.object({
 });
 
 export interface RecordExpenseDeps {
+  references: TenantReferenceReader;
   expenses: ExpenseRepository;
   accounts: FinancialAccountRepository;
+  docNumbers: DocumentNumberGenerator;
   events: EventPublisher;
 }
 
@@ -70,6 +81,13 @@ export class RecordExpense implements UseCase<RecordExpenseCommand, Expense> {
     if (!p.success)
       return err(validationError('Invalid RecordExpense command', { issues: p.error.flatten() }));
     const cmd = p.data;
+    const head = await requireTenantReference(
+      this.deps.references,
+      ctx.organizationId,
+      'Expense head',
+      cmd.categoryId,
+    );
+    if (!head.success) return head;
 
     const entry = await resolveOfficeEntry(this.deps, ctx, cmd, {
       allowedAccountTypes: OFFICE_ACCOUNT_TYPES,
@@ -78,8 +96,10 @@ export class RecordExpense implements UseCase<RecordExpenseCommand, Expense> {
     const { stationId, entryDate, fundingAccount } = entry.data;
 
     const now = ctx.clock.now().toISOString();
+    const documentNumber = await this.deps.docNumbers.next('EXPENSE');
     const expense: Expense = {
       id: ctx.ids.newId(),
+      documentNumber,
       organizationId: ctx.organizationId,
       stationId,
       entryDate,

@@ -63,6 +63,7 @@ export interface HandoverRow {
   cashDrops?: Amount;
   expectedCash?: Amount;
   varianceAmount?: Amount;
+  denominationCount?: Record<string, number> | null;
   createdAt?: string | null;
 }
 

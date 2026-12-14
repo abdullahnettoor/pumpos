@@ -1,8 +1,11 @@
 import { z } from 'zod';
+import { invalidTypeError } from '../utils/zod-messages.js';
+import { partialUpdate } from '../utils/partial-update.js';
 import { normalizeIndianMobile, INDIAN_MOBILE_MESSAGE } from '../utils/phone-auth.js';
 import { isValidBusinessDate } from '../utils/business-date.js';
 import { decantationSettingsSchema } from '../utils/decantation-settings.js';
 import { tankLevelSettingsSchema } from '../utils/tank-level.js';
+import { stockVarianceTolerancePctSchema } from '../utils/stock-variance.js';
 
 const timeStringSchema = z
   .string()
@@ -114,8 +117,8 @@ export const stationSchema = z.object({
       pending_opening_stock_seed: z
         .array(
           z.object({
-            tankId: z.string().uuid('Invalid tank ID'),
-            productId: z.string().uuid('Invalid product ID'),
+            tankId: z.string().guid('Invalid tank ID'),
+            productId: z.string().guid('Invalid product ID'),
             quantity: z.number().nonnegative('Opening quantity must be non-negative'),
           }),
         )
@@ -148,6 +151,7 @@ export const stationSchema = z.object({
         .nullable(),
       /** Tank-level thresholds (#520); `resolveTankLevelSettings` reads them. */
       tankLevels: tankLevelSettingsSchema.optional(),
+      stock_variance_tolerance_pct: stockVarianceTolerancePctSchema.optional(),
       ...decantationSettingsSchema.shape,
     })
     .default({
@@ -160,6 +164,11 @@ export const stationSchema = z.object({
     .enum(['NOT_STARTED', 'IN_PROGRESS', 'READY_FOR_OPERATIONS'])
     .default('NOT_STARTED'),
   isActive: z.boolean().default(true),
+});
+
+/** Updates carry only submitted settings; creation defaults would overwrite concurrent edits. */
+export const stationUpdateSchema = partialUpdate(stationSchema).extend({
+  settings: partialUpdate(stationSchema.shape.settings.removeDefault()).optional(),
 });
 
 /** The rule for any password an Owner or Manager sets for a login (create, reset, app access). */
@@ -209,31 +218,31 @@ export const userSchema = userBaseSchema.superRefine((val, ctx) => {
   }
 });
 
-/** Partial (edit) form — no app-access provisioning cross-field rules. */
-export const userUpdateSchema = userBaseSchema.partial();
+/** Partial (edit) form — no app-access provisioning cross-field rules; an omitted status stays unchanged. */
+export const userUpdateSchema = partialUpdate(userBaseSchema);
 
 export const expenseSchema = z.object({
-  categoryId: z.string().uuid('Invalid category ID'),
+  categoryId: z.string().guid('Invalid category ID'),
   amount: z.number().positive('Expense amount must be positive'),
   description: z.string().max(255).optional().nullable(),
-  parentExpenseId: z.string().uuid().optional().nullable(),
+  parentExpenseId: z.string().guid().optional().nullable(),
   adjustmentReason: z.string().optional().nullable(),
   status: z.enum(['ACTIVE', 'ADJUSTMENT', 'VOIDED']).default('ACTIVE'),
 });
 
 export const shiftSchema = z.object({
-  shiftTemplateId: z.string().uuid('Invalid shift template ID'),
+  shiftTemplateId: z.string().guid('Invalid shift template ID'),
 });
 
 export const shiftOpenSchema = z.object({
-  stationId: z.string().uuid('Invalid station ID'),
-  shiftTemplateId: z.string().uuid('Invalid shift template ID'),
+  stationId: z.string().guid('Invalid station ID'),
+  shiftTemplateId: z.string().guid('Invalid shift template ID'),
   // The Shift's opening cash is the sum of these Opening Floats (ADR 0005).
   staffAssignments: z
     .array(
       z.object({
-        userId: z.string().uuid('Invalid user ID'),
-        duId: z.string().uuid('Invalid dispenser unit ID'),
+        userId: z.string().guid('Invalid user ID'),
+        duId: z.string().guid('Invalid dispenser unit ID'),
         openingFloat: z.number().nonnegative('Opening float must be non-negative').default(0),
       }),
     )
@@ -241,19 +250,47 @@ export const shiftOpenSchema = z.object({
   initialReadings: z
     .array(
       z.object({
-        nozzleId: z.string().uuid('Invalid nozzle ID'),
+        nozzleId: z.string().guid('Invalid nozzle ID'),
         openingReading: z.number().nonnegative('Opening reading must be non-negative'),
       }),
     )
     .optional(),
 });
 
+export const INDIAN_CASH_DENOMINATIONS = [500, 200, 100, 50, 20, 10, 5, 2, 1] as const;
+
+export function cashDenominationTotal(count: Record<string, number>): number {
+  return Object.entries(count).reduce(
+    (total, [denomination, quantity]) =>
+      total +
+      (INDIAN_CASH_DENOMINATIONS.includes(
+        Number(denomination) as (typeof INDIAN_CASH_DENOMINATIONS)[number],
+      )
+        ? Number(denomination) * quantity
+        : 0),
+    0,
+  );
+}
+
+export const denominationCountSchema = z
+  .record(z.string(), z.number().int().nonnegative())
+  .refine(
+    (count) =>
+      Object.keys(count).every((key) =>
+        INDIAN_CASH_DENOMINATIONS.includes(
+          Number(key) as (typeof INDIAN_CASH_DENOMINATIONS)[number],
+        ),
+      ),
+    'Denomination count contains an unsupported Indian cash denomination',
+  );
+
 export const shiftCloseSchema = z
   .object({
     closingCash: z.number().nonnegative('Closing cash must be non-negative'),
+    denominationCount: denominationCountSchema.nullable().optional(),
     nozzleReadings: z.array(
       z.object({
-        nozzleId: z.string().uuid('Invalid nozzle ID'),
+        nozzleId: z.string().guid('Invalid nozzle ID'),
         closingReading: z.number().nonnegative('Closing reading must be non-negative'),
       }),
     ),
@@ -262,7 +299,7 @@ export const shiftCloseSchema = z
 
 export const nozzleReadingSchema = z
   .object({
-    nozzleId: z.string().uuid('Invalid nozzle ID'),
+    nozzleId: z.string().guid('Invalid nozzle ID'),
     openingReading: z.number().nonnegative('Opening reading must be non-negative'),
     closingReading: z.number().nonnegative('Closing reading must be non-negative'),
   })
@@ -272,46 +309,27 @@ export const nozzleReadingSchema = z
   });
 
 export const syncEventSchema = z.object({
-  eventId: z.string().uuid(),
+  eventId: z.string().guid(),
   eventType: z.string(),
   entityType: z.string(),
   entityId: z.string(),
-  payload: z.record(z.any()),
+  payload: z.record(z.string(), z.any()),
   status: z.enum(['PENDING', 'PROCESSING', 'SYNCED', 'FAILED']).default('PENDING'),
   retryCount: z.number().int().nonnegative().default(0),
 });
 
 export const shiftExpenseSchema = z.object({
-  shiftId: z.string().uuid('Invalid shift ID'),
-  categoryId: z.string().uuid('Invalid category ID'),
+  shiftId: z.string().guid('Invalid shift ID'),
+  categoryId: z.string().guid('Invalid category ID'),
   amount: z.number().positive('Expense amount must be positive'),
   description: z.string().max(255).optional().nullable(),
 });
 
-export const shiftPurchaseSchema = z.object({
-  shiftId: z.string().uuid('Invalid shift ID'),
-  supplierId: z.string().uuid('Invalid supplier ID'),
-  productId: z.string().uuid('Invalid product ID'),
-  quantity: z.number().positive('Quantity must be positive'),
-  unitPrice: z.number().positive('Price must be positive'),
-  invoiceNumber: z.string().max(100).optional().nullable(),
-  notes: z.string().max(500).optional().nullable(),
-  tankAllocations: z
-    .array(
-      z.object({
-        tankId: z.string().uuid('Invalid tank ID'),
-        quantity: z.number().nonnegative('Allocation quantity must be non-negative'),
-      }),
-    )
-    .optional()
-    .nullable(),
-});
-
 export const shiftCollectionSchema = z.object({
-  shiftId: z.string().uuid('Invalid shift ID'),
-  customerId: z.string().uuid('Invalid customer ID').optional().nullable(),
-  vehicleId: z.string().uuid('Invalid vehicle ID').optional().nullable(),
-  productId: z.string().uuid('Invalid product ID').optional().nullable(),
+  shiftId: z.string().guid('Invalid shift ID'),
+  customerId: z.string().guid('Invalid customer ID').optional().nullable(),
+  vehicleId: z.string().guid('Invalid vehicle ID').optional().nullable(),
+  productId: z.string().guid('Invalid product ID').optional().nullable(),
   quantity: z.number().positive('Quantity must be positive').optional().nullable(),
   unitPrice: z.number().nonnegative('Unit price must be non-negative').optional().nullable(),
   amount: z.number().positive('Amount must be positive'),
@@ -341,11 +359,21 @@ export const creditLimitSchema = z
   .optional()
   .nullable();
 
+/** Nullable whole-number payment terms, in calendar days. */
+export const creditDaysSchema = z
+  .number()
+  .int('Credit days must be a whole number.')
+  .nonnegative('Enter 0 or more days.')
+  .max(3650, 'Credit days must be 3650 or less.')
+  .optional()
+  .nullable();
+
 export const customerCreateSchema = z.object({
   name: z.string().min(1, 'Name is required').max(255),
   phone: z.string().max(50).optional().nullable(),
   customerType: z.enum(['Regular', 'Credit', 'Fleet']).default('Regular'),
   creditLimit: creditLimitSchema,
+  creditDays: creditDaysSchema,
   fleetCode: z.string().max(100).optional().nullable(),
   isPrepaid: z.boolean().default(false),
   settlementCycle: z.enum(['OPEN', 'EOD']).default('OPEN'),
@@ -371,13 +399,14 @@ export const customerTopupSchema = z.object({
 export const customerVehicleCreateSchema = z.object({
   registrationNumber: z.string().min(3, 'Registration number is required').max(50),
   vehicleType: z.string().min(2, 'Vehicle type is required').max(50),
-  defaultProductId: z.string().uuid('Invalid product ID').optional().nullable(),
+  defaultProductId: z.string().guid('Invalid product ID').optional().nullable(),
   isActive: z.boolean().default(true),
 });
 
 export const supplierCreateSchema = z.object({
   name: z.string().min(1, 'Name is required').max(255),
   phone: z.string().max(50).optional().nullable(),
+  creditDays: creditDaysSchema,
   isActive: z.boolean().default(true),
   metadata: z
     .object({
@@ -391,11 +420,23 @@ export const supplierCreateSchema = z.object({
     .nullable(),
 });
 
+const isoDateTimeWithSeconds = z.iso.datetime();
+const isoDateTimeToTheMinute = z.iso.datetime({ precision: -1 });
+
+/** Zod 3's `.datetime()`: a UTC (`Z`) timestamp, seconds optional — Zod 4 requires them (#722). */
+const utcDateTimeSchema = z
+  .string()
+  .refine(
+    (v) =>
+      isoDateTimeWithSeconds.safeParse(v).success || isoDateTimeToTheMinute.safeParse(v).success,
+    'Invalid datetime',
+  );
+
 export const fuelPriceSchema = z.object({
-  stationId: z.string().uuid('Invalid station ID'),
-  productId: z.string().uuid('Invalid product ID'),
+  stationId: z.string().guid('Invalid station ID'),
+  productId: z.string().guid('Invalid product ID'),
   price: z.number().positive('Price must be positive'),
-  effectiveFrom: z.string().datetime().optional().nullable(),
+  effectiveFrom: utcDateTimeSchema.optional().nullable(),
 });
 
 export const operatingDayScheduleSchema = z.object({
@@ -519,10 +560,12 @@ const handoverAmountSchema = z.number().finite().nonnegative();
 
 export const attendantHandoverSchema = z
   .object({
-    shiftId: z.string().uuid('Invalid shift ID'),
-    userId: z.string().uuid('Invalid user ID').optional(),
-    duId: z.string().uuid('Invalid DU ID'),
+    shiftId: z.string().guid('Invalid shift ID'),
+    userId: z.string().guid('Invalid user ID').optional(),
+    duId: z.string().guid('Invalid DU ID'),
     cashHandedOver: handoverAmountSchema,
+    /** Note and coin counts behind the handed-over cash. */
+    denominationCount: denominationCountSchema.nullable().optional(),
     /** Cash taken from this Drawer mid-shift (ADR 0005). */
     cashDrops: handoverAmountSchema.optional(),
     cardHandedOver: handoverAmountSchema.optional(),
@@ -530,7 +573,7 @@ export const attendantHandoverSchema = z
     nozzleReadings: z
       .array(
         z.object({
-          nozzleId: z.string().uuid('Invalid nozzle ID'),
+          nozzleId: z.string().guid('Invalid nozzle ID'),
           closingReading: handoverAmountSchema,
           testingVolume: handoverAmountSchema.optional(),
         }),
@@ -539,8 +582,8 @@ export const attendantHandoverSchema = z
     terminalEntries: z
       .array(
         z.object({
-          terminalId: z.string().uuid('Invalid payment terminal ID'),
-          duId: z.string().uuid('Invalid DU ID').nullish(),
+          terminalId: z.string().guid('Invalid payment terminal ID'),
+          duId: z.string().guid('Invalid DU ID').nullish(),
           cardAmount: handoverAmountSchema,
           upiAmount: handoverAmountSchema,
           batchRef: z.string().max(100).nullish(),
@@ -553,8 +596,8 @@ export const attendantHandoverSchema = z
 export type AttendantHandoverInput = z.infer<typeof attendantHandoverSchema>;
 
 export const supplierPaymentSchema = z.object({
-  shiftId: z.string().uuid('Invalid shift ID'),
-  supplierId: z.string().uuid('Invalid supplier ID'),
+  shiftId: z.string().guid('Invalid shift ID'),
+  supplierId: z.string().guid('Invalid supplier ID'),
   amount: z.number().positive('Payment amount must be positive'),
   notes: z.string().max(500).optional().nullable(),
   accountId: z.string().optional().nullable(),
@@ -579,7 +622,7 @@ export const expenseEntryFormSchema = z.object({
   entryDate: entryDateField,
   categoryId: z.string().min(1, 'Category is required'),
   amount: z.coerce
-    .number({ invalid_type_error: 'Amount is required' })
+    .number(invalidTypeError('Amount is required'))
     .positive('Amount must be positive'),
   description: z.string().max(255).optional().default(''),
   /** The money account it is paid from / received into. */
@@ -595,7 +638,7 @@ export const OFFICE_PAYMENT_AMOUNT_MAX = NUMERIC_12_2_MAX;
  * within the column's range and at most 2 decimal places.
  */
 const officePaymentAmountField = z.coerce
-  .number({ invalid_type_error: 'Amount is required' })
+  .number(invalidTypeError('Amount is required'))
   .positive('Amount must be positive')
   .max(OFFICE_PAYMENT_AMOUNT_MAX, 'That is more than a payment can hold.')
   .refine(hasAtMostTwoDecimals, 'Use at most 2 decimal places.');
@@ -648,10 +691,10 @@ export type SupplierPaymentEntryFormValues = z.infer<typeof supplierPaymentEntry
 export const purchaseLineFormSchema = z.object({
   productId: z.string().min(1, 'Product is required'),
   quantity: z.coerce
-    .number({ invalid_type_error: 'Quantity is required' })
+    .number(invalidTypeError('Quantity is required'))
     .positive('Quantity must be positive'),
   unitPrice: z.coerce
-    .number({ invalid_type_error: 'Rate is required' })
+    .number(invalidTypeError('Rate is required'))
     .positive('Rate must be positive'),
   // Fuel invoice lines may capture the supplier's density at 15 °C.
   invoiceDensity: z.union([z.literal(''), z.coerce.number().positive().max(99999.99)]).optional(),
@@ -721,7 +764,7 @@ export const purchaseWithPayNowFormSchemaFor = (
   purchaseEntryFormSchema
     .extend({
       purchaseType: z.enum(['FUEL', 'PRODUCTS']).default('FUEL'),
-      payment: purchasePayNowFormSchema.default({}),
+      payment: purchasePayNowFormSchema.prefault({}),
     })
     .superRefine((data, ctx) => {
       const message = mixedPurchaseError(data.lines, isFuelProduct);
@@ -764,10 +807,10 @@ export type PurchaseWithPayNowFormValues = z.infer<
 export const merchandiseSaleLineFormSchema = z.object({
   productId: z.string().min(1, 'Product is required'),
   quantity: z.coerce
-    .number({ invalid_type_error: 'Quantity is required' })
+    .number(invalidTypeError('Quantity is required'))
     .positive('Quantity must be positive'),
   unitPrice: z.coerce
-    .number({ invalid_type_error: 'Unit price is required' })
+    .number(invalidTypeError('Unit price is required'))
     .nonnegative('Unit price must be non-negative'),
 });
 export type MerchandiseSaleLineFormValues = z.infer<typeof merchandiseSaleLineFormSchema>;

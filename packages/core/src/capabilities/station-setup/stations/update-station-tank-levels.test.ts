@@ -29,11 +29,82 @@ const station = (settings: Record<string, unknown> = {}): Station => ({
   updatedAt: '',
 });
 
+describe('UpdateStation tank variance limit (#684)', () => {
+  it.each(['Owner', 'Manager'])('lets a %s change it and records the change', async (role) => {
+    const { repo, store, useCase } = harness();
+    const result = await useCase.execute(
+      { id: 'st-1', settings: { stock_variance_tolerance_pct: 0.25 } },
+      ctx(role),
+    );
+    expect(result.success).toBe(true);
+    expect(repo.saved[0]?.settings.stock_variance_tolerance_pct).toBe(0.25);
+    expect(store.events[0]?.payload).toMatchObject({
+      stationId: 'st-1',
+      stockVarianceTolerancePct: { before: 0.5, after: 0.25 },
+    });
+  });
+
+  it.each(['Accountant', 'Staff', 'Attendant'])(
+    'refuses a change by %s without saving',
+    async (role) => {
+      const { repo, store, useCase } = harness();
+      const result = await useCase.execute(
+        { id: 'st-1', settings: { stock_variance_tolerance_pct: 1 } },
+        ctx(role),
+      );
+      expect(result.success).toBe(false);
+      if (!result.success) expect(result.error.code).toBe('FORBIDDEN');
+      expect(repo.saved).toHaveLength(0);
+      expect(store.events).toHaveLength(0);
+    },
+  );
+
+  it('lets system actors change it', async () => {
+    const { useCase } = harness();
+    expect(
+      (await useCase.execute({ id: 'st-1', settings: { stock_variance_tolerance_pct: 1 } }, ctx()))
+        .success,
+    ).toBe(true);
+  });
+
+  it.each([-0.1, 5.01, 0.005, 'abc', null])('rejects invalid limit %s', async (value) => {
+    const { repo, useCase } = harness();
+    const result = await useCase.execute(
+      { id: 'st-1', settings: { stock_variance_tolerance_pct: value } },
+      ctx('Owner'),
+    );
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.code).toBe('VALIDATION_ERROR');
+    expect(repo.saved).toHaveLength(0);
+  });
+
+  it('leaves untouched and equal limits alone for a user without the permission', async () => {
+    const { repo, store, useCase } = harness({ stock_variance_tolerance_pct: 1 });
+    expect(
+      (await useCase.execute({ id: 'st-1', settings: { fuel_brand: 'IOCL' } }, ctx('Accountant')))
+        .success,
+    ).toBe(true);
+    expect(repo.saved[0]?.settings.stock_variance_tolerance_pct).toBe(1);
+    expect(store.events[0]?.payload).toEqual({ stationId: 'st-1' });
+    expect(
+      (
+        await useCase.execute(
+          { id: 'st-1', settings: { stock_variance_tolerance_pct: 1 } },
+          ctx('Accountant'),
+        )
+      ).success,
+    ).toBe(true);
+  });
+});
+
 class Repo {
   saved: Station[] = [];
   constructor(readonly row: Station) {}
-  async findById(id: string) {
-    return id === this.row.id ? this.row : null;
+  async findById(id: string, organizationId: string) {
+    return id === this.row.id && organizationId === this.row.organizationId ? this.row : null;
+  }
+  async lockForUpdate(id: string, organizationId: string) {
+    return this.findById(id, organizationId);
   }
   async save(s: Station) {
     this.saved.push(s);
@@ -126,9 +197,39 @@ describe('UpdateStation tank-level thresholds (#520)', () => {
 
   it('refuses removing the thresholds without the right', async () => {
     const { useCase } = harness({ tankLevels: thresholds });
-    const result = await useCase.execute({ id: 'st-1', settings: {} }, ctx('Staff'));
+    const result = await useCase.execute(
+      { id: 'st-1', settings: { tankLevels: null } },
+      ctx('Staff'),
+    );
     expect(result.success).toBe(false);
     if (!result.success) expect(result.error.code).toBe('FORBIDDEN');
+  });
+
+  it('a partial General save preserves omitted tank rules without requiring their permission (#716)', async () => {
+    const stored = {
+      tankLevels: thresholds,
+      stock_variance_tolerance_pct: 1.5,
+      shift_grace_minutes: 15,
+    };
+    const { repo, useCase } = harness(stored);
+    const result = await useCase.execute(
+      {
+        id: 'st-1',
+        settings: {
+          shift_grace_minutes: 30,
+          timezone: 'Asia/Kolkata',
+          business_day_starts_at: '06:00',
+        },
+      },
+      ctx('Manager', ['station.manage']),
+    );
+    expect(result.success).toBe(true);
+    expect(repo.saved[0]?.settings).toEqual({
+      ...stored,
+      shift_grace_minutes: 30,
+      timezone: 'Asia/Kolkata',
+      business_day_starts_at: '06:00',
+    });
   });
 
   it('rejects thresholds where critical is not below low', async () => {

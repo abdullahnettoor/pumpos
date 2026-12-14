@@ -10,34 +10,57 @@ export interface ApiTarget {
   id: string;
   label: string;
   url: string;
+  /** Supabase project URL whose JWTs this target's API verifies. */
+  supabaseUrl: string;
+  /** Public publishable/anon key for `supabaseUrl`. */
+  supabaseAnonKey: string;
   /** Production targets get the loud treatment in the UI. */
   production: boolean;
 }
 
-export const API_TARGETS: ApiTarget[] = [
-  { id: 'local', label: 'Local', url: 'http://localhost:8787', production: false },
-  {
-    id: 'dev',
-    label: 'Dev',
-    url: 'https://api.pumpos.abdullahnettoor.com',
-    production: false,
-  },
-  { id: 'prod', label: 'Production', url: 'https://api.pumpos.app', production: true },
-];
-
-/**
- * Both environments authenticate against the same Supabase project (see
- * `apps/api/wrangler.toml`), so the sign-in config is target-independent.
- * Defaults match the anon client in `@pump/ui`; override per machine via env.
- */
-export const SUPABASE_URL = (
+const DEV_SUPABASE_URL = (
   (import.meta.env.VITE_SUPABASE_URL as string | undefined) ??
   'https://gpfqiesflrpmndhkfvhg.supabase.co'
 ).replace(/\/$/, '');
 
-export const SUPABASE_ANON_KEY =
+const DEV_SUPABASE_ANON_KEY =
   (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ??
   'sb_publishable_mMyWNusxZtScUxjTOD9fVA_ViTJ5Gvg';
+
+const PROD_SUPABASE_URL = (
+  (import.meta.env.VITE_PROD_SUPABASE_URL as string | undefined) ??
+  'https://yodquybyvvamxjuupzwh.supabase.co'
+).replace(/\/$/, '');
+
+const PROD_SUPABASE_ANON_KEY =
+  (import.meta.env.VITE_PROD_SUPABASE_PUBLISHABLE_KEY as string | undefined) ?? '';
+
+export const API_TARGETS: ApiTarget[] = [
+  {
+    id: 'local',
+    label: 'Local',
+    url: 'http://localhost:8787',
+    supabaseUrl: DEV_SUPABASE_URL,
+    supabaseAnonKey: DEV_SUPABASE_ANON_KEY,
+    production: false,
+  },
+  {
+    id: 'dev',
+    label: 'Dev',
+    url: 'https://api.pumpos.abdullahnettoor.com',
+    supabaseUrl: DEV_SUPABASE_URL,
+    supabaseAnonKey: DEV_SUPABASE_ANON_KEY,
+    production: false,
+  },
+  {
+    id: 'prod',
+    label: 'Production',
+    url: 'https://api.pumpos.app',
+    supabaseUrl: PROD_SUPABASE_URL,
+    supabaseAnonKey: PROD_SUPABASE_ANON_KEY,
+    production: true,
+  },
+];
 
 const TARGET_STORAGE_KEY = 'pumpos.platform.target';
 

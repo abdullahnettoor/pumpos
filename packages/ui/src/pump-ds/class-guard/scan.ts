@@ -7,6 +7,8 @@
  * the rules can be tested on fixtures. The ratchet that compares the counts to
  * the committed allow-list lives in `ratchet.ts`.
  */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 export const RULES = [
@@ -14,8 +16,12 @@ export const RULES = [
   'undefined-var',
   'raw-color',
   'palette-class',
+  'untokenized-depth',
+  'inline-style',
   'fill-text-pair',
   'small-text',
+  'off-scale-text',
+  'mono-weight',
 ] as const;
 export type Rule = (typeof RULES)[number];
 export type Findings = Record<Rule, string[]>;
@@ -39,6 +45,8 @@ export interface ScanContext {
   plainClasses?: ReadonlySet<string>;
   /** Every `--name` defined anywhere (CSS files, `@theme`, inline `'--x':` props). */
   definedVars?: ReadonlySet<string>;
+  /** Classes that set the mono family for `mono-weight` (default `font-mono`; mobile adds `num`). */
+  monoClasses?: readonly string[];
 }
 
 /** Classes that intentionally generate no CSS. */
@@ -77,14 +85,61 @@ export function isSmallTextUtility(utility: string): boolean {
   if (utility === 'text-2xs') return true;
   const m = ARBITRARY_SIZE.exec(utility);
   if (!m) return false;
-  const px = Number(m[1]) * (m[2] === 'rem' ? 16 : 1);
-  return px < MIN_TEXT_PX;
+  return lengthPx(m[1], m[2]) < MIN_TEXT_PX;
+}
+/** A length's number and unit (`'11'`, `'px'` / `'0.6'`, `'rem'`) as px. */
+function lengthPx(num: string, unit: string): number {
+  return Number(num) * (unit === 'rem' ? 16 : 1);
+}
+
+/** Typography keys with this prefix are mobile-only (DESIGN.md "Mobile-only type"). */
+export const MOBILE_ONLY_PREFIX = 'mobile-';
+
+/**
+ * Every `fontSize` (px) under `typography:` in DESIGN.md's front matter, so the
+ * scale cannot drift. Examples in the document body are ignored; a missing or
+ * empty block throws rather than letting every size through. Keys starting
+ * `mobile-` are the mobile app's own sizes: only `platform: 'mobile'` includes
+ * them, so the desktop scale never widens to 22 or 30px.
+ */
+export function readTypeScale(
+  markdown: string,
+  platform: 'desktop' | 'mobile' = 'desktop',
+): Set<number> {
+  const front = /^---\n([\s\S]*?)\n---\n/.exec(markdown)?.[1];
+  const block = front && /^typography:\n((?:[ \t]+.*\n?)*)/m.exec(front)?.[1];
+  const sizes: number[] = [];
+  let key = '';
+  for (const line of (block ?? '').split('\n')) {
+    const k = /^ {1,4}([\w-]+):\s*$/.exec(line);
+    if (k) key = k[1];
+    const m = /^\s+fontSize:\s*(\d*\.?\d+)px\s*$/.exec(line);
+    if (m && (platform === 'mobile' || !key.startsWith(MOBILE_ONLY_PREFIX)))
+      sizes.push(Number(m[1]));
+  }
+  if (sizes.length === 0) throw new Error('DESIGN.md front matter has no typography fontSize');
+  return new Set(sizes);
+}
+const TYPE_SCALE_PX = readTypeScale(
+  readFileSync(fileURLToPath(new URL('../../../../../DESIGN.md', import.meta.url)), 'utf8'),
+);
+
+/**
+ * `text-[Npx]` at or above the 12px floor whose size is not a DESIGN.md
+ * typography `fontSize` (#700). The 10px table header is a `small-text`
+ * allow-list entry, not handled here.
+ */
+export function isOffScaleTextUtility(utility: string): boolean {
+  const m = ARBITRARY_SIZE.exec(utility);
+  if (!m) return false;
+  const px = lengthPx(m[1], m[2]);
+  return px >= MIN_TEXT_PX && !TYPE_SCALE_PX.has(px);
 }
 /** A px/rem length under 12px, as px, or null (`'11px'`, `'0.6rem'`). */
 function smallLength(value: string): number | null {
   const m = /^(\d*\.?\d+)(px|rem)$/.exec(value.trim());
   if (!m) return null;
-  const px = Number(m[1]) * (m[2] === 'rem' ? 16 : 1);
+  const px = lengthPx(m[1], m[2]);
   return px < MIN_TEXT_PX ? px : null;
 }
 
@@ -162,6 +217,95 @@ export function scanCssSmallText(text: string): string[] {
   return out;
 }
 
+/**
+ * Only Geist Mono 400/500 ship, so `font-mono` with a 600+ weight gets a
+ * browser-faked bold (#701). One entry per offending class string.
+ */
+const HEAVY_WEIGHT = /^font-(semibold|bold|extrabold|black)$/;
+export function findMonoWeightMismatches(
+  classString: string,
+  monoClasses: readonly string[] = ['font-mono'],
+): string[] {
+  const utilities = plainTokens(classString).map((t) => utilityOf(t).utility);
+  const heavy = utilities.find((u) => HEAVY_WEIGHT.test(u));
+  const mono = monoClasses.find((c) => utilities.includes(c));
+  return mono && heavy ? [`${mono} + ${heavy}`] : [];
+}
+
+const unwrap = (e: ts.Expression): ts.Expression =>
+  ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isParenthesizedExpression(e)
+    ? unwrap(e.expression)
+    : e;
+
+/**
+ * The `fontFamily` / `fontWeight` a style object ends up with, in declaration
+ * order (the last property wins, spreads included). Same-file const spreads
+ * resolve recursively. A value is `null` when unknown: an unresolvable spread
+ * (imported const, function call, parameter) may set either property, so
+ * nothing before it counts and the guard stays quiet rather than guess.
+ */
+type StyleProps = { fontFamily?: string | null; fontWeight?: string | null };
+function effectiveStyle(
+  obj: ts.ObjectLiteralExpression,
+  consts: ReadonlyMap<string, ts.Expression>,
+  seen: ReadonlySet<string> = new Set(),
+): StyleProps {
+  const out: StyleProps = {};
+  for (const p of obj.properties) {
+    if (ts.isSpreadAssignment(p)) {
+      const arg = unwrap(p.expression);
+      const init = ts.isIdentifier(arg) && !seen.has(arg.text) ? consts.get(arg.text) : undefined;
+      const inner = init && unwrap(init);
+      if (inner && ts.isObjectLiteralExpression(inner))
+        Object.assign(
+          out,
+          effectiveStyle(inner, consts, new Set([...seen, (arg as ts.Identifier).text])),
+        );
+      else Object.assign(out, { fontFamily: null, fontWeight: null });
+    } else if (ts.isPropertyAssignment(p)) {
+      const name = propertyName(p.name);
+      if (name === 'fontFamily' || name === 'fontWeight')
+        out[name] = unwrap(p.initializer).getText();
+    }
+  }
+  return out;
+}
+
+/**
+ * A style object whose effective `fontFamily` is mono and `fontWeight` is 600+
+ * (`fontFamily: 'var(--font-mono)', fontWeight: 700`). Returns the weight.
+ */
+function inlineMonoHeavyWeight(
+  obj: ts.ObjectLiteralExpression,
+  consts: ReadonlyMap<string, ts.Expression>,
+): string | null {
+  const { fontFamily, fontWeight } = effectiveStyle(obj, consts);
+  if (!fontFamily || !/mono/i.test(fontFamily) || !fontWeight) return null;
+  return heavyWeight(fontWeight) ?? null;
+}
+function heavyWeight(text: string): string | undefined {
+  const n = Number(text.replace(/['"]/g, ''));
+  if (Number.isFinite(n) ? n >= 600 : /^['"](bold|bolder)['"]$/.test(text)) return text;
+  return undefined;
+}
+
+/**
+ * CSS rules that set the mono family and a weight of 600 or more
+ * (`font-family: var(--font-mono)` with `font-weight: 600`).
+ */
+export function scanCssMonoWeight(text: string): string[] {
+  const body = text.replace(/\/\*[\s\S]*?\*\//g, '');
+  const out: string[] = [];
+  for (const m of body.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const decls = m[2];
+    if (!/font-family\s*:[^;]*mono/i.test(decls)) continue;
+    const w = /(?<![\w-])font-weight\s*:\s*(\d+|bold|bolder)\b/.exec(decls);
+    if (w && (/^\D/.test(w[1]) || Number(w[1]) >= 600))
+      out.push(`${m[1].trim()}: font-weight ${w[1]}`);
+  }
+  return out;
+}
+
 const COLOR_UTILITY = /^(bg|text|border|divide|ring|from|to|via|fill|stroke|shadow|outline)-/;
 /**
  * A Tailwind variant prefix: `hover:`, `md:`, `group-hover:`, `data-[state=open]:`,
@@ -196,7 +340,12 @@ export function utilityOf(token: string): { variant: string; utility: string } {
 /** A token with a utility prefix: a colour utility, a palette class, or a variant. */
 const hasUtilityPrefix = (t: string) => {
   const { utility } = utilityOf(t);
-  return VARIANT_PREFIX.test(t) || COLOR_UTILITY.test(utility) || PALETTE_CLASS.test(utility);
+  return (
+    VARIANT_PREFIX.test(t) ||
+    COLOR_UTILITY.test(utility) ||
+    PALETTE_CLASS.test(utility) ||
+    /^(rounded|shadow)-/.test(utility)
+  );
 };
 
 /**
@@ -423,8 +572,12 @@ export function scanSource(text: string, fileName: string, ctx: ScanContext): Sc
     'undefined-var': [],
     'raw-color': [],
     'palette-class': [],
+    'untokenized-depth': [],
+    'inline-style': [],
     'fill-text-pair': [],
     'small-text': [],
+    'off-scale-text': [],
+    'mono-weight': [],
     'side-only-dash': [],
     'quoted-interpolation': [],
   };
@@ -461,7 +614,15 @@ export function scanSource(text: string, fileName: string, ctx: ScanContext): Sc
         if (ts.isStringLiteral(node.initializer) && node.initializer.text.includes('${'))
           findings['quoted-interpolation'].push(node.initializer.text);
       }
-      if (name === 'style') collectInto(node.initializer, styleLits);
+      if (name === 'style') {
+        collectInto(node.initializer, styleLits);
+        if (
+          ts.isJsxExpression(node.initializer) &&
+          node.initializer.expression &&
+          ts.isObjectLiteralExpression(node.initializer.expression)
+        )
+          findings['inline-style'].push(node.initializer.expression.getText(sf));
+      }
     } else if (
       ts.isCallExpression(node) &&
       ts.isIdentifier(node.expression) &&
@@ -510,7 +671,14 @@ export function scanSource(text: string, fileName: string, ctx: ScanContext): Sc
     for (const token of classTokens(lit)) {
       if (!looksLikeClass(token) || !checkable(token)) continue;
       if (RAW_COLOR.test(token)) findings['raw-color'].push(token);
+      if (
+        /^(rounded-(sm|md|lg|xl)|rounded-\[\d*\.?\d+px\]|shadow-(sm|md|lg))$/.test(
+          utilityOf(token).utility,
+        )
+      )
+        findings['untokenized-depth'].push(token);
       if (isSmallTextUtility(utilityOf(token).utility)) findings['small-text'].push(token);
+      if (isOffScaleTextUtility(utilityOf(token).utility)) findings['off-scale-text'].push(token);
       if (PALETTE_CLASS.test(utilityOf(token).utility)) {
         findings['palette-class'].push(token);
         continue;
@@ -520,6 +688,7 @@ export function scanSource(text: string, fileName: string, ctx: ScanContext): Sc
       if (!ctx.generates(token)) findings['dead-class'].push(token);
     }
     findings['fill-text-pair'].push(...findFillTextMismatches(fullText(lit)));
+    findings['mono-weight'].push(...findMonoWeightMismatches(fullText(lit), ctx.monoClasses));
   }
 
   // Pairs split across strings (`${ok ? 'bg-brand' : 'bg-danger-fg'} text-on-brand`,
@@ -527,14 +696,33 @@ export function scanSource(text: string, fileName: string, ctx: ScanContext): Sc
   // class strings it can produce. A mismatch already counted on one of the
   // literals it read is not counted again.
   const consts = constInitializers(sf);
+  const inlineMono = (node: ts.Node) => {
+    if (ts.isObjectLiteralExpression(node)) {
+      const w = inlineMonoHeavyWeight(node, consts);
+      if (w) findings['mono-weight'].push(`style: fontFamily mono + fontWeight ${w}`);
+    }
+    ts.forEachChild(node, inlineMono);
+  };
+  // react-pdf has its own font files (Courier), not the Geist faces.
+  if (!pdfNames.size) inlineMono(sf);
+  /** Mismatches across a root's variants, minus those a single literal already counted. */
+  const splitFindings = (
+    variants: string[],
+    touched: Set<ts.Node>,
+    find: (classString: string) => string[],
+  ): string[] => {
+    const combined = new Set(variants.flatMap(find));
+    for (const lit of touched)
+      for (const m of find(fullText(knownLiteral(lit)))) combined.delete(m);
+    return [...combined];
+  };
   for (const root of classRoots) {
     const touched = new Set<ts.Node>();
-    const combined = new Set(
-      classVariants(root, consts, touched).flatMap((v) => findFillTextMismatches(v)),
+    const variants = classVariants(root, consts, touched);
+    findings['fill-text-pair'].push(...splitFindings(variants, touched, findFillTextMismatches));
+    findings['mono-weight'].push(
+      ...splitFindings(variants, touched, (c) => findMonoWeightMismatches(c, ctx.monoClasses)),
     );
-    for (const lit of touched)
-      for (const m of findFillTextMismatches(fullText(knownLiteral(lit)))) combined.delete(m);
-    findings['fill-text-pair'].push(...combined);
   }
 
   // Raw colours anywhere else: style values, constants, ternaries, SVG

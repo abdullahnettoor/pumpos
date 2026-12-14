@@ -47,6 +47,9 @@ const SupplierForm: React.FC<Omit<SupplierFormDrawerProps, 'isOpen'>> = ({
   const toast = useToast();
   const [name, setName] = useState(() => editingSupplier?.name || '');
   const [phone, setPhone] = useState(() => editingSupplier?.phone || '');
+  const [creditDays, setCreditDays] = useState(() =>
+    editingSupplier?.creditDays == null ? '' : String(editingSupplier.creditDays),
+  );
   const [isActive, setIsActive] = useState(() =>
     editingSupplier ? editingSupplier.isActive : true,
   );
@@ -77,6 +80,7 @@ const SupplierForm: React.FC<Omit<SupplierFormDrawerProps, 'isOpen'>> = ({
       const payload = {
         name: name.trim(),
         phone: phone || null,
+        creditDays: creditDays === '' ? null : Number(creditDays),
         isActive,
         metadata: {
           gstin: gstin || null,
@@ -135,6 +139,18 @@ const SupplierForm: React.FC<Omit<SupplierFormDrawerProps, 'isOpen'>> = ({
           onChange={(e) => setPhone(e.target.value)}
           disabled={submitting}
           placeholder="e.g. +91 9900…"
+        />
+      </Field>
+
+      <Field label="Credit days" hint="Due date = purchase date + days">
+        <TextInput
+          type="number"
+          min="0"
+          step="1"
+          value={creditDays}
+          onChange={(e) => setCreditDays(e.target.value)}
+          disabled={submitting}
+          placeholder="30"
         />
       </Field>
 

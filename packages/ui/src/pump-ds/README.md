@@ -18,10 +18,11 @@ one thing it decides, so a page never decides it again.
 | **KPI tiles**           | `kpi` (`KpiTile`, `KpiStrip`, `TileSection`)                                                                                  | At most 4 tiles (`MAX_KPI_TILES`). Periods (#604): a balance (`scope="now"`) is never labelled; when every tile shares one period (Today, This shift, Oct) the strip names it once (`KpiStrip` `scope`), except under a range control, which already names it. The words "In range" never appear: a strip that must state a range shows it (`scope={{ range }}` → `1–15 Oct 2026`, `formatCalendarRange`); a tile carries its own chip only on a strip whose tiles cover different periods. Figures are plain; colour comes only from `alert` (red and amber mean a problem). A ledger's tile never repeats its table's total (Reports pages may). |
 | **Data Section**        | `data-section` (`DataSection`)                                                                                                | A region that loads its own data: skeleton, refused, "Couldn't load … · Retry", empty, content. See rule 6 below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | **Status vocabulary**   | `chip` (`StatusChip`, `VarianceChip`, `STATUS_MAP`)                                                                           | Every status word, its icon and its tone, from one map; variance through `VarianceChip` and the one balanced rule (`isBalancedVariance`). Never colour a status by hand.                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| **Table**               | `table` (`InteractiveTable`, `GroupedTable`), `statement-table` (`StatementTable`)                                            | One `TableColumn<T>[]` for all three. `InteractiveTable` sorts and selects; `GroupedTable` groups rows under header rows; `StatementTable` is the compact read-only table a report is made of. Total rows, stored totals and custom total cells (`cells` / `texts`): see **Tables** below.                                                                                                                                                                                                                                                                                                                                                         |
+| **Table**               | `table` (`InteractiveTable`, `GroupedTable`), `statement-table` (`StatementTable`)                                            | One `TableColumn<T>[]` for all three. `InteractiveTable` sorts and selects; `GroupedTable` groups rows under header rows; `StatementTable` is print-like and reserved for statements/DSR, not the default report-tab table. Report tabs use `<section className="flex flex-col gap-2"><SectionHeader /><Panel flush><InteractiveTable bare dense /></Panel></section>` (or `GroupedTable`). Total rows, stored totals and custom total cells (`cells` / `texts`): see **Tables** below.                                                                                                                                                            |
 | **Statement**           | `statement/` (`StatementView`, `buildLedgerStatement`, `statementDocProps`)                                                   | Every ledger (customer, supplier, cash, bank, a Daily Cash Book account): adapter → `buildLedgerStatement` → `statementLines` → the screen or the PDF, so both read the same rows, opening and closing.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | **Tank gauge**          | `tank-gauge` (`TankGauge`)                                                                                                    | One tank's level: the stock as the headline (`13,000 L`, kg for CNG) over `of 20,000 L · 65%` (`stockOfCapacity`), and days of cover. The tone comes from the station's tank levels (`deriveTankLevel` + `resolveTankLevelSettings`); the gauge never picks a threshold.                                                                                                                                                                                                                                                                                                                                                                           |
 | **Density display**     | `density` (`DensityReading`, `deriveDensityState`, `formatDensityReading`)                                                    | One fuel's density at 15 °C, the observed value, change vs yesterday, a sparkline and the "Unexplained jump" / "Not recorded" chips; identical on the Dashboard and Inventory.                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| **Charts**              | `chart` (`ChartContainer`, `ChartTooltip`, `ChartTooltipContent`, `ChartTypeSwitch`, `VarianceChart`, `TrendChart`)           | Recharts report figures: `VarianceChart` for daily variance (line or bar, defaulting to line) with a cumulative line and abnormal-day bands (stock statement, tank variation), `TrendChart` for multi-series line/bar charts (defaulting to line) with crosshair tooltip and legend (debtors vs payables). Axis numbers use mono/tabular figures and PumpOS CSS tokens. Charts accept `height` and `className`, include a compact Line / Bar `SegmentedControl` switcher, and are lazy-loaded from report call sites. React-PDF charts remain separate.                                                                                            |
 | **Office Record entry** | `office-records/` (`OfficeRecordDrawer`, `officeRecordRequest`)                                                               | The one drawer that records an expense, income, collection, purchase or supplier payment, from a page, the New menu, a statement or Shifts: a form per kind, a live preview, and a pinned footer.                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | **Keyed save**          | `office-records/useKeyedSave.ts`, `office-records/submitKeys.ts` (`useKeyedSave`, `sendKeyed`, `officeSubmitKeys`)            | Every mutation's Idempotency-Key. `useKeyedSave('<route>:<record>')` in a form (one key per mounted form); `sendKeyed(officeSubmitKeys.session(scope), body, send)` outside a component. An unknown outcome keeps the key, so saving again cannot record twice.                                                                                                                                                                                                                                                                                                                                                                                    |
 | **Skeleton, Spinner**   | `skeleton` (`Skeleton`, `SkeletonGrid`), `spinner` (`Spinner`)                                                                | Placeholders shaped like the content. `SkeletonGrid` only while a whole page's shape is unknown; a spinner only on the boot screen and inside a busy `Button`. Both hold still under reduced motion.                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -52,7 +53,7 @@ one thing it decides, so a page never decides it again.
    with our naming, our tokens, and our a11y contract. Do not ship an
    anonymous `Calendar4` or `Browser2` into product screens.
 
-5. **Naming maps to the domain, not the catalog.** `BusinessDayPill`, not
+5. **Naming maps to the domain, not the catalog.** `BusinessDayChip`, not
    `DatePill4`. `StatusChip`, not `Badge12`.
 
 6. **Never show an empty state for a failed query.** "No expenses yet" when
@@ -92,6 +93,10 @@ one thing it decides, so a page never decides it again.
    a gauge's fill height, a grid's column count. Positioning a new popover?
    Use `useAnchoredPopover` (placement, flip, follow on scroll, dismiss on a
    press outside); never hand-roll another `getBoundingClientRect` placer.
+   The class guard's `inline-style` rule counts JSX `style={{…}}` objects per
+   source file, including computed values, against the committed allow-list.
+   Remaining counts are a migration ceiling, not permission for static looks.
+   New objects fail; removals require `test:classes:update` to lower the ceiling.
 
 8. **Tooltips need the one `TooltipProvider`.** Each app mounts it once around
    the app (next to `ToastProvider`), and `renderWithProviders` does in tests.
@@ -109,8 +114,12 @@ one thing it decides, so a page never decides it again.
   `StatementTable` (screen and print).
 - **Money and qty cells** are right-aligned mono with tabular digits, at
   regular weight. Only the total row is semibold, so it stands out from the
-  figures above it. Don't set `emphasis` on a column that has a total row.
+  figures above it; its mono figures stay at 500, since no 600 face ships. Don't set `emphasis` on a column that has a total row.
 - **Dates** are sans with tabular digits.
+- **Report filters** sit above report content, outside an outer `Panel`, with
+  `gap-4` before the first section. Single-day filters use `DatePickerButton`.
+- **Integer counts** use `kind: 'text'` or an explicit `cell` formatter; they
+  must not use `kind: 'qty'`, which applies quantity units.
 - **Quantities** take their unit's decimals (2 for litres). Only meter
   readings take 3 (`decimals: 3`), and they set `total: false`.
 - **Total row.** Money adds up in paise. An empty cell adds nothing. A broken
@@ -159,23 +168,48 @@ with that Drawer's status and button in the header.
 `classGuard.test.ts` scans every source file in `packages/ui/src` (tests
 excluded) and counts, per file:
 
-| Rule             | Flags                                                                                |
-| ---------------- | ------------------------------------------------------------------------------------ |
-| `dead-class`     | Tailwind classes that generate no CSS (`bg-line`, `text-accent`)                     |
-| `undefined-var`  | `var(--x)` where `--x` is defined nowhere                                            |
-| `raw-color`      | hex / `rgb(a)` / `hsl(a)` in **any** string literal (see below)                      |
-| `palette-class`  | Tailwind's default palette (`text-gray-500`, `bg-blue-600`, `text-white`)            |
-| `fill-text-pair` | a solid fill with the wrong `text-on-*` (`bg-danger-fg text-on-brand`, `hover:` too) |
+| Rule                | Flags                                                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `dead-class`        | Tailwind classes that generate no CSS (`bg-line`, `text-accent`)                                                              |
+| `undefined-var`     | `var(--x)` where `--x` is defined nowhere                                                                                     |
+| `raw-color`         | hex / `rgb(a)` / `hsl(a)` in **any** string literal (see below)                                                               |
+| `palette-class`     | Tailwind's default palette (`text-gray-500`, `bg-blue-600`, `text-white`)                                                     |
+| `untokenized-depth` | Default radii (`rounded-sm/md/lg/xl`), pixel radii (`rounded-[6px]`), default shadows (`shadow-sm/md/lg`), including variants |
+| `inline-style`      | JSX `style={{…}}` objects, including runtime coordinates and sizes; per-file counts may only decrease                         |
+| `fill-text-pair`    | a solid fill with the wrong `text-on-*` (`bg-danger-fg text-on-brand`, `hover:` too)                                          |
+| `off-scale-text`    | an arbitrary `text-[Npx]` not on the DESIGN.md type scale (see below)                                                         |
+| `mono-weight`       | a mono figure at 600+ (only Geist Mono 400/500 ship; see below)                                                               |
 
 **What counts as a class string.** `className` / `class` values and every
 argument of `cn()`, `clsx()`, `twMerge()`, `cva()`, `cx()`. Any other string
 (a class map like `TONE = { warn: '…' }`, a `labelClassName="…"` prop) counts
 when every token is class-shaped (no capitals or trailing punctuation outside
 `[…]`) and at least one token has a utility prefix: a colour utility
-(`bg-`, `text-`, `border-`, …), a palette class, or a Tailwind variant
+(`bg-`, `text-`, `border-`, …), a `rounded-` or `shadow-` prefix, a palette class, or a Tailwind variant
 (`hover:`, `md:`, `data-[…]:`). Whether the tokens compile does not matter, so
 a map of dead tokens is still checked. Copy (`'Shift closed: text-only'`) and
 storage keys (`'pumpos:pending-stock-count'`) are not class strings.
+
+**Untokenized depth.** Default and pixel radii and default shadows are rejected,
+even in class maps or variant-prefixed strings. Use `rounded-button`,
+`rounded-input`, `rounded-card`, `rounded-drawer`, `rounded-chip` or
+`rounded-tooltip`, and the `shadow-(--shadow-*)` token for the floating layer.
+
+**Mono weight.** Only Geist Mono 400/500 ship, so mono at 600+ is a faked
+bold. The rule flags `font-mono` with `font-semibold`/`font-bold`/`font-extrabold`/`font-black`
+on one element (also across `cn()` arguments and variants), CSS rules that set
+the mono family with a weight of 600 or more, and style objects whose effective
+`fontFamily` is mono and `fontWeight` 600+ (last property wins; same-file
+spreads resolve recursively; an unresolvable spread stays quiet). react-pdf
+files are exempt (own fonts). `ScanContext.monoClasses` lists the classes that
+count as mono: default `['font-mono']`; mobile passes `['font-mono', 'num']`.
+A list you pass replaces the default, so include `font-mono`.
+
+**Inline styles.** Every JSX style object literal counts, including computed
+positions/sizes and PDF objects; forwarded `style={style}` props do not. The
+recorded counts are a migration ceiling, not approval for static looks. Both
+`test:classes:update` and `test:classes:baseline` can only lower this rule: neither
+can raise an existing file's count or add a new file. New objects must be removed.
 
 **Raw colours.** A hex, `rgb()`/`rgba()` or `hsl()`/`hsla()` in any string
 literal in a `.ts`/`.tsx` source counts: classes, style props, constants
@@ -198,6 +232,11 @@ prop of an element imported from `@react-pdf/renderer`): it is a print scale in
 points. An HTML element in a PDF-importing file still counts. Use
 `text-[12px]` for captions, chips, counts and kbd hints.
 
+**Off-scale text (#700).** An arbitrary `text-[Npx]` / `text-[Nrem]` at 12px or
+more must be a `fontSize` from DESIGN.md's front-matter `typography` block
+(read at test time, so the scale cannot drift). `text-[12.5px]`,
+`text-[16px]` and `text-[17px]` count; `text-[13px]` does not.
+
 Plain CSS classes defined in `index.css` are allowed.
 
 ```sh
@@ -214,9 +253,9 @@ The list holds documented exceptions and nothing else:
 `theme/config.ts` keeps the canvas colour as literal hex (`THEME_COLORS`),
 because the pre-paint script sets `<meta name="theme-color">` before any CSS
 loads; `theme/tokens.test.ts` keeps it equal to `--bg-canvas`. Under
-`small-text`, the two 10px table-header constants (`table/columns.tsx`
-`HEADER`, `primitives/DataTable.tsx` `HEADER_CLASS`) are the only lasting
-entries. The fill/text pair rule has no entries. Any new entry needs the same: a reason in
+`small-text`, the shared 10px table-header constant (`table/columns.tsx`
+`HEADER`, also used by `DataTable`) is the only lasting entry. The
+off-scale-text and fill/text pair rules have no entries. Any new entry needs the same: a reason in
 `classGuard.test.ts` and a test that keeps the literal in step.
 
 **Lowering an entry.** After fixing violations, run `test:classes:update` and
@@ -227,7 +266,7 @@ re-run the command on the merged branch.
 
 **Rebaselining (one-off only).** `npm run test:classes:baseline -w @pump/ui`
 rewrites `allowlist.json` from the current counts, so it can raise entries and
-add files. It exists for a deliberate one-off reset (as after the wave-1 merge
+add files, **except `inline-style`, which can only decrease**. It exists for a deliberate one-off reset (as after the wave-1 merge
 in #517), reviewed file by file in its PR. Normal PRs never run it: they fix
 new violations and use the lower-only `test:classes:update`.
 

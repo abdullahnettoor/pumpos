@@ -77,11 +77,11 @@ const handoverFormSchema = z.object({
   cardHandedOver: z.coerce.number().nonnegative('Card Swipe total must be non-negative'),
   upiHandedOver: z.coerce.number().nonnegative('UPI QR total must be non-negative'),
   nozzleReadings: z.record(
-    z.string().uuid(),
+    z.string().guid(),
     z.coerce.number().nonnegative('Reading must be non-negative'),
   ),
   nozzleTesting: z.record(
-    z.string().uuid(),
+    z.string().guid(),
     z.coerce.number().nonnegative('Testing quantity must be non-negative'),
   ),
   terminalCard: z.record(z.string(), z.coerce.number().nonnegative()).optional(),
@@ -196,7 +196,7 @@ const ReconLine: React.FC<{
     )}
   >
     <dt className="flex items-center gap-1.5">{label}</dt>
-    <dd className="font-mono tabular-nums">{value}</dd>
+    <dd className="font-mono font-medium tabular-nums">{value}</dd>
   </div>
 );
 
@@ -243,7 +243,9 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
   const queryClient = useQueryClient();
   // Denomination counts for the handover cash (held here so re-opening the
   // popover preserves them). Reset when the drawer opens.
-  const [cashBreakdown, setCashBreakdown] = useState<CashBreakdown>({});
+  const [cashBreakdown, setCashBreakdown] = useState<CashBreakdown>(
+    () => (existingHandover?.denominationCount as CashBreakdown | null) ?? {},
+  );
   // Starts open only when editing a handover that already has drops (#304).
   const [hasDrops, setHasDrops] = useState(() => Number(existingHandover?.cashDrops) > 0);
   const {
@@ -777,6 +779,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
         userId,
         duId,
         cashHandedOver: Number(values.cashHandedOver),
+        denominationCount: Object.keys(cashBreakdown).length > 0 ? cashBreakdown : undefined,
         cashDrops: Number(values.cashDrops || 0),
         ...(aggregateAllowed
           ? {
@@ -1302,7 +1305,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
                             placeholder="0"
                             name="ccAmount"
                             aria-label="Customer sale amount"
-                            className="text-right font-mono font-semibold"
+                            className="text-right font-mono font-medium"
                             value={ccAmount}
                             onChange={(e) => handleCcAmountChange(e.target.value)}
                             disabled={ccBusy}
@@ -1378,7 +1381,12 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
                     min="0"
                     placeholder="0"
                     className="flex-1 text-right font-mono"
-                    {...register('cashHandedOver')}
+                    {...register('cashHandedOver', {
+                      onChange: (event) => {
+                        setCashBreakdown({});
+                        return event;
+                      },
+                    })}
                   />
                   <CashCountPopover
                     breakdown={cashBreakdown}
@@ -1594,7 +1602,7 @@ const SaleLines: React.FC<{
   <div className="flex flex-col gap-1.5">
     <div className="flex items-baseline justify-between px-0.5 text-[12px] font-semibold text-ink-muted">
       <span>{title}</span>
-      <span className="font-mono text-ink-strong">{formatMoney(total)}</span>
+      <span className="font-mono font-medium text-ink-strong">{formatMoney(total)}</span>
     </div>
     <ul className="flex flex-col overflow-hidden rounded-input border border-border-soft bg-surface">
       {lines.map((l, idx) => (
@@ -1614,7 +1622,7 @@ const SaleLines: React.FC<{
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <span className="font-mono text-[13px] font-semibold text-ink-strong">
+            <span className="font-mono text-[13px] font-medium text-ink-strong">
               {formatMoney(l.amount)}
             </span>
             <Button

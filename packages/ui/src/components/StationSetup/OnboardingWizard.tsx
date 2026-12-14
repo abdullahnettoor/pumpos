@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  FinalizeOnboardingResult,
   OnboardingDispenserDraft,
   OnboardingDraft,
   OnboardingNozzleDraft,
@@ -134,7 +133,6 @@ function wait(ms: number) {
 export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   onOnboardingComplete,
   onExit,
-  userName,
 }) => {
   const runTask = useRunTask();
   const [stored] = useState(() => loadStoredOnboardingDraft());
@@ -657,7 +655,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   </div>
                 </section>
 
-                <div className="rounded-card border border-border-soft bg-surface-alt px-4 py-3.5 text-[12.5px] leading-[1.55] text-ink-muted">
+                <div className="rounded-card border border-border-soft bg-surface-alt px-4 py-3.5 text-[12px] leading-[1.55] text-ink-muted">
                   <span className="font-semibold text-ink-strong">
                     Set the infrastructure carefully.{' '}
                   </span>
@@ -1237,7 +1235,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
       {provisioning.isOpen && (
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-ink-strong/25 p-6">
           {provisioning.completed && !provisioning.failedMessage ? (
-            <div className="flex w-full max-w-[520px] animate-fade-in flex-col gap-[18px] rounded-card border border-border-soft bg-surface p-7 shadow-lg">
+            <div className="flex w-full max-w-[520px] animate-fade-in flex-col gap-[18px] rounded-card border border-border-soft bg-surface p-7 shadow-(--shadow-dialog)">
               <div className="flex flex-col items-center gap-2.5 text-center">
                 <div className="flex size-12 items-center justify-center rounded-full bg-success-bg text-success-fg">
                   <Check size={26} />
@@ -1270,7 +1268,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     key={t.label}
                     className="rounded-card border border-border-soft bg-surface-alt p-3 text-center"
                   >
-                    <div className="font-mono text-[18px] font-semibold text-ink-strong">
+                    <div className="font-mono text-[18px] font-medium text-ink-strong">
                       {t.value}
                     </div>
                     <div className="text-[12px] text-ink-muted">{t.label}</div>
@@ -1298,7 +1296,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               </Button>
             </div>
           ) : (
-            <div className="flex w-full max-w-[520px] flex-col gap-[18px] rounded-card border border-border-soft bg-surface p-6 shadow-lg">
+            <div className="flex w-full max-w-[520px] flex-col gap-[18px] rounded-card border border-border-soft bg-surface p-6 shadow-(--shadow-dialog)">
               <div>
                 <h3 className="text-[18px] font-semibold text-ink-strong">
                   {provisioning.completed ? 'Station provisioned' : 'Provisioning station…'}

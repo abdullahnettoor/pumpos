@@ -8,6 +8,7 @@ import {
   validationError,
 } from '../../kernel/index.js';
 import type {
+  DocumentNumberGenerator,
   DomainEvent,
   EventPublisher,
   ExecutionContext,
@@ -46,6 +47,7 @@ export interface RecordSupplierPaymentDeps {
   supplierTxns: SupplierTransactionRepository;
   suppliers: SupplierRepository;
   accounts: FinancialAccountRepository;
+  docNumbers: DocumentNumberGenerator;
   events: EventPublisher;
 }
 
@@ -82,8 +84,10 @@ export class RecordSupplierPayment implements UseCase<
     const { stationId, entryDate, fundingAccount } = entry.data;
 
     const now = ctx.clock.now().toISOString();
+    const documentNumber = await this.deps.docNumbers.next('SUPPLIER_PAYMENT');
     const payment: SupplierTransaction = {
       id: ctx.ids.newId(),
+      documentNumber,
       organizationId: ctx.organizationId,
       stationId,
       entryDate,

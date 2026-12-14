@@ -20,6 +20,7 @@ export interface Shift {
    */
   openingCash: string;
   closingCash: string | null;
+  denominationCount?: Record<string, number> | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -159,6 +160,8 @@ export interface AttendantHandover {
   expectedCash: string;
   /** cashHandedOver − expectedCash. */
   varianceAmount: string;
+  /** Note and coin counts behind cashHandedOver. */
+  denominationCount?: Record<string, number> | null;
   createdAt: string;
 }
 

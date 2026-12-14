@@ -39,6 +39,8 @@ export const CONCEPT_ICON = {
 
   // Inventory
   tanks: 'tank',
+  'tank-variation': 'tank',
+  'daily-dips': 'clipboard-check',
   decantations: 'truck',
   density: 'gauge',
   'product-stock': 'package',
@@ -64,7 +66,8 @@ export const CONCEPT_ICON = {
 
   // Accounts
   accounts: 'bank',
-  'daily-cash-book': 'book-open',
+  'daily-cash-book': 'banknote',
+  'day-book': 'calendar',
   transfers: 'arrow-left-right',
 
   // Expenses / Income
@@ -89,10 +92,16 @@ export const CONCEPT_ICON = {
   // Reports
   dssr: 'file-text',
   'attendant-handovers': 'clipboard',
+  'shift-cash-variance': 'scale',
   'profit-loss': 'trending-up',
   ledgers: 'book-open',
+  'sundry-debtors': 'users',
+  'sundry-creditors': 'building',
+  'debtors-payables': 'arrow-left-right',
   invoices: 'file',
   gst: 'percent',
+  'gstr-1': 'percent',
+  'gstr-3b': 'layers',
   'expense-register': 'receipt',
 } as const satisfies Record<string, IconName>;
 

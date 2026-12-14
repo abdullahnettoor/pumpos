@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vite-plus/test';
+import { Hono } from 'hono';
+import { reportsRouter } from './reports.js';
+import { makeFakeDb } from './test-fakes.js';
+
+const STATION = '22222222-2222-4222-8222-222222222222';
+const ORG = '11111111-1111-4111-8111-111111111111';
+const USER = '66666666-6666-4666-8666-666666666601';
+
+function app(db: unknown) {
+  const server = new Hono<{
+    Variables: { db: any; user: any };
+  }>();
+  server.use('*', async (c, next) => {
+    c.set('db', db);
+    c.set('user', {
+      id: USER,
+      email: 'owner@example.com',
+      fullName: 'Owner',
+      organizationId: ORG,
+      role: 'Owner',
+      assignedStationIds: [STATION],
+    });
+    await next();
+  });
+  server.route('/reports', reportsRouter);
+  return server;
+}
+
+describe('GET /reports/income R13 read budget', () => {
+  it('answers from one station-scoped read regardless of period length or Income volume', async () => {
+    const periods = ['from=2026-12-01&to=2026-12-01', 'from=2026-07-01&to=2026-12-31'] as const;
+    for (const period of periods) {
+      const { db, counter } = makeFakeDb([[]]);
+      const response = await app(db).request(`/reports/income?stationId=${STATION}&${period}`);
+      expect(response.status).toBe(200);
+      expect(counter.selects).toBe(1);
+      expect(counter.inserts).toBe(0);
+      expect(counter.updates).toBe(0);
+      expect(counter.deletes).toBe(0);
+      expect(counter.executes).toBe(0);
+    }
+  });
+
+  it('rejects invalid periods before reading', async () => {
+    const { db, counter } = makeFakeDb([[]]);
+    const response = await app(db).request(
+      `/reports/income?stationId=${STATION}&from=2026-02-31&to=2026-03-01`,
+    );
+    expect(response.status).toBe(400);
+    expect(counter.selects).toBe(0);
+  });
+});

@@ -1,7 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useFieldArray } from 'react-hook-form';
 import { useZodForm } from '../../forms/useZodForm.js';
-import { drawerKey, type ShiftCloseCashSummaryLines } from '@pump/shared';
+import {
+  drawerKey,
+  type ShiftCloseCashSummaryLines,
+  type VarianceReason,
+  varianceReasonSchema,
+} from '@pump/shared';
 import {
   Button,
   Icon,
@@ -11,8 +16,8 @@ import {
   Select,
   StatusChip,
   VarianceChip,
-  type TableColumn,
 } from '../../pump-ds/index.js';
+import { VarianceReasonSelect } from '../inventory/VarianceReasonSelect.js';
 import { cn } from '../../pump-ds/lib/cn.js';
 import { Checkbox } from '../primitives/Toggle.js';
 import { CashCountPopover } from '../primitives/CashCountPopover.js';
@@ -87,7 +92,7 @@ const Line: React.FC<{
     <dd
       className={
         typeof value === 'string' || typeof value === 'number'
-          ? 'font-mono tabular-nums'
+          ? 'font-mono font-medium tabular-nums'
           : undefined
       }
     >
@@ -218,16 +223,32 @@ export const ReadingsStep: React.FC<ReadingsStepProps> = ({
                     }}
                   />
                   <span className="text-[12px] text-ink-muted">L</span>
+                  <VarianceReasonSelect
+                    inputSize="sm"
+                    aria-label={`${tank.name} dip reason`}
+                    placeholder="Reason (optional)"
+                    className="w-44"
+                    value={
+                      varianceReasonSchema.safeParse(draft.dipReasons[tank.id]).success
+                        ? (draft.dipReasons[tank.id] as VarianceReason)
+                        : ''
+                    }
+                    onValueChange={(value) =>
+                      onDraftChange({
+                        dipReasons: { ...draft.dipReasons, [tank.id]: value },
+                      })
+                    }
+                  />
                   <Input
                     inputSize="sm"
-                    maxLength={255}
-                    placeholder="Reason (optional)"
-                    aria-label={`${tank.name} dip reason`}
-                    className="w-48"
-                    value={draft.dipReasons[tank.id] ?? ''}
+                    maxLength={500}
+                    placeholder="Note (optional)"
+                    aria-label={`${tank.name} dip note`}
+                    className="w-44"
+                    value={draft.dipNotes?.[tank.id] ?? ''}
                     onChange={(e) =>
                       onDraftChange({
-                        dipReasons: { ...draft.dipReasons, [tank.id]: e.target.value },
+                        dipNotes: { ...draft.dipNotes, [tank.id]: e.target.value },
                       })
                     }
                   />
@@ -491,7 +512,12 @@ export const CashCountStep: React.FC<CashCountStepProps> = ({
             autoFocus
             invalid={!!errors.closingCash}
             className="flex-1 text-right font-mono"
-            {...register('closingCash')}
+            {...register('closingCash', {
+              onChange: (event) => {
+                onDraftChange({ cashBreakdown: {} });
+                return event;
+              },
+            })}
           />
           <CashCountPopover
             breakdown={draft.cashBreakdown}

@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { eq, and, desc, inArray } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 import { schema, DbClient, type DbExecutor } from '@pump/db';
 import {
   can,
@@ -19,13 +19,16 @@ import {
   resolveDecantationSettings,
   Role,
   stationSchema,
+  stationUpdateSchema,
   TANK_LEVEL_SETTINGS_KEY,
   tankLevelsChanged,
+  tankRulesSettingsSchema,
   userSchema,
   userUpdateSchema,
 } from '@pump/shared';
 import { z } from 'zod';
-import { validateJson } from '../utils/validator.js';
+import { validateJson, validateParams } from '../utils/validator.js';
+import { isUuid } from '../infra/is-uuid.js';
 import {
   CreateStation,
   ensureLoginCapacity,
@@ -36,6 +39,7 @@ import {
   ok,
   validationError,
   UpdateStation,
+  UpdateStationTankRules,
   CreateUser,
   UpdateUser,
   GetUserPermissions,
@@ -50,6 +54,7 @@ import {
   DeleteTank,
   CreateDispenser,
   CreateDispenserWithNozzles,
+  type CreateDispenserWithNozzlesCommand,
   UpdateDispenser,
   DeleteDispenser,
   CreateNozzle,
@@ -60,9 +65,6 @@ import {
   UpdateShiftTemplate,
   DeleteShiftTemplate,
   FinalizeStationOnboarding,
-  BusinessEvents,
-  eventFromContext,
-  type Result,
 } from '@pump/core';
 import { buildContext } from '../infra/context.js';
 import {
@@ -165,6 +167,11 @@ stationSetupRouter.get('/stations', async (c) => {
 // GET /api/setup/stations/:id/decantation-settings
 stationSetupRouter.get('/stations/:id/decantation-settings', async (c) => {
   const stationId = c.req.param('id');
+  if (!isUuid(stationId))
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid id' } },
+      400,
+    );
   if (
     !isAuthorizedForStation(c.var.user, { organizationId: c.var.user.organizationId, stationId })
   ) {
@@ -217,7 +224,8 @@ stationSetupRouter.post(
 stationSetupRouter.put(
   '/stations/:id',
   writePolicyGuard('PUT /setup/stations/:id'),
-  validateJson(stationSchema.partial()),
+  validateParams(z.object({ id: z.string().guid() })),
+  validateJson(stationUpdateSchema),
   async (c) => {
     const user = c.var.user;
     const stationId = c.req.param('id');
@@ -293,7 +301,10 @@ stationSetupRouter.put(
       TANK_LEVEL_SETTINGS_KEY in submittedSettings &&
       !can(user, 'station.tankLevels')
     ) {
-      const existing = await new DrizzleStationRepository(c.var.db).findById(stationId);
+      const existing = await new DrizzleStationRepository(c.var.db).findById(
+        stationId,
+        user.organizationId,
+      );
       const stored =
         existing && existing.organizationId === user.organizationId
           ? existing.settings[TANK_LEVEL_SETTINGS_KEY]
@@ -316,6 +327,44 @@ stationSetupRouter.put(
         repository: new DrizzleStationRepository(tx),
         events,
       }).execute({ ...body, id: stationId }, buildContext(user)),
+    );
+    return sendResult(c, result);
+  },
+);
+
+// PUT /api/setup/stations/:id/tank-levels
+// Tank-level thresholds and the tank variance limit (#690): authorized by
+// `station.tankLevels` + Station assignment, not `station.manage`, and writes
+// only those two settings keys.
+stationSetupRouter.put(
+  '/stations/:id/tank-levels',
+  writePolicyGuard('PUT /setup/stations/:id/tank-levels'),
+  validateParams(z.object({ id: z.string().guid() })),
+  validateJson(tankRulesSettingsSchema),
+  async (c) => {
+    const user = c.var.user;
+    const { id: stationId } = c.req.valid('param');
+    if (
+      !can(user, 'station.tankLevels') ||
+      !isAuthorizedForStation(user, { organizationId: user.organizationId, stationId })
+    ) {
+      return c.json(
+        {
+          success: false,
+          error: {
+            code: 'FORBIDDEN',
+            message: 'Insufficient permissions to change tank levels at this station',
+          },
+        },
+        403,
+      );
+    }
+    const body = c.req.valid('json');
+    const result = await runInTransaction(c.var.db, (tx, events) =>
+      new UpdateStationTankRules({
+        repository: new DrizzleStationRepository(tx),
+        events,
+      }).execute({ id: stationId, settings: body }, buildContext(user)),
     );
     return sendResult(c, result);
   },
@@ -439,9 +488,9 @@ stationSetupRouter.post('/dispensers', writePolicyGuard('POST /setup/dispensers'
  */
 const dispenserWithNozzlesIds = z
   .object({
-    stationId: z.string().uuid(),
+    stationId: z.string().guid(),
     nozzles: z
-      .array(z.object({ tankId: z.string().uuid(), productId: z.string().uuid() }).passthrough())
+      .array(z.object({ tankId: z.string().guid(), productId: z.string().guid() }).passthrough())
       .default([]),
   })
   .passthrough();
@@ -474,7 +523,11 @@ stationSetupRouter.post(
         tanks: new DrizzleTankRepository(tx),
         products: new DrizzleProductRepository(tx),
         events,
-      }).execute(body, buildContext(user, { stationId: body.stationId })),
+      }).execute(
+        // Only the ids are checked here; the use-case parses the whole command.
+        body as unknown as CreateDispenserWithNozzlesCommand,
+        buildContext(user, { stationId: body.stationId }),
+      ),
     );
     return sendResult(c, result);
   },
@@ -799,13 +852,14 @@ stationSetupRouter.post(
 stationSetupRouter.put(
   '/users/:id',
   writePolicyGuard('PUT /setup/users/:id'),
+  validateParams(z.object({ id: z.string().guid() })),
   validateJson(userUpdateSchema, 'BAD_REQUEST'),
   async (c) => {
     const user = c.var.user;
     const id = c.req.param('id');
     const body = c.req.valid('json');
     const repo = new DrizzleUserRepository(c.var.db);
-    const target = await repo.findById(id);
+    const target = await repo.findById(id, user.organizationId);
     if (!target || target.organizationId !== user.organizationId) {
       return c.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'User not found' } },
@@ -816,7 +870,7 @@ stationSetupRouter.put(
     const currentStationIds = await loadTargetStationIds(c.var.db, id);
     const requestedStationIds: string[] = Array.isArray(body.stationIds) ? body.stationIds : [];
     const scope = [...new Set([...currentStationIds, ...requestedStationIds])];
-    if (!canActOnTarget(user, (body.role ?? target.role) as Role, scope)) {
+    if (!canActOnTarget(user, body.role ?? target.role, scope)) {
       return c.json(
         { success: false, error: { code: 'FORBIDDEN', message: 'Not allowed to edit this user' } },
         403,
@@ -829,7 +883,7 @@ stationSetupRouter.put(
       const seat = await claimLoginSeatForActivation(
         new DrizzleStationCapacityPort(tx),
         user.organizationId,
-        () => new DrizzleUserRepository(tx).findById(id),
+        () => new DrizzleUserRepository(tx).findById(id, user.organizationId),
         body.status === 'ACTIVE',
       );
       if (!seat.success) return seat;
@@ -854,6 +908,11 @@ stationSetupRouter.put(
 stationSetupRouter.get('/users/:id/role-change-preview', async (c) => {
   const user = c.var.user;
   const id = c.req.param('id');
+  if (!isUuid(id))
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid id' } },
+      400,
+    );
   const role = z
     .enum(['Owner', 'Manager', 'Accountant', 'Staff', 'Attendant'])
     .safeParse(c.req.query('role'));
@@ -864,7 +923,7 @@ stationSetupRouter.get('/users/:id/role-change-preview', async (c) => {
     );
   }
   const repo = new DrizzleUserRepository(c.var.db);
-  const target = await repo.findById(id);
+  const target = await repo.findById(id, user.organizationId);
   if (!target || target.organizationId !== user.organizationId) {
     return c.json({ success: false, error: { code: 'NOT_FOUND', message: 'User not found' } }, 404);
   }
@@ -884,6 +943,11 @@ stationSetupRouter.get('/users/:id/role-change-preview', async (c) => {
 
 /** A member's Default Permissions, stored changes and effective set (Owner only). */
 stationSetupRouter.get('/users/:id/permissions', async (c) => {
+  if (!isUuid(c.req.param('id')))
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid id' } },
+      400,
+    );
   const result = await new GetUserPermissions({
     users: new DrizzleUserRepository(c.var.db),
     changes: new DrizzleUserPermissionChangesRepository(c.var.db),
@@ -901,6 +965,7 @@ stationSetupRouter.get('/users/:id/permissions', async (c) => {
 stationSetupRouter.put(
   '/users/:id/permissions',
   writePolicyGuard('PUT /setup/users/:id/permissions'),
+  validateParams(z.object({ id: z.string().guid() })),
   async (c, next) => {
     if (!canEditMemberPermissions(c.var.user.role)) {
       return c.json(
@@ -936,7 +1001,10 @@ stationSetupRouter.put(
       ),
     );
     if (result.success) {
-      const target = await new DrizzleUserRepository(c.var.db).findById(id);
+      const target = await new DrizzleUserRepository(c.var.db).findById(
+        id,
+        c.var.user.organizationId,
+      );
       evictCachedAuthUser(target?.authUserId);
     }
     return sendResult(c, result);
@@ -946,6 +1014,7 @@ stationSetupRouter.put(
 stationSetupRouter.post(
   '/users/:id/reset-password',
   writePolicyGuard('POST /setup/users/:id/reset-password'),
+  validateParams(z.object({ id: z.string().guid() })),
   rateLimit({ scope: 'password-reset', max: 15, windowMs: 60_000 }),
   async (c) => {
     const user = c.var.user;
@@ -963,7 +1032,7 @@ stationSetupRouter.post(
     }
     const db = c.var.db;
     const repo = new DrizzleUserRepository(db);
-    const target = await repo.findById(id);
+    const target = await repo.findById(id, user.organizationId);
     if (!target || target.organizationId !== user.organizationId) {
       return c.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'User not found' } },
@@ -1035,6 +1104,7 @@ const appAccessBodySchema = z.object({
 stationSetupRouter.post(
   '/users/:id/app-access',
   writePolicyGuard('POST /setup/users/:id/app-access'),
+  validateParams(z.object({ id: z.string().guid() })),
   rateLimit({ scope: 'password-reset', max: 15, windowMs: 60_000 }),
   validateJson(appAccessBodySchema, 'BAD_REQUEST'),
   async (c) => {
@@ -1114,6 +1184,7 @@ stationSetupRouter.post(
 stationSetupRouter.post(
   '/users/:id/deactivate',
   writePolicyGuard('POST /setup/users/:id/deactivate'),
+  validateParams(z.object({ id: z.string().guid() })),
   rateLimit({ scope: 'user-status', max: 30, windowMs: 60_000 }),
   async (c) => {
     return setUserActive(c, false);
@@ -1123,6 +1194,7 @@ stationSetupRouter.post(
 stationSetupRouter.post(
   '/users/:id/reactivate',
   writePolicyGuard('POST /setup/users/:id/reactivate'),
+  validateParams(z.object({ id: z.string().guid() })),
   rateLimit({ scope: 'user-status', max: 30, windowMs: 60_000 }),
   async (c) => {
     return setUserActive(c, true);
@@ -1137,7 +1209,7 @@ async function guardMembershipChange(
   change: { role?: Role; status?: string },
 ) {
   const repo = new DrizzleUserRepository(tx);
-  const target = await repo.findById(targetId);
+  const target = await repo.findById(targetId, actor.organizationId);
   if (!target) return ok(undefined);
   const members = await repo.listWithAssignments(actor.organizationId);
   const otherActiveOwners = members.filter(
@@ -1151,7 +1223,7 @@ async function setUserActive(c: any, active: boolean) {
   const id = c.req.param('id');
   const db = c.var.db;
   const repo = new DrizzleUserRepository(db);
-  const target = await repo.findById(id);
+  const target = await repo.findById(id, user.organizationId);
   if (!target || target.organizationId !== user.organizationId) {
     return c.json({ success: false, error: { code: 'NOT_FOUND', message: 'User not found' } }, 404);
   }
@@ -1168,7 +1240,7 @@ async function setUserActive(c: any, active: boolean) {
     const seat = await claimLoginSeatForActivation(
       new DrizzleStationCapacityPort(tx),
       user.organizationId,
-      () => new DrizzleUserRepository(tx).findById(id),
+      () => new DrizzleUserRepository(tx).findById(id, user.organizationId),
       active,
     );
     if (!seat.success) return seat;
@@ -1236,6 +1308,14 @@ async function authorizeInfrastructure(
   table: typeof schema.tanks | typeof schema.dispenserUnits | typeof schema.nozzles,
   id: string,
 ): Promise<{ error: Response | null; stationId: string | null }> {
+  if (!isUuid(id))
+    return {
+      error: c.json(
+        { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid id' } },
+        400,
+      ),
+      stationId: null,
+    };
   const user = c.var.user;
   if (!can(user, 'station.infrastructure')) {
     return {
@@ -1378,6 +1458,7 @@ stationSetupRouter.delete(
 stationSetupRouter.put(
   '/shift-templates/:id',
   writePolicyGuard('PUT /setup/shift-templates/:id'),
+  validateParams(z.object({ id: z.string().guid() })),
   async (c) => {
     const user = c.var.user;
     const id = c.req.param('id');
@@ -1404,6 +1485,7 @@ stationSetupRouter.put(
 stationSetupRouter.delete(
   '/shift-templates/:id',
   writePolicyGuard('DELETE /setup/shift-templates/:id'),
+  validateParams(z.object({ id: z.string().guid() })),
   async (c) => {
     const user = c.var.user;
     const id = c.req.param('id');
@@ -1468,7 +1550,6 @@ stationSetupRouter.get('/onboarding/status', async (c) => {
 
     // Minimal fuel products
     const fuelCount = prodList.filter((p) => p.productType === 'FUEL' && p.isActive).length;
-    const totalProducts = prodList.length;
 
     const tankList = await db
       .select()

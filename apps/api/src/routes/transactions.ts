@@ -1,9 +1,20 @@
 import { Hono, type Context } from 'hono';
-import { and, desc, eq, gte, ilike, inArray, lte, ne, sql, type SQL } from 'drizzle-orm';
+import { DrizzleTenantReferenceReader } from '../infra/repositories/tenant-reference-reader.js';
+import {
+  DrizzlePurchaseStationLegalReader,
+  readInvoiceCustomer,
+  readStationLegal,
+} from '../infra/transaction-reference-sql.js';
+import { z } from 'zod';
+import { validateJson, validateParams } from '../utils/validator.js';
+import { and, desc, eq, gte, ilike, inArray, lte, ne, sql } from 'drizzle-orm';
 import { schema, type DbClient } from '@pump/db';
 import {
   can,
+  DEFAULT_EXPENSE_HEADS,
+  DEFAULT_INCOME_HEADS,
   hasOrganizationWideStationAccess,
+  categoryKindOf,
   ATTENDANT_PHONE_HANDOVER_CAPABILITY,
   isAttendant,
   isAuthorizedForStation,
@@ -22,8 +33,11 @@ import {
   suppliersAtStation,
   err,
   validationError,
+  notFoundError,
   AddVehicle,
   UpdateVehicle,
+  CreateHead,
+  UpdateHead,
   RecordExpense,
   VoidExpense,
   RecordIncome,
@@ -40,7 +54,7 @@ import {
   GenerateInvoice,
   RecordMerchandiseHandover,
   GetTankDaysOfCover,
-  type Result,
+  GetDailyTankDips,
 } from '@pump/core';
 import { buildContext, createCommandTrace } from '../infra/context.js';
 import type { AuthenticatedPrincipal } from '../infra/authenticated-principal.js';
@@ -49,7 +63,10 @@ import { authorizeShiftStation, findShiftStation } from '../infra/shift-station.
 import { authorizeRowStation, type BusinessDayAnchoredTable } from '../infra/row-station.js';
 import { lockStationInventory, runInTransaction } from '../infra/transaction.js';
 import { refreshShiftSummaryForShift } from '../infra/shift-summary-projection.js';
-import { TimestampDocumentNumberGenerator } from '../infra/doc-numbers.js';
+import {
+  SequenceDocumentNumberGenerator,
+  TimestampDocumentNumberGenerator,
+} from '../infra/doc-numbers.js';
 import {
   DrizzleCustomerRepository,
   DrizzleCustomerLedgerRepository,
@@ -66,8 +83,11 @@ import {
   DrizzleExpenseRepository,
   DrizzleIncomeRepository,
   DrizzleIncomeCategoryRepository,
+  DrizzleExpenseHeadRepository,
+  DrizzleIncomeHeadRepository,
 } from '../infra/repositories/finance-repositories.js';
 import {
+  DrizzleDailyTankDipsReader,
   DrizzleStockMovementRepository,
   DrizzleStockVarianceRepository,
   DrizzleTankSalesWindowReader,
@@ -82,10 +102,7 @@ import {
   DrizzleDocumentSequenceRepository,
 } from '../infra/repositories/invoicing-repositories.js';
 import { DrizzleProductRepository } from '../infra/repositories/product.repo.js';
-import {
-  DrizzleStationRepository,
-  DrizzleTankRepository,
-} from '../infra/repositories/setup-repositories.js';
+import { DrizzleTankRepository } from '../infra/repositories/setup-repositories.js';
 import { LedgerPostingService } from '../infra/ledger-posting.js';
 import {
   DrizzleFinancialAccountRepository,
@@ -261,22 +278,11 @@ async function guardOfficeStation(
   return { ok: true, stationId, clock };
 }
 
-const DEFAULT_EXPENSE_CATEGORIES = [
-  'Staff Tea & Snacks',
-  'Office Stationery',
-  'Generator Diesel',
-  'Cleaning & Hygiene',
-  'General Miscellaneous',
-];
-
-const DEFAULT_INCOME_CATEGORIES = [
-  'Tanker Rental',
-  'Truck Parking',
-  'Commission',
-  'Scrap Sale',
-  'Interest',
-  'Other Income',
-];
+const forbiddenInsufficient = (c: Context) =>
+  c.json(
+    { success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions' } },
+    403,
+  );
 
 // ====================================================
 // MASTER DATA — Suppliers
@@ -371,11 +377,10 @@ transactionsRouter.post(
     // The record itself is anchored to body.stationId even when there is no
     // opening balance, so any caller-supplied station must resolve inside the
     // organization (#235), not just the opening-balance one.
-    if (
-      openingStationId &&
-      !(await stationExistsInOrg(c.var.db, user.organizationId, openingStationId))
-    ) {
-      return stationNotFound(c);
+    for (const stationId of new Set([body?.stationId, openingStationId])) {
+      if (stationId == null) continue;
+      if (!stationId || !(await stationExistsInOrg(c.var.db, user.organizationId, stationId)))
+        return stationNotFound(c);
     }
     const clock = await loadStationClock(
       c.var.db,
@@ -527,6 +532,7 @@ transactionsRouter.get('/suppliers/:id/ledger', async (c) => {
   const list = await db
     .select({
       id: schema.supplierTransactions.id,
+      documentNumber: schema.supplierTransactions.documentNumber,
       transactionType: schema.supplierTransactions.transactionType,
       amount: schema.supplierTransactions.amount,
       fundingAccountId: schema.supplierTransactions.fundingAccountId,
@@ -610,11 +616,10 @@ transactionsRouter.post(
     // The record itself is anchored to body.stationId even when there is no
     // opening balance, so any caller-supplied station must resolve inside the
     // organization (#235), not just the opening-balance one.
-    if (
-      openingStationId &&
-      !(await stationExistsInOrg(c.var.db, user.organizationId, openingStationId))
-    ) {
-      return stationNotFound(c);
+    for (const stationId of new Set([body?.stationId, openingStationId])) {
+      if (stationId == null) continue;
+      if (!stationId || !(await stationExistsInOrg(c.var.db, user.organizationId, stationId)))
+        return stationNotFound(c);
     }
     const clock = await loadStationClock(
       c.var.db,
@@ -828,7 +833,13 @@ transactionsRouter.get('/customers/:id/vehicles', async (c) => {
       defaultProductCode: schema.products.code,
     })
     .from(schema.customerVehicles)
-    .leftJoin(schema.products, eq(schema.customerVehicles.defaultProductId, schema.products.id))
+    .leftJoin(
+      schema.products,
+      and(
+        eq(schema.customerVehicles.defaultProductId, schema.products.id),
+        eq(schema.products.organizationId, user.organizationId),
+      ),
+    )
     .where(
       and(
         eq(schema.customerVehicles.customerId, customerId),
@@ -864,8 +875,20 @@ transactionsRouter.get('/vehicles', async (c) => {
       updatedAt: schema.customerVehicles.updatedAt,
     })
     .from(schema.customerVehicles)
-    .innerJoin(schema.customers, eq(schema.customerVehicles.customerId, schema.customers.id))
-    .leftJoin(schema.products, eq(schema.customerVehicles.defaultProductId, schema.products.id))
+    .innerJoin(
+      schema.customers,
+      and(
+        eq(schema.customerVehicles.customerId, schema.customers.id),
+        eq(schema.customers.organizationId, user.organizationId),
+      ),
+    )
+    .leftJoin(
+      schema.products,
+      and(
+        eq(schema.customerVehicles.defaultProductId, schema.products.id),
+        eq(schema.products.organizationId, user.organizationId),
+      ),
+    )
     .where(
       and(
         eq(schema.customerVehicles.organizationId, user.organizationId),
@@ -890,6 +913,7 @@ transactionsRouter.post(
     const body = await c.req.json().catch(() => ({}));
     const result = await runInTransaction(c.var.db, (tx, events) =>
       new AddVehicle({
+        references: new DrizzleTenantReferenceReader(tx),
         repository: new DrizzleVehicleRepository(tx),
         customers: new DrizzleCustomerRepository(tx),
         events,
@@ -913,6 +937,7 @@ transactionsRouter.put(
     const body = await c.req.json().catch(() => ({}));
     const result = await runInTransaction(c.var.db, (tx, events) =>
       new UpdateVehicle({
+        references: new DrizzleTenantReferenceReader(tx),
         repository: new DrizzleVehicleRepository(tx),
         customers: new DrizzleCustomerRepository(tx),
         events,
@@ -935,6 +960,7 @@ transactionsRouter.delete(
     }
     const result = await runInTransaction(c.var.db, (tx, events) =>
       new UpdateVehicle({
+        references: new DrizzleTenantReferenceReader(tx),
         repository: new DrizzleVehicleRepository(tx),
         customers: new DrizzleCustomerRepository(tx),
         events,
@@ -966,8 +992,20 @@ transactionsRouter.get('/vehicles/search', async (c) => {
       defaultProductUnit: schema.products.unit,
     })
     .from(schema.customerVehicles)
-    .innerJoin(schema.customers, eq(schema.customerVehicles.customerId, schema.customers.id))
-    .leftJoin(schema.products, eq(schema.customerVehicles.defaultProductId, schema.products.id))
+    .innerJoin(
+      schema.customers,
+      and(
+        eq(schema.customerVehicles.customerId, schema.customers.id),
+        eq(schema.customers.organizationId, user.organizationId),
+      ),
+    )
+    .leftJoin(
+      schema.products,
+      and(
+        eq(schema.customerVehicles.defaultProductId, schema.products.id),
+        eq(schema.products.organizationId, user.organizationId),
+      ),
+    )
     .where(
       and(
         eq(schema.customerVehicles.organizationId, user.organizationId),
@@ -988,6 +1026,23 @@ transactionsRouter.get('/vehicles/search', async (c) => {
 // EXPENSE CATEGORIES
 // ====================================================
 
+const categoryKindSchema = z.enum(['DIRECT', 'INDIRECT', 'Direct', 'Indirect']);
+const categoryCreateSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  nature: categoryKindSchema.optional(),
+  kind: categoryKindSchema.optional(),
+  taxConfig: z.record(z.string(), z.unknown()).nullable().optional(),
+  isActive: z.boolean().optional(),
+});
+const categoryUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  nature: categoryKindSchema.optional(),
+  kind: categoryKindSchema.optional(),
+  taxConfig: z.record(z.string(), z.unknown()).nullable().optional(),
+  isActive: z.boolean().optional(),
+});
+const categoryParamsSchema = z.object({ id: z.string().uuid() });
+
 transactionsRouter.get('/expense-categories', async (c) => {
   const db = c.var.db;
   const user = c.var.user;
@@ -999,9 +1054,11 @@ transactionsRouter.get('/expense-categories', async (c) => {
     await db
       .insert(schema.expenseCategories)
       .values(
-        DEFAULT_EXPENSE_CATEGORIES.map((name) => ({
+        DEFAULT_EXPENSE_HEADS.map(({ name, nature }) => ({
           organizationId: user.organizationId,
           name,
+          nature,
+          kind: nature,
           isSystem: true,
         })),
       )
@@ -1011,152 +1068,56 @@ transactionsRouter.get('/expense-categories', async (c) => {
       .from(schema.expenseCategories)
       .where(eq(schema.expenseCategories.organizationId, user.organizationId));
   }
-  return c.json({ success: true, data: list });
+  return c.json({
+    success: true,
+    data: list.map((row) => ({
+      ...row,
+      kind: categoryKindOf(row.kind ?? row.nature),
+      nature: categoryKindOf(row.kind ?? row.nature),
+    })),
+  });
 });
 
-// Create a custom expense category (org-scoped, deduped by name).
+// Create a custom expense head (org-scoped, deduped by name). `nature` (Direct /
+// Indirect) is optional and defaults to INDIRECT.
 transactionsRouter.post(
   '/expense-categories',
   writePolicyGuard('POST /transactions/expense-categories'),
+  validateJson(categoryCreateSchema),
   async (c) => {
-    const db = c.var.db;
     const user = c.var.user;
-    if (!can(user, 'expenses.categories')) {
-      return c.json(
-        { success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions' } },
-        403,
-      );
-    }
+    if (!can(user, 'expenses.categories')) return forbiddenInsufficient(c);
     const body = await c.req.json().catch(() => ({}));
-    const name = String(body?.name ?? '').trim();
-    if (!name) {
-      return c.json(
-        {
-          success: false,
-          error: { code: 'VALIDATION_ERROR', message: 'Category name is required' },
-        },
-        400,
-      );
-    }
-    if (name.length > 100) {
-      return c.json(
-        {
-          success: false,
-          error: { code: 'VALIDATION_ERROR', message: 'Category name is too long (max 100)' },
-        },
-        400,
-      );
-    }
-    const [dupe] = await db
-      .select({ id: schema.expenseCategories.id })
-      .from(schema.expenseCategories)
-      .where(
-        and(
-          eq(schema.expenseCategories.organizationId, user.organizationId),
-          ilike(schema.expenseCategories.name, name),
-        ),
-      )
-      .limit(1);
-    if (dupe) {
-      return c.json(
-        {
-          success: false,
-          error: { code: 'CONFLICT', message: 'A category with this name already exists' },
-        },
-        409,
-      );
-    }
-    const [created] = await db
-      .insert(schema.expenseCategories)
-      .values({ organizationId: user.organizationId, name, isSystem: false })
-      .returning();
-    return c.json({ success: true, data: created });
+    const result = await runInTransaction(c.var.db, (tx, events) =>
+      new CreateHead('expense', { heads: new DrizzleExpenseHeadRepository(tx), events }).execute(
+        body,
+        buildContext(user),
+      ),
+    );
+    return sendResult(c, result);
   },
 );
 
-// Rename an expense category (custom or seeded default — both are editable).
+// Rename an expense head and/or change its Type (custom or seeded default — both are editable).
 // TODO (archive): add an `is_active` column + PATCH to soft-delete categories
 // (expenses reference categoryId, so hard delete isn't safe). Deferred for now.
 transactionsRouter.put(
   '/expense-categories/:id',
   writePolicyGuard('PUT /transactions/expense-categories/:id'),
+  validateParams(categoryParamsSchema),
+  validateJson(categoryUpdateSchema),
   async (c) => {
-    const db = c.var.db;
     const user = c.var.user;
-    if (!can(user, 'expenses.categories')) {
-      return c.json(
-        { success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions' } },
-        403,
-      );
-    }
+    if (!can(user, 'expenses.categories')) return forbiddenInsufficient(c);
     const id = c.req.param('id');
     const body = await c.req.json().catch(() => ({}));
-    const name = String(body?.name ?? '').trim();
-    if (!name) {
-      return c.json(
-        {
-          success: false,
-          error: { code: 'VALIDATION_ERROR', message: 'Category name is required' },
-        },
-        400,
-      );
-    }
-    if (name.length > 100) {
-      return c.json(
-        {
-          success: false,
-          error: { code: 'VALIDATION_ERROR', message: 'Category name is too long (max 100)' },
-        },
-        400,
-      );
-    }
-    const [existing] = await db
-      .select()
-      .from(schema.expenseCategories)
-      .where(
-        and(
-          eq(schema.expenseCategories.id, id),
-          eq(schema.expenseCategories.organizationId, user.organizationId),
-        ),
-      )
-      .limit(1);
-    if (!existing) {
-      return c.json(
-        { success: false, error: { code: 'NOT_FOUND', message: 'Category not found' } },
-        404,
-      );
-    }
-    const [dupe] = await db
-      .select({ id: schema.expenseCategories.id })
-      .from(schema.expenseCategories)
-      .where(
-        and(
-          eq(schema.expenseCategories.organizationId, user.organizationId),
-          ilike(schema.expenseCategories.name, name),
-          ne(schema.expenseCategories.id, id),
-        ),
-      )
-      .limit(1);
-    if (dupe) {
-      return c.json(
-        {
-          success: false,
-          error: { code: 'CONFLICT', message: 'A category with this name already exists' },
-        },
-        409,
-      );
-    }
-    const [updated] = await db
-      .update(schema.expenseCategories)
-      .set({ name })
-      .where(
-        and(
-          eq(schema.expenseCategories.id, id),
-          eq(schema.expenseCategories.organizationId, user.organizationId),
-        ),
-      )
-      .returning();
-    return c.json({ success: true, data: updated });
+    const result = await runInTransaction(c.var.db, (tx, events) =>
+      new UpdateHead('expense', { heads: new DrizzleExpenseHeadRepository(tx), events }).execute(
+        { ...body, id },
+        buildContext(user),
+      ),
+    );
+    return sendResult(c, result);
   },
 );
 
@@ -1176,9 +1137,11 @@ transactionsRouter.get('/income-categories', async (c) => {
     await db
       .insert(schema.incomeCategories)
       .values(
-        DEFAULT_INCOME_CATEGORIES.map((name) => ({
+        DEFAULT_INCOME_HEADS.map(({ name, nature }) => ({
           organizationId: user.organizationId,
           name,
+          nature,
+          kind: nature,
           isSystem: true,
         })),
       )
@@ -1188,110 +1151,51 @@ transactionsRouter.get('/income-categories', async (c) => {
       .from(schema.incomeCategories)
       .where(eq(schema.incomeCategories.organizationId, user.organizationId));
   }
-  return c.json({ success: true, data: list });
+  return c.json({
+    success: true,
+    data: list.map((row) => ({
+      ...row,
+      kind: categoryKindOf(row.kind ?? row.nature),
+      nature: categoryKindOf(row.kind ?? row.nature),
+    })),
+  });
 });
 
 transactionsRouter.post(
   '/income-categories',
   writePolicyGuard('POST /transactions/income-categories'),
+  validateJson(categoryCreateSchema),
   async (c) => {
-    const db = c.var.db;
     const user = c.var.user;
-    if (!can(user, 'expenses.categories')) {
-      return c.json(
-        { success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions' } },
-        403,
-      );
-    }
+    if (!can(user, 'expenses.categories')) return forbiddenInsufficient(c);
     const body = await c.req.json().catch(() => ({}));
-    const name = String(body?.name ?? '').trim();
-    if (!name || name.length > 100) {
-      return c.json(
-        {
-          success: false,
-          error: { code: 'VALIDATION_ERROR', message: 'Category name is required (max 100)' },
-        },
-        400,
-      );
-    }
-    const [dupe] = await db
-      .select({ id: schema.incomeCategories.id })
-      .from(schema.incomeCategories)
-      .where(
-        and(
-          eq(schema.incomeCategories.organizationId, user.organizationId),
-          ilike(schema.incomeCategories.name, name),
-        ),
-      )
-      .limit(1);
-    if (dupe)
-      return c.json(
-        {
-          success: false,
-          error: { code: 'CONFLICT', message: 'A category with this name already exists' },
-        },
-        409,
-      );
-    const [created] = await db
-      .insert(schema.incomeCategories)
-      .values({
-        organizationId: user.organizationId,
-        name,
-        taxConfig: body?.taxConfig ?? null,
-        isSystem: false,
-      })
-      .returning();
-    return c.json({ success: true, data: created });
+    const result = await runInTransaction(c.var.db, (tx, events) =>
+      new CreateHead('income', { heads: new DrizzleIncomeHeadRepository(tx), events }).execute(
+        body,
+        buildContext(user),
+      ),
+    );
+    return sendResult(c, result);
   },
 );
 
 transactionsRouter.put(
   '/income-categories/:id',
   writePolicyGuard('PUT /transactions/income-categories/:id'),
+  validateParams(categoryParamsSchema),
+  validateJson(categoryUpdateSchema),
   async (c) => {
-    const db = c.var.db;
     const user = c.var.user;
-    if (!can(user, 'expenses.categories')) {
-      return c.json(
-        { success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions' } },
-        403,
-      );
-    }
+    if (!can(user, 'expenses.categories')) return forbiddenInsufficient(c);
     const id = c.req.param('id');
     const body = await c.req.json().catch(() => ({}));
-    const set: Record<string, unknown> = {};
-    if (body?.name != null) {
-      const name = String(body.name).trim();
-      if (!name || name.length > 100)
-        return c.json(
-          { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid name' } },
-          400,
-        );
-      set.name = name;
-    }
-    if (body?.taxConfig !== undefined) set.taxConfig = body.taxConfig;
-    if (body?.isActive !== undefined) set.isActive = !!body.isActive;
-    if (Object.keys(set).length === 0)
-      return c.json(
-        { success: false, error: { code: 'VALIDATION_ERROR', message: 'Nothing to update' } },
-        400,
-      );
-    const [updated] = await db
-      .update(schema.incomeCategories)
-      .set(set)
-      .where(
-        and(
-          eq(schema.incomeCategories.id, id),
-          eq(schema.incomeCategories.organizationId, user.organizationId),
-        ),
-      )
-      .returning();
-    if (!updated)
-      return c.json(
-        { success: false, error: { code: 'NOT_FOUND', message: 'Category not found' } },
-        404,
-      );
-    return c.json({ success: true, data: updated });
+    const result = await runInTransaction(c.var.db, (tx, events) =>
+      new UpdateHead('income', { heads: new DrizzleIncomeHeadRepository(tx), events }).execute(
+        { ...body, id },
+        buildContext(user),
+      ),
+    );
+    return sendResult(c, result);
   },
 );
 
@@ -1320,10 +1224,12 @@ transactionsRouter.post('/income', writePolicyGuard('POST /transactions/income')
   );
   const result = await runInTransaction(c.var.db, async (tx, events) => {
     const r = await new RecordIncome({
+      references: new DrizzleTenantReferenceReader(tx),
       income: new DrizzleIncomeRepository(tx),
       accounts: new DrizzleFinancialAccountRepository(tx),
       terminals: new DrizzlePaymentTerminalLookup(tx),
       incomeCategories: new DrizzleIncomeCategoryRepository(tx),
+      docNumbers: new SequenceDocumentNumberGenerator(tx, user.organizationId),
       events,
     }).execute(
       { ...body, supplierStateCode: supplierStateCode ?? undefined },
@@ -1381,9 +1287,12 @@ transactionsRouter.get('/income', async (c) => {
   const rows = await db
     .select({
       id: schema.otherIncome.id,
+      documentNumber: schema.otherIncome.documentNumber,
       amount: schema.otherIncome.amount,
       categoryId: schema.otherIncome.categoryId,
       categoryName: schema.incomeCategories.name,
+      categoryNature: schema.incomeCategories.nature,
+      categoryKind: schema.incomeCategories.kind,
       fundingAccountId: schema.otherIncome.fundingAccountId,
       accountName: schema.financialAccounts.name,
       accountType: schema.financialAccounts.accountType,
@@ -1412,59 +1321,15 @@ transactionsRouter.get('/income', async (c) => {
     )
     .where(and(...conds))
     .orderBy(desc(schema.otherIncome.createdAt));
-  return c.json({ success: true, data: rows });
-});
-
-/**
- * FI4 — GST-on-income register: every GST-bearing income entry in the window
- * with its frozen taxable value + CGST/SGST/IGST split and HSN/SAC. Mirrors
- * `GET /purchases/gst-register` (input side) for the output side.
- */
-transactionsRouter.get('/income/gst-register', async (c) => {
-  const db = c.var.db;
-  const user = c.var.user;
-  const from = c.req.query('from');
-  const to = c.req.query('to');
-  const stationId = c.req.query('stationId');
-  const conds = [
-    eq(schema.otherIncome.organizationId, user.organizationId),
-    eq(schema.otherIncome.taxCategory, 'GST'),
-    ne(schema.otherIncome.status, 'VOIDED'),
-  ];
-  if (stationId) conds.push(eq(schema.otherIncome.stationId, stationId));
-  if (from) conds.push(gte(schema.otherIncome.entryDate, from));
-  if (to) conds.push(lte(schema.otherIncome.entryDate, to));
-  const rows = await db
-    .select({
-      id: schema.otherIncome.id,
-      entryDate: schema.otherIncome.entryDate,
-      categoryName: schema.incomeCategories.name,
-      payer: schema.otherIncome.payer,
-      description: schema.otherIncome.description,
-      amount: schema.otherIncome.amount,
-      gstRate: schema.otherIncome.gstRate,
-      cessRate: schema.otherIncome.cessRate,
-      hsnCode: schema.otherIncome.hsnCode,
-      taxableAmount: schema.otherIncome.taxableAmount,
-      cgst: schema.otherIncome.cgst,
-      sgst: schema.otherIncome.sgst,
-      igst: schema.otherIncome.igst,
-      cess: schema.otherIncome.cess,
-    })
-    .from(schema.otherIncome)
-    .leftJoin(
-      schema.incomeCategories,
-      eq(schema.incomeCategories.id, schema.otherIncome.categoryId),
-    )
-    .where(and(...conds))
-    .orderBy(desc(schema.otherIncome.entryDate));
-  const data = rows.map((r) => ({
-    ...r,
-    // Inter-state is derivable — IGST is only ever charged across states.
-    interState: Number(r.igst || 0) > 0,
-    categoryName: r.categoryName ?? 'Other Income',
-  }));
-  return c.json({ success: true, data });
+  // The head's current Type, read live: re-classifying a head re-classifies its entries.
+  return c.json({
+    success: true,
+    data: rows.map((r) => ({
+      ...r,
+      categoryKind: categoryKindOf(r.categoryKind ?? r.categoryNature),
+      categoryNature: categoryKindOf(r.categoryKind ?? r.categoryNature),
+    })),
+  });
 });
 
 transactionsRouter.post('/expenses', writePolicyGuard('POST /transactions/expenses'), async (c) => {
@@ -1483,8 +1348,10 @@ transactionsRouter.post('/expenses', writePolicyGuard('POST /transactions/expens
   if (!office.ok) return office.response;
   const result = await runInTransaction(c.var.db, async (tx, events) => {
     const r = await new RecordExpense({
+      references: new DrizzleTenantReferenceReader(tx),
       expenses: new DrizzleExpenseRepository(tx),
       accounts: new DrizzleFinancialAccountRepository(tx),
+      docNumbers: new SequenceDocumentNumberGenerator(tx, user.organizationId),
       events,
     }).execute(body, buildContext(user, { stationId: office.stationId, ...office.clock }));
     if (r.success) await new LedgerPostingService(tx).postExpense(r.data);
@@ -1567,6 +1434,7 @@ transactionsRouter.post(
     if (body?.paymentMethod === 'Credit') {
       const result = await runInTransaction(c.var.db, async (tx, events) => {
         const r = await new RecordCreditSale({
+          references: new DrizzleTenantReferenceReader(tx),
           ledger: new DrizzleCustomerLedgerRepository(tx),
           customers: new DrizzleCustomerRepository(tx),
           shifts: new DrizzleShiftRepository(tx),
@@ -1585,6 +1453,7 @@ transactionsRouter.post(
     if (body?.paymentMethod === 'OMC') {
       const result = await runInTransaction(c.var.db, async (tx, events) => {
         const r = await new RecordOmcCardSale({
+          references: new DrizzleTenantReferenceReader(tx),
           ledger: new DrizzleCustomerLedgerRepository(tx),
           customers: new DrizzleCustomerRepository(tx),
           shifts: new DrizzleShiftRepository(tx),
@@ -1606,6 +1475,7 @@ transactionsRouter.post(
     if (!office.ok) return office.response;
     const result = await runInTransaction(c.var.db, async (tx, events) => {
       const r = await new RecordCollection({
+        references: new DrizzleTenantReferenceReader(tx),
         collections: new DrizzleCollectionRepository(tx),
         customers: new DrizzleCustomerRepository(tx),
         accounts: new DrizzleFinancialAccountRepository(tx),
@@ -1720,13 +1590,14 @@ transactionsRouter.post(
         ...clock,
       });
       const r = await new RecordPurchase({
+        references: new DrizzleTenantReferenceReader(tx),
         purchases: new DrizzlePurchaseRepository(tx),
         purchaseItems: new DrizzlePurchaseItemRepository(tx),
         stock: new DrizzleStockMovementRepository(tx),
         supplierTxns: new DrizzleSupplierTransactionRepository(tx),
         suppliers: new DrizzleSupplierRepository(tx),
         products: new DrizzleProductRepository(tx),
-        stations: new DrizzleStationRepository(tx),
+        stationLegal: new DrizzlePurchaseStationLegalReader(tx),
         shifts: new DrizzleShiftRepository(tx),
         businessDays: new DrizzleBusinessDayRepository(tx),
         shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
@@ -1742,6 +1613,7 @@ transactionsRouter.post(
           supplierTxns: new DrizzleSupplierTransactionRepository(tx),
           suppliers: new DrizzleSupplierRepository(tx),
           accounts: new DrizzleFinancialAccountRepository(tx),
+          docNumbers: new SequenceDocumentNumberGenerator(tx, user.organizationId),
           events,
         }).execute(
           {
@@ -1794,6 +1666,7 @@ transactionsRouter.post(
         supplierTxns: new DrizzleSupplierTransactionRepository(tx),
         suppliers: new DrizzleSupplierRepository(tx),
         accounts: new DrizzleFinancialAccountRepository(tx),
+        docNumbers: new SequenceDocumentNumberGenerator(tx, user.organizationId),
         events,
       }).execute(body, buildContext(user, { stationId: office.stationId, ...office.clock }));
       if (r.success) await new LedgerPostingService(tx).postSupplierPayment(r.data);
@@ -1853,6 +1726,20 @@ transactionsRouter.post('/sales', writePolicyGuard('POST /transactions/sales'), 
       stateCode: string | null;
     } | null = null;
 
+    const saleUseCase = new CreateSale({
+      references: new DrizzleTenantReferenceReader(tx),
+      sales: new DrizzleSaleRepository(tx),
+      stock: new DrizzleStockMovementRepository(tx),
+      ledger: new DrizzleCustomerLedgerRepository(tx),
+      customers: new DrizzleCustomerRepository(tx),
+      shifts: new DrizzleShiftRepository(tx),
+      businessDays: new DrizzleBusinessDayRepository(tx),
+      shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
+      products: new DrizzleProductRepository(tx),
+      docNumbers,
+      events,
+    });
+
     // Ad-hoc walk-in buyer (no saved customer selected). Either save/dedup them
     // into the customer registry (link customerId) or stash bill-to on the sale.
     if (!customerId && rawBuyer && typeof rawBuyer.name === 'string' && rawBuyer.name.trim()) {
@@ -1873,6 +1760,16 @@ transactionsRouter.post('/sales', writePolicyGuard('POST /transactions/sales'), 
             return x.name.trim().toLowerCase() === name.toLowerCase();
           },
         );
+        // An existing Vehicle cannot belong to a Customer that has not been
+        // created yet. For a deduplicated buyer, check against THAT Customer
+        // before any Customer or event write, not just against the Organization.
+        if (!existing && body.vehicleId) return err(notFoundError('Vehicle', body.vehicleId));
+        const references = await saleUseCase.validateReferences(
+          { ...body, customerId: existing?.id ?? null },
+          buildContext(user, { stationId: shiftStation.stationId }),
+          shiftStation.stationId!,
+        );
+        if (!references.success) return references;
         if (existing) {
           customerId = existing.id;
         } else {
@@ -1893,18 +1790,7 @@ transactionsRouter.post('/sales', writePolicyGuard('POST /transactions/sales'), 
       }
     }
 
-    return new CreateSale({
-      sales: new DrizzleSaleRepository(tx),
-      stock: new DrizzleStockMovementRepository(tx),
-      ledger: new DrizzleCustomerLedgerRepository(tx),
-      customers: new DrizzleCustomerRepository(tx),
-      shifts: new DrizzleShiftRepository(tx),
-      businessDays: new DrizzleBusinessDayRepository(tx),
-      shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
-      products: new DrizzleProductRepository(tx),
-      docNumbers,
-      events,
-    }).execute(
+    return saleUseCase.execute(
       { ...body, customerId, buyerDetails, supplierStateCode },
       buildContext(user, {
         // The resolved station, so the core's own station clause engages
@@ -1929,6 +1815,8 @@ transactionsRouter.get('/expenses', async (c) => {
     .select({
       expense: schema.expenses,
       categoryName: schema.expenseCategories.name,
+      categoryNature: schema.expenseCategories.nature,
+      categoryKind: schema.expenseCategories.kind,
       accountName: schema.financialAccounts.name,
       accountType: schema.financialAccounts.accountType,
     })
@@ -1945,6 +1833,8 @@ transactionsRouter.get('/expenses', async (c) => {
     data: rows.map((r) => ({
       ...r.expense,
       categoryName: r.categoryName ?? 'General',
+      categoryKind: categoryKindOf(r.categoryKind ?? r.categoryNature),
+      categoryNature: categoryKindOf(r.categoryKind ?? r.categoryNature),
       accountName: r.accountName,
       accountType: r.accountType,
     })),
@@ -1982,13 +1872,29 @@ transactionsRouter.get('/purchases', async (c) => {
     );
   const rows = await db
     .select({
-      purchase: schema.purchases,
+      id: schema.purchases.id,
+      documentNumber: schema.purchases.documentNumber,
+      businessDayId: schema.purchases.businessDayId,
+      organizationId: schema.purchases.organizationId,
+      stationId: schema.purchases.stationId,
+      entryDate: schema.purchases.entryDate,
+      supplierId: schema.purchases.supplierId,
+      invoiceNumber: schema.purchases.invoiceNumber,
+      amount: schema.purchases.amount,
+      taxableAmount: schema.purchases.taxableAmount,
+      cgstTotal: schema.purchases.cgstTotal,
+      sgstTotal: schema.purchases.sgstTotal,
+      igstTotal: schema.purchases.igstTotal,
+      vatTotal: schema.purchases.vatTotal,
+      cessTotal: schema.purchases.cessTotal,
+      notes: schema.purchases.notes,
+      createdAt: schema.purchases.createdAt,
       businessDate: schema.businessDays.businessDate,
       awaitingDecantation: sql<boolean>`(
         ${schema.purchases.businessDayId} IS NULL
         AND EXISTS (
           SELECT 1 FROM purchase_items pi
-          JOIN products pr ON pr.id = pi.product_id
+          JOIN products pr ON pr.id = pi.product_id AND pr.organization_id = ${user.organizationId}
           WHERE pi.purchase_id = ${schema.purchases.id} AND pr.product_type = 'FUEL'
         )
         AND NOT EXISTS (SELECT 1 FROM decantation_purchases dp JOIN decantations dd ON dd.id = dp.decantation_id WHERE dp.purchase_id = ${schema.purchases.id} AND dd.status <> 'DISCARDED')
@@ -1999,7 +1905,7 @@ transactionsRouter.get('/purchases', async (c) => {
       itemsSummary: sql<string | null>`(
         SELECT string_agg(DISTINCT pr.name, ', ')
         FROM purchase_items pi
-        LEFT JOIN products pr ON pr.id = pi.product_id
+        LEFT JOIN products pr ON pr.id = pi.product_id AND pr.organization_id = ${user.organizationId}
         WHERE pi.purchase_id = ${schema.purchases.id}
       )`,
       itemCount: sql<number>`(
@@ -2008,7 +1914,13 @@ transactionsRouter.get('/purchases', async (c) => {
     })
     .from(schema.purchases)
     .leftJoin(schema.businessDays, eq(schema.purchases.businessDayId, schema.businessDays.id))
-    .leftJoin(schema.suppliers, eq(schema.purchases.supplierId, schema.suppliers.id))
+    .leftJoin(
+      schema.suppliers,
+      and(
+        eq(schema.purchases.supplierId, schema.suppliers.id),
+        eq(schema.suppliers.organizationId, user.organizationId),
+      ),
+    )
     .where(
       and(
         eq(schema.purchases.organizationId, user.organizationId),
@@ -2021,11 +1933,9 @@ transactionsRouter.get('/purchases', async (c) => {
     data: rows.map((r) =>
       redactPurchaseCosts(
         {
-          ...r.purchase,
-          businessDate: r.businessDate,
+          ...r,
           awaitingDecantation: Boolean(r.awaitingDecantation),
           supplierName: r.supplierName ?? 'Unknown Supplier',
-          itemsSummary: r.itemsSummary,
           itemCount: Number(r.itemCount || 0),
         },
         user,
@@ -2071,7 +1981,13 @@ transactionsRouter.get('/purchases/:id/items', async (c) => {
     .from(schema.purchaseItems)
     .innerJoin(schema.purchases, eq(schema.purchaseItems.purchaseId, schema.purchases.id))
     .leftJoin(schema.businessDays, eq(schema.purchases.businessDayId, schema.businessDays.id))
-    .leftJoin(schema.products, eq(schema.purchaseItems.productId, schema.products.id))
+    .leftJoin(
+      schema.products,
+      and(
+        eq(schema.purchaseItems.productId, schema.products.id),
+        eq(schema.products.organizationId, user.organizationId),
+      ),
+    )
     .where(
       and(
         eq(schema.purchaseItems.purchaseId, purchaseId),
@@ -2095,142 +2011,6 @@ transactionsRouter.get('/purchases/:id/items', async (c) => {
       ),
     ),
   });
-});
-
-// GST input-tax-credit (ITC) register: GST purchase lines over a date range.
-// Fuel (VAT) and exempt lines carry no input credit and are excluded.
-/**
- * T5 — output-tax register for sales: every taxed sale line in the window with
- * its frozen split. GST (merchandise) and VAT (fuel) are returned together but
- * tagged by `taxCategory`, because fuel VAT is outside GST and must never be
- * summed into GST totals. Mirrors the purchase ITC and income GST registers.
- */
-transactionsRouter.get('/sales/tax-register', async (c) => {
-  const db = c.var.db;
-  const user = c.var.user;
-  const from = c.req.query('from');
-  const to = c.req.query('to');
-  const stationId = c.req.query('stationId');
-  const category = c.req.query('taxCategory');
-  const conds = [
-    eq(schema.businessDays.organizationId, user.organizationId),
-    category
-      ? eq(schema.saleItems.taxCategory, category)
-      : ne(schema.saleItems.taxCategory, 'NON_TAXABLE'),
-  ];
-  if (stationId) conds.push(eq(schema.businessDays.stationId, stationId));
-  if (from) conds.push(gte(schema.businessDays.businessDate, from));
-  if (to) conds.push(lte(schema.businessDays.businessDate, to));
-  const rows = await db
-    .select({
-      id: schema.saleItems.id,
-      businessDate: schema.businessDays.businessDate,
-      documentNumber: schema.sales.documentNumber,
-      paymentMethod: schema.sales.paymentMethod,
-      customerName: schema.customers.name,
-      productName: schema.products.name,
-      productCode: schema.products.code,
-      quantity: schema.saleItems.quantity,
-      taxCategory: schema.saleItems.taxCategory,
-      gstRate: schema.saleItems.gstRate,
-      vatRate: schema.saleItems.vatRate,
-      cessRate: schema.saleItems.cessRate,
-      hsnCode: schema.saleItems.hsnCode,
-      taxableAmount: schema.saleItems.taxableAmount,
-      cgst: schema.saleItems.cgst,
-      sgst: schema.saleItems.sgst,
-      igst: schema.saleItems.igst,
-      vat: schema.saleItems.vat,
-      cess: schema.saleItems.cess,
-      lineTotal: schema.saleItems.lineTotal,
-    })
-    .from(schema.saleItems)
-    .innerJoin(schema.sales, eq(schema.saleItems.saleId, schema.sales.id))
-    .innerJoin(schema.businessDays, eq(schema.sales.businessDayId, schema.businessDays.id))
-    .leftJoin(schema.customers, eq(schema.sales.customerId, schema.customers.id))
-    .leftJoin(schema.products, eq(schema.saleItems.productId, schema.products.id))
-    .where(and(...conds))
-    .orderBy(desc(schema.businessDays.businessDate));
-  const data = rows.map((r) => ({
-    ...r,
-    productName: r.productName ?? 'Product',
-    customerName: r.customerName ?? 'Walk-in',
-    // IGST is only ever charged across states.
-    interState: Number(r.igst || 0) > 0,
-  }));
-  return c.json({ success: true, data });
-});
-
-transactionsRouter.get('/purchases/gst-register', async (c) => {
-  const db = c.var.db;
-  const user = c.var.user;
-  if (!can(user, 'purchases.viewCosts')) {
-    return c.json(
-      {
-        success: false,
-        error: { code: 'FORBIDDEN', message: 'Insufficient permissions to view purchase costs' },
-      },
-      403,
-    );
-  }
-  const from = c.req.query('from');
-  const to = c.req.query('to');
-  const stationId = c.req.query('stationId');
-  if (
-    stationId &&
-    !isAuthorizedForStation(user, { organizationId: user.organizationId, stationId })
-  )
-    return c.json(
-      { success: false, error: { code: 'FORBIDDEN', message: 'No access to this station' } },
-      403,
-    );
-  const conds: SQL[] = [
-    eq(schema.purchases.organizationId, user.organizationId),
-    eq(schema.purchaseItems.taxCategory, 'GST'),
-  ];
-  const scope = purchaseStationScope(user, stationId);
-  if (scope) conds.push(scope);
-  if (from)
-    conds.push(
-      gte(sql`COALESCE(${schema.businessDays.businessDate}, ${schema.purchases.entryDate})`, from),
-    );
-  if (to)
-    conds.push(
-      lte(sql`COALESCE(${schema.businessDays.businessDate}, ${schema.purchases.entryDate})`, to),
-    );
-  const rows = await db
-    .select({
-      item: schema.purchaseItems,
-      businessDate: schema.businessDays.businessDate,
-      entryDate: schema.purchases.entryDate,
-      supplierName: schema.suppliers.name,
-      supplierGstin: schema.suppliers.metadata,
-      invoiceNumber: schema.purchases.invoiceNumber,
-      documentNumber: schema.purchases.documentNumber,
-      productName: schema.products.name,
-      productCode: schema.products.code,
-    })
-    .from(schema.purchaseItems)
-    .innerJoin(schema.purchases, eq(schema.purchaseItems.purchaseId, schema.purchases.id))
-    .leftJoin(schema.businessDays, eq(schema.purchases.businessDayId, schema.businessDays.id))
-    .leftJoin(schema.suppliers, eq(schema.purchases.supplierId, schema.suppliers.id))
-    .leftJoin(schema.products, eq(schema.purchaseItems.productId, schema.products.id))
-    .where(and(...conds))
-    .orderBy(
-      desc(sql`COALESCE(${schema.businessDays.businessDate}, ${schema.purchases.entryDate})`),
-    );
-  const data = rows.map((r) => ({
-    ...r.item,
-    businessDate: r.businessDate,
-    entryDate: r.entryDate,
-    supplierName: r.supplierName ?? 'Unknown Supplier',
-    supplierGstin: (r.supplierGstin as Record<string, unknown> | null)?.gstin ?? null,
-    invoiceNumber: r.invoiceNumber,
-    documentNumber: r.documentNumber,
-    productName: r.productName ?? 'Product',
-    productCode: r.productCode ?? null,
-  }));
-  return c.json({ success: true, data });
 });
 
 /**
@@ -2274,6 +2054,7 @@ transactionsRouter.get('/supplier-payments', async (c) => {
   const rows = await db
     .select({
       id: t.id,
+      documentNumber: t.documentNumber,
       stationId: t.stationId,
       supplierId: t.supplierId,
       entryDate: t.entryDate,
@@ -2285,7 +2066,13 @@ transactionsRouter.get('/supplier-payments', async (c) => {
       accountType: schema.financialAccounts.accountType,
     })
     .from(t)
-    .leftJoin(schema.suppliers, eq(schema.suppliers.id, t.supplierId))
+    .leftJoin(
+      schema.suppliers,
+      and(
+        eq(schema.suppliers.id, t.supplierId),
+        eq(schema.suppliers.organizationId, user.organizationId),
+      ),
+    )
     .leftJoin(schema.financialAccounts, eq(schema.financialAccounts.id, t.fundingAccountId))
     .where(
       and(
@@ -2313,7 +2100,13 @@ transactionsRouter.get('/collections', async (c) => {
       accountName: schema.financialAccounts.name,
     })
     .from(schema.collections)
-    .leftJoin(schema.customers, eq(schema.collections.customerId, schema.customers.id))
+    .leftJoin(
+      schema.customers,
+      and(
+        eq(schema.collections.customerId, schema.customers.id),
+        eq(schema.customers.organizationId, user.organizationId),
+      ),
+    )
     .leftJoin(
       schema.financialAccounts,
       eq(schema.financialAccounts.id, schema.collections.fundingAccountId),
@@ -2358,11 +2151,26 @@ transactionsRouter.get('/credit-sales', async (c) => {
       schema.businessDays,
       eq(schema.customerTransactions.businessDayId, schema.businessDays.id),
     )
-    .leftJoin(schema.customers, eq(schema.customerTransactions.customerId, schema.customers.id))
-    .leftJoin(schema.products, eq(schema.customerTransactions.productId, schema.products.id))
+    .leftJoin(
+      schema.customers,
+      and(
+        eq(schema.customerTransactions.customerId, schema.customers.id),
+        eq(schema.customers.organizationId, user.organizationId),
+      ),
+    )
+    .leftJoin(
+      schema.products,
+      and(
+        eq(schema.customerTransactions.productId, schema.products.id),
+        eq(schema.products.organizationId, user.organizationId),
+      ),
+    )
     .leftJoin(
       schema.customerVehicles,
-      eq(schema.customerTransactions.vehicleId, schema.customerVehicles.id),
+      and(
+        eq(schema.customerTransactions.vehicleId, schema.customerVehicles.id),
+        eq(schema.customerVehicles.organizationId, user.organizationId),
+      ),
     )
     .where(
       and(
@@ -2423,6 +2231,7 @@ transactionsRouter.get('/money-movements', async (c) => {
     db
       .select({
         id: schema.collections.id,
+        documentNumber: schema.collections.documentNumber,
         amount: schema.collections.amount,
         accountType: schema.financialAccounts.accountType,
         createdAt: schema.collections.createdAt,
@@ -2434,11 +2243,18 @@ transactionsRouter.get('/money-movements', async (c) => {
         schema.financialAccounts,
         eq(schema.financialAccounts.id, schema.collections.fundingAccountId),
       )
-      .leftJoin(schema.customers, eq(schema.customers.id, schema.collections.customerId))
+      .leftJoin(
+        schema.customers,
+        and(
+          eq(schema.customers.id, schema.collections.customerId),
+          eq(schema.customers.organizationId, user.organizationId),
+        ),
+      )
       .where(and(...officeConds(schema.collections))),
     db
       .select({
         id: schema.expenses.id,
+        documentNumber: schema.expenses.documentNumber,
         amount: schema.expenses.amount,
         accountType: schema.financialAccounts.accountType,
         description: schema.expenses.description,
@@ -2459,6 +2275,7 @@ transactionsRouter.get('/money-movements', async (c) => {
     db
       .select({
         id: schema.supplierTransactions.id,
+        documentNumber: schema.supplierTransactions.documentNumber,
         amount: schema.supplierTransactions.amount,
         accountType: schema.financialAccounts.accountType,
         notes: schema.supplierTransactions.notes,
@@ -2471,7 +2288,13 @@ transactionsRouter.get('/money-movements', async (c) => {
         schema.financialAccounts,
         eq(schema.financialAccounts.id, schema.supplierTransactions.fundingAccountId),
       )
-      .leftJoin(schema.suppliers, eq(schema.suppliers.id, schema.supplierTransactions.supplierId))
+      .leftJoin(
+        schema.suppliers,
+        and(
+          eq(schema.suppliers.id, schema.supplierTransactions.supplierId),
+          eq(schema.suppliers.organizationId, user.organizationId),
+        ),
+      )
       .where(
         and(
           eq(schema.supplierTransactions.transactionType, 'Payment'),
@@ -2482,6 +2305,7 @@ transactionsRouter.get('/money-movements', async (c) => {
 
   type Movement = {
     id: string;
+    documentNumber: string;
     date: string;
     createdAt: any;
     account: Bucket;
@@ -2495,6 +2319,7 @@ transactionsRouter.get('/money-movements', async (c) => {
   for (const r of collectionRows) {
     movements.push({
       id: r.id,
+      documentNumber: r.documentNumber,
       date: r.entryDate,
       createdAt: r.createdAt,
       account: bucketOf(r.accountType),
@@ -2507,6 +2332,7 @@ transactionsRouter.get('/money-movements', async (c) => {
   for (const r of expenseRows) {
     movements.push({
       id: r.id,
+      documentNumber: r.documentNumber,
       date: r.entryDate,
       createdAt: r.createdAt,
       account: bucketOf(r.accountType),
@@ -2519,6 +2345,7 @@ transactionsRouter.get('/money-movements', async (c) => {
   for (const r of paymentRows) {
     movements.push({
       id: r.id,
+      documentNumber: r.documentNumber,
       date: r.entryDate,
       createdAt: r.createdAt,
       account: bucketOf(r.accountType),
@@ -2577,6 +2404,7 @@ transactionsRouter.get('/money-movements', async (c) => {
 transactionsRouter.post(
   '/sales/:id/invoice',
   writePolicyGuard('POST /transactions/sales/:id/invoice'),
+  validateParams(z.object({ id: z.string().guid() })),
   async (c) => {
     const db = c.var.db;
     const user = c.var.user;
@@ -2599,7 +2427,13 @@ transactionsRouter.post(
         organizationId: schema.businessDays.organizationId,
       })
       .from(schema.sales)
-      .innerJoin(schema.businessDays, eq(schema.sales.businessDayId, schema.businessDays.id))
+      .innerJoin(
+        schema.businessDays,
+        and(
+          eq(schema.sales.businessDayId, schema.businessDays.id),
+          eq(schema.businessDays.organizationId, user.organizationId),
+        ),
+      )
       .where(eq(schema.sales.id, saleId))
       .limit(1);
     const sale = saleRows[0];
@@ -2632,13 +2466,22 @@ transactionsRouter.post(
         taxConfig: schema.products.taxConfig,
       })
       .from(schema.saleItems)
-      .innerJoin(schema.products, eq(schema.products.id, schema.saleItems.productId))
+      .leftJoin(
+        schema.products,
+        and(
+          eq(schema.products.id, schema.saleItems.productId),
+          eq(schema.products.organizationId, user.organizationId),
+        ),
+      )
       .where(eq(schema.saleItems.saleId, saleId));
-    if (items.length === 0) {
+    if (items.length === 0 || items.some((item) => item.name === null)) {
       return c.json(
         {
           success: false,
-          error: { code: 'VALIDATION_ERROR', message: 'Sale has no line items to invoice' },
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Sale has no line items or contains an unavailable Product',
+          },
         },
         400,
       );
@@ -2656,7 +2499,12 @@ transactionsRouter.post(
       stateCode: null,
     };
     if (sale.customerId) {
-      const cust = await new DrizzleCustomerRepository(db).findById(sale.customerId);
+      const cust = await readInvoiceCustomer(db, user.organizationId, sale.customerId);
+      if (!cust)
+        return c.json(
+          { success: false, error: { code: 'NOT_FOUND', message: 'Customer not found' } },
+          404,
+        );
       const md = (cust?.metadata as Record<string, any>) || {};
       buyer = {
         customerId: sale.customerId,
@@ -2674,7 +2522,8 @@ transactionsRouter.post(
         stateCode: bd.stateCode ?? null,
       };
     }
-    const station = await new DrizzleStationRepository(db).findById(sale.stationId);
+    const station = await readStationLegal(db, user.organizationId, sale.stationId);
+    if (!station) return stationNotFound(c);
     const legal = (station?.settings as any)?.legal || {};
 
     const lines = items.map((it) => {
@@ -2684,7 +2533,7 @@ transactionsRouter.post(
       const inclusive = it.taxCategory === 'GST' ? tc.price_inclusive !== false : false;
       return {
         productId: it.productId,
-        name: it.name,
+        name: it.name!,
         hsnCode: tc.hsn_code ?? null,
         taxCategory: it.taxCategory as any,
         gstRate: tc.gst_rate ?? null,
@@ -2832,7 +2681,13 @@ transactionsRouter.get('/sales', async (c) => {
     })
     .from(schema.sales)
     .innerJoin(schema.businessDays, eq(schema.sales.businessDayId, schema.businessDays.id))
-    .leftJoin(schema.customers, eq(schema.customers.id, schema.sales.customerId))
+    .leftJoin(
+      schema.customers,
+      and(
+        eq(schema.customers.id, schema.sales.customerId),
+        eq(schema.customers.organizationId, user.organizationId),
+      ),
+    )
     .leftJoin(schema.invoices, eq(schema.invoices.saleId, schema.sales.id))
     .where(
       and(
@@ -2904,6 +2759,7 @@ transactionsRouter.post(
 
     const result = await runInTransaction(db, (tx, events) =>
       new RecordMerchandiseHandover({
+        references: new DrizzleTenantReferenceReader(tx),
         sales: new DrizzleSaleRepository(tx),
         handovers: new DrizzleMerchandiseHandoverRepository(tx),
         stock: new DrizzleStockMovementRepository(tx),
@@ -2969,7 +2825,13 @@ transactionsRouter.get('/shifts/:id/merchandise-handovers', async (c) => {
         lineTotal: schema.saleItems.lineTotal,
       })
       .from(schema.saleItems)
-      .leftJoin(schema.products, eq(schema.products.id, schema.saleItems.productId))
+      .leftJoin(
+        schema.products,
+        and(
+          eq(schema.products.id, schema.saleItems.productId),
+          eq(schema.products.organizationId, user.organizationId),
+        ),
+      )
       .where(inArray(schema.saleItems.saleId, saleIds));
     itemsBySale = items.reduce((acc: Record<string, any[]>, it) => {
       (acc[it.saleId] ||= []).push(it);
@@ -3007,7 +2869,13 @@ transactionsRouter.get('/shifts/:id/merchandise-sales', async (c) => {
     })
     .from(schema.sales)
     .leftJoin(schema.users, eq(schema.users.id, schema.sales.attendantId))
-    .leftJoin(schema.customers, eq(schema.customers.id, schema.sales.customerId))
+    .leftJoin(
+      schema.customers,
+      and(
+        eq(schema.customers.id, schema.sales.customerId),
+        eq(schema.customers.organizationId, user.organizationId),
+      ),
+    )
     .innerJoin(schema.businessDays, eq(schema.sales.businessDayId, schema.businessDays.id))
     .where(
       and(
@@ -3030,7 +2898,13 @@ transactionsRouter.get('/shifts/:id/merchandise-sales', async (c) => {
         lineTotal: schema.saleItems.lineTotal,
       })
       .from(schema.saleItems)
-      .leftJoin(schema.products, eq(schema.products.id, schema.saleItems.productId))
+      .leftJoin(
+        schema.products,
+        and(
+          eq(schema.products.id, schema.saleItems.productId),
+          eq(schema.products.organizationId, user.organizationId),
+        ),
+      )
       .where(inArray(schema.saleItems.saleId, saleIds));
     itemsBySale = items.reduce((acc: Record<string, any[]>, it) => {
       (acc[it.saleId] ||= []).push(it);
@@ -3160,11 +3034,26 @@ transactionsRouter.get('/shifts/:id/transactions', async (c) => {
       vehicleNumber: schema.customerVehicles.registrationNumber,
     })
     .from(schema.customerTransactions)
-    .leftJoin(schema.customers, eq(schema.customers.id, schema.customerTransactions.customerId))
-    .leftJoin(schema.products, eq(schema.products.id, schema.customerTransactions.productId))
+    .leftJoin(
+      schema.customers,
+      and(
+        eq(schema.customers.id, schema.customerTransactions.customerId),
+        eq(schema.customers.organizationId, user.organizationId),
+      ),
+    )
+    .leftJoin(
+      schema.products,
+      and(
+        eq(schema.products.id, schema.customerTransactions.productId),
+        eq(schema.products.organizationId, user.organizationId),
+      ),
+    )
     .leftJoin(
       schema.customerVehicles,
-      eq(schema.customerVehicles.id, schema.customerTransactions.vehicleId),
+      and(
+        eq(schema.customerVehicles.id, schema.customerTransactions.vehicleId),
+        eq(schema.customerVehicles.organizationId, user.organizationId),
+      ),
     )
     .where(
       and(
@@ -3231,7 +3120,13 @@ transactionsRouter.get('/inventory/status', async (c) => {
       )`,
     })
     .from(schema.tanks)
-    .leftJoin(schema.products, eq(schema.products.id, schema.tanks.productId))
+    .leftJoin(
+      schema.products,
+      and(
+        eq(schema.products.id, schema.tanks.productId),
+        eq(schema.products.organizationId, user.organizationId),
+      ),
+    )
     .leftJoin(schema.stockMovements, eq(schema.stockMovements.tankId, schema.tanks.id))
     .where(
       and(
@@ -3277,6 +3172,33 @@ transactionsRouter.get('/inventory/status', async (c) => {
     daysOfCover: cover[t.id]?.daysOfCover ?? null,
   }));
   return c.json({ success: true, data: enriched });
+});
+
+transactionsRouter.get('/inventory/daily-dips', async (c) => {
+  const db = c.var.db;
+  const user = c.var.user;
+  const stationId = c.req.query('stationId');
+  const date = c.req.query('date') || undefined;
+  if (!stationId) {
+    return c.json(
+      { success: false, error: { code: 'VALIDATION_ERROR', message: 'Missing stationId' } },
+      400,
+    );
+  }
+  if (!isAuthorizedForStation(user, { organizationId: user.organizationId, stationId })) {
+    return c.json(
+      { success: false, error: { code: 'FORBIDDEN', message: 'No access to this station' } },
+      403,
+    );
+  }
+  const clock = await loadStationClock(db, user.organizationId, stationId);
+  if (!clock) return stationNotFound(c);
+
+  const result = await new GetDailyTankDips({
+    reader: new DrizzleDailyTankDipsReader(db),
+  }).execute({ stationId, businessDate: date }, buildContext(user, { stationId, ...clock }));
+
+  return sendResult(c, result);
 });
 
 transactionsRouter.get('/inventory/items', async (c) => {
@@ -3352,6 +3274,7 @@ transactionsRouter.post(
     const result = await runInTransaction(c.var.db, async (tx, events) => {
       await lockStationInventory(tx, user.organizationId, body?.stationId);
       return new RecordStockCount({
+        references: new DrizzleTenantReferenceReader(tx),
         movements: new DrizzleStockMovementRepository(tx),
         variances: new DrizzleStockVarianceRepository(tx),
         tanks: new DrizzleTankRepository(tx),
@@ -3392,8 +3315,20 @@ transactionsRouter.get('/inventory/movements', async (c) => {
     })
     .from(schema.stockMovements)
     .innerJoin(schema.businessDays, eq(schema.stockMovements.businessDayId, schema.businessDays.id))
-    .leftJoin(schema.tanks, eq(schema.stockMovements.tankId, schema.tanks.id))
-    .leftJoin(schema.products, eq(schema.stockMovements.productId, schema.products.id))
+    .leftJoin(
+      schema.tanks,
+      and(
+        eq(schema.stockMovements.tankId, schema.tanks.id),
+        eq(schema.tanks.organizationId, user.organizationId),
+      ),
+    )
+    .leftJoin(
+      schema.products,
+      and(
+        eq(schema.stockMovements.productId, schema.products.id),
+        eq(schema.products.organizationId, user.organizationId),
+      ),
+    )
     .where(
       and(
         eq(schema.businessDays.stationId, stationId),
@@ -3441,8 +3376,20 @@ transactionsRouter.get('/inventory/variances', async (c) => {
     })
     .from(schema.stockVariances)
     .innerJoin(schema.businessDays, eq(schema.stockVariances.businessDayId, schema.businessDays.id))
-    .leftJoin(schema.tanks, eq(schema.stockVariances.tankId, schema.tanks.id))
-    .leftJoin(schema.products, eq(schema.stockVariances.productId, schema.products.id))
+    .leftJoin(
+      schema.tanks,
+      and(
+        eq(schema.stockVariances.tankId, schema.tanks.id),
+        eq(schema.tanks.organizationId, user.organizationId),
+      ),
+    )
+    .leftJoin(
+      schema.products,
+      and(
+        eq(schema.stockVariances.productId, schema.products.id),
+        eq(schema.products.organizationId, user.organizationId),
+      ),
+    )
     .where(
       and(
         eq(schema.businessDays.stationId, stationId),

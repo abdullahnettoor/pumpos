@@ -17,7 +17,7 @@ const ENV = {
   SUPABASE_JWT_SECRET: SECRET,
   SUPABASE_DIRECT_URL: 'postgres://fake',
 };
-const TARGET = 'user-2';
+const TARGET = '00000000-0000-4000-8000-000000000002';
 
 const state = {
   actorRole: 'Owner',
@@ -350,7 +350,7 @@ describe('Permission changes API (#553)', () => {
       (
         await worker.fetch(
           new Request(
-            'https://api.example.com/api/dssr/profit-loss?stationId=s1&from=2026-01-01&to=2026-01-31',
+            'https://api.example.com/api/reports/profit-loss?stationId=s1&from=2026-01-01&to=2026-01-31',
             {
               headers: { Authorization: `Bearer ${await bearer(sub)}` },
             },

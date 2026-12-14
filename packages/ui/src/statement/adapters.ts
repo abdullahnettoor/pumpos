@@ -36,6 +36,7 @@ export interface LedgerRow {
   vehicleRegistration?: string | null;
   method?: string | null;
   reference?: string | null;
+  documentNumber?: string | null;
   /** Supplier rows: the Funding Account a Payment came from, the invoice and tanker of a Purchase. */
   fundingAccountName?: string | null;
   invoiceNumber?: string | null;
@@ -158,7 +159,7 @@ export function describeLedgerRow(
  */
 export function partyEntries(rows: readonly LedgerRow[], kind: PartyKind): LedgerStatementEntry[] {
   return rows.map((r, i) => {
-    const reference = kind === 'customer' ? clean(r.reference) : null;
+    const reference = kind === 'customer' ? clean(r.reference) : clean(r.documentNumber);
     const { label, meta, detail } = describeLedgerRow({ ...r, reference: null }, kind);
     return {
       id: r.id ?? `row-${i}`,
@@ -197,6 +198,7 @@ export interface MoneyMovement {
   partyName?: string | null;
   accountName?: string | null;
   label?: string | null;
+  documentNumber?: string | null;
 }
 
 /** The legacy money-movement sources, keyed into the money-ledger vocabulary. */
@@ -217,7 +219,12 @@ export interface MoneyEntryOptions {
 }
 
 const defaultDetail = (m: MoneyMovement) =>
-  clean(m.partyName) ?? clean(m.notes) ?? clean(m.label) ?? clean(m.accountName);
+  [
+    clean(m.documentNumber),
+    clean(m.partyName) ?? clean(m.notes) ?? clean(m.label) ?? clean(m.accountName),
+  ]
+    .filter((value): value is string => !!value)
+    .join(' · ');
 
 /** Money-ledger movements as statement entries. Every one is an office record: Entry Date. */
 export function moneyEntries(

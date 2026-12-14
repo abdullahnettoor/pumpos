@@ -7,7 +7,7 @@ import {
   SequentialIdGenerator,
 } from '../../../kernel/index.js';
 import type { ExecutionContext } from '../../../kernel/index.js';
-import { UpdateCustomer } from './index.js';
+import { CreateCustomer, UpdateCustomer } from './index.js';
 import type { Customer, CustomerRepository, UpdateCustomerCommand } from './index.js';
 
 class Repo implements CustomerRepository {
@@ -35,6 +35,7 @@ const customer = (over: Partial<Customer> = {}): Customer => ({
   name: 'Acme',
   phone: null,
   creditLimit: '50000.00',
+  creditDays: null,
   fleetCode: null,
   isPrepaid: false,
   prepaidBalance: '0',
@@ -74,7 +75,7 @@ function setup(existing: Customer = customer()) {
     events: new InProcessEventDispatcher({ store }),
   });
   const run = (input: Partial<UpdateCustomerCommand>, c: ExecutionContext) =>
-    useCase.execute({ id: 'cust-1', ...input }, c);
+    useCase.execute({ id: existing.id, ...input }, c);
   return { repo, store, run };
 }
 
@@ -179,6 +180,35 @@ describe('UpdateCustomer — credit limit', () => {
     expect((await run({ creditLimit: 0 }, ctx('Owner'))).success).toBe(true);
     expect((await run({ creditLimit: null }, ctx('Owner'))).success).toBe(true);
     expect(repo.saved.map((c) => c.creditLimit)).toEqual(['1200.5', '0', null]);
+  });
+});
+
+describe('Customer credit days', () => {
+  it('creates with credit days and clears them', async () => {
+    const repo = new Repo([]);
+    const store = new InMemoryEventStore();
+    const create = new CreateCustomer({
+      repository: repo,
+      events: new InProcessEventDispatcher({ store }),
+    });
+    const created = await create.execute(
+      { name: 'Acme', customerType: 'Credit', creditDays: 30 },
+      ctx('Owner'),
+    );
+    expect(created.success).toBe(true);
+    if (created.success) expect(created.data.creditDays).toBe(30);
+
+    const { run } = setup(created.success ? created.data : customer());
+    const cleared = await run({ creditDays: null }, ctx('Owner'));
+    expect(cleared.success).toBe(true);
+  });
+
+  it.each([-1, 1.5, 3651])('rejects invalid credit days %s', async (creditDays) => {
+    const { repo, run } = setup();
+    const result = await run({ creditDays }, ctx('Owner'));
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.code).toBe('VALIDATION_ERROR');
+    expect(repo.saved).toHaveLength(0);
   });
 });
 

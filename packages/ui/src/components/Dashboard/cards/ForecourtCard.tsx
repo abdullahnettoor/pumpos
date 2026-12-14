@@ -44,7 +44,7 @@ const DuLine: React.FC<{ du: DuRow }> = ({ du }) => (
 );
 
 const Live: React.FC<{ m: LiveForecourt }> = ({ m }) => (
-  <div className="rounded-lg border border-border-soft bg-surface">
+  <div className="rounded-card border border-border-soft bg-surface">
     <div className="border-b border-border-soft px-3.5 py-3">
       <div className="flex items-center gap-2 text-[13px] font-semibold">
         <Dot
@@ -54,7 +54,7 @@ const Live: React.FC<{ m: LiveForecourt }> = ({ m }) => (
         <b className="font-semibold text-ink">{liveHeadline(m)}</b>
         {m.window && <span className="font-semibold text-ink-muted">{m.window}</span>}
       </div>
-      <div className="mt-2.5 flex items-center justify-between text-[12.5px]">
+      <div className="mt-2.5 flex items-center justify-between text-[13px]">
         <span className="text-ink-muted">Handovers</span>
         <b className="font-mono font-medium tabular-nums text-ink">
           {m.recorded} / {m.total}
@@ -72,7 +72,7 @@ const Live: React.FC<{ m: LiveForecourt }> = ({ m }) => (
       </div>
       <div className="mt-1.5 flex flex-wrap gap-x-3.5 text-[12px] text-ink-muted">
         <span>
-          Floats <b className="font-mono tabular-nums text-ink">{inr(m.floats)}</b>
+          Floats <b className="font-mono font-medium tabular-nums text-ink">{inr(m.floats)}</b>
         </span>
         {m.open > 0 && (
           <span className={`ml-auto ${m.pastEnd ? 'text-warning-fg' : ''}`}>
@@ -93,7 +93,7 @@ const Live: React.FC<{ m: LiveForecourt }> = ({ m }) => (
 
 const LastClosedBlock: React.FC<{ last: LastClosed; onOpen: () => void }> = ({ last, onOpen }) => (
   <div
-    className="mt-2 rounded-lg border border-border-soft bg-surface px-3.5 py-3"
+    className="mt-2 rounded-card border border-border-soft bg-surface px-3.5 py-3"
     data-testid="last-closed"
   >
     <div className="flex items-center">
@@ -102,13 +102,13 @@ const LastClosedBlock: React.FC<{ last: LastClosed; onOpen: () => void }> = ({ l
       </span>
       <button
         type="button"
-        className="ml-auto text-[12.5px] font-medium text-brand hover:underline"
+        className="ml-auto text-[13px] font-medium text-brand hover:underline"
         onClick={onOpen}
       >
         Summary ›
       </button>
     </div>
-    <div className="mt-1.5 flex gap-[18px] text-[12.5px]">
+    <div className="mt-1.5 flex gap-[18px] text-[13px]">
       <div>
         <div className="text-[12px] text-ink-muted">Sales</div>
         <div className="font-mono text-[13px] tabular-nums">
@@ -156,8 +156,8 @@ export const ForecourtCard: React.FC = () => {
         </>
       ) : model ? (
         <>
-          <div className="rounded-lg border border-border-soft bg-surface px-4 py-5 text-center">
-            <div className="mx-auto grid size-11 place-items-center rounded-xl bg-surface-alt text-ink-muted">
+          <div className="rounded-card border border-border-soft bg-surface px-4 py-5 text-center">
+            <div className="mx-auto grid size-11 place-items-center rounded-card bg-surface-alt text-ink-muted">
               <Fuel className="size-[22px]" aria-hidden="true" />
             </div>
             <div className="mt-2.5 text-[13px] font-semibold text-ink">
@@ -167,7 +167,7 @@ export const ForecourtCard: React.FC = () => {
                   ? 'Day’s shifts done'
                   : 'No shift running'}
             </div>
-            {model.hint && <div className="mt-1 text-[12.5px] text-ink-muted">{model.hint}</div>}
+            {model.hint && <div className="mt-1 text-[12px] text-ink-muted">{model.hint}</div>}
             {model.kind === 'done' ? null : canAct ? (
               <Button
                 className="mt-3"

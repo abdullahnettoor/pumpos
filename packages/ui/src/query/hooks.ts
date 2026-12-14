@@ -29,6 +29,7 @@ import {
 } from '../services/cloud.js';
 import {
   resolveTankLevelSettings,
+  type ProfitLossStatementReport,
   type RoleChangePreview,
   type TankLevelSettings,
   type UserPermissionsView,
@@ -63,16 +64,22 @@ import type {
   DashboardSummary,
   FuelPrice,
   FundingAccount,
-  ProfitLossReport,
+  FinancialAccountRow,
   SupplierPaymentRow,
 } from '../services/cloud.js';
 import type {
   AccessDocument,
   DesktopDownloads,
   AttendantHandoverReport,
+  PosReconciliationFilters,
+  PosReconciliationReport,
+  ShiftCashVarianceFilters,
+  ShiftCashVarianceReport,
   AttendantReportFilters,
   DecantationReport,
   DecantationReportFilters,
+  ProductSalesQuery,
+  ProductSalesReport,
   BusinessDayList,
   InsightsAttendantVariance,
   InsightsCreditHealth,
@@ -86,8 +93,25 @@ import type {
   SupplierPayableSummary,
   InsightsStockLoss,
   DecantationView,
-  LinkablePurchase,
   OrganizationPayload,
+  DebtorsAgeingReport,
+  CreditorsAgeingReport,
+  DailyDebtorsPayablesReport,
+  CashBookReport,
+  CashBookReportFilters,
+  DayBookReport,
+  DayBookReportFilters,
+  ExpenseReport,
+  ExpenseReportQuery,
+  Gstr1ReportQuery,
+  Gstr3bReport,
+  Gstr3bReportQuery,
+  ProductPurchasesReport,
+  ProductPurchasesReportQuery,
+  IncomeReport,
+  IncomeReportQuery,
+  LedgerReportData,
+  LedgerType,
 } from '@pump/shared';
 
 /**
@@ -148,6 +172,8 @@ export const queryKeys = {
   merchandiseSales: (shiftId: string) => ['merchandise-sales', shiftId] as const,
   expenses: () => ['expenses'] as const,
   income: (stationId = '', from = '', to = '') => ['income', stationId, from, to] as const,
+  /** Every cached Income list, whatever station and range. */
+  incomeAll: () => ['income'] as const,
   /** Every cached Income range of a station. */
   incomePrefix: (stationId: string) => ['income', stationId] as const,
   purchases: (stationId?: string) =>
@@ -198,6 +224,8 @@ export const queryKeys = {
   inventoryItems: (stationId: string) => ['inventory-items', stationId] as const,
   inventoryMovements: (stationId: string) => ['inventory-movements', stationId] as const,
   inventoryVariances: (stationId: string) => ['inventory-variances', stationId] as const,
+  inventoryDailyDips: (stationId: string, date?: string) =>
+    ['inventory-daily-dips', stationId, date ?? 'today'] as const,
   /** Every stored DSR (`dssr`): what a new DSR invalidates. */
   dssrPrefix: () => ['dssr'] as const,
   dssr: (stationId: string, date: string) => ['dssr', stationId, date] as const,
@@ -207,15 +235,240 @@ export const queryKeys = {
   dssrRangePrefix: () => ['dssr-range'] as const,
   dssrRange: (stationId: string, from: string, to: string) =>
     ['dssr-range', stationId, from, to] as const,
-  attendantHandoverReport: (stationId: string, from: string, to: string) =>
-    ['attendant-handover-report', stationId, from, to] as const,
+  attendantHandoverReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: { attendantId?: string; duId?: string; nonZeroOnly?: boolean },
+  ) =>
+    [
+      'attendant-handover-report',
+      stationId,
+      from,
+      to,
+      filters?.attendantId ?? '',
+      filters?.duId ?? '',
+      filters?.nonZeroOnly ?? false,
+    ] as const,
+  shiftCashVarianceReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: ShiftCashVarianceFilters,
+  ) =>
+    [
+      'shift-cash-variance-report',
+      stationId,
+      from,
+      to,
+      filters?.shiftId ?? '',
+      filters?.attendantId ?? '',
+      filters?.duId ?? '',
+      filters?.varianceOnly ?? false,
+    ] as const,
+  posReconciliationReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: PosReconciliationFilters,
+  ) =>
+    [
+      'pos-reconciliation-report',
+      stationId,
+      from,
+      to,
+      filters?.settledTo ?? '',
+      filters?.mode ?? '',
+      filters?.terminalId ?? '',
+    ] as const,
+  cashBookReport: (stationId: string, from: string, to: string, filters?: CashBookReportFilters) =>
+    [
+      'cash-book-report',
+      stationId,
+      from,
+      to,
+      filters?.accountId ?? '',
+      filters?.entryType ?? '',
+      filters?.voucherType ?? '',
+    ] as const,
+  cashBookReportPrefix: () => ['cash-book-report'] as const,
+  dayBookReport: (stationId: string, date: string, filters?: DayBookReportFilters) =>
+    [
+      'day-book-report',
+      stationId,
+      date,
+      filters?.voucherType ?? '',
+      filters?.party ?? '',
+      filters?.accountId ?? '',
+      filters?.accountName ?? '',
+    ] as const,
+  dayBookReportPrefix: () => ['day-book-report'] as const,
+  ledgerReport: (
+    stationId: string,
+    ledgerType: LedgerType,
+    ledgerId: string,
+    from: string,
+    to: string,
+  ) => ['ledger-report', stationId, ledgerType, ledgerId, from, to] as const,
+  ledgerReportPrefix: () => ['ledger-report'] as const,
   decantationReport: (stationId: string, from: string, to: string) =>
     ['decantation-report', stationId, from, to] as const,
+  expenseReportPrefix: () => ['expense-report'] as const,
+  gstr1ReportPrefix: () => ['gstr-1-report'] as const,
+  gstr1Report: (stationId: string, from: string, to: string) =>
+    ['gstr-1-report', stationId, from, to] as const,
+  gstr3bReportPrefix: () => ['gstr-3b-report'] as const,
+  gstr3bReport: (stationId: string, from: string, to: string) =>
+    ['gstr-3b-report', stationId, from, to] as const,
+  expenseReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: Pick<ExpenseReportQuery, 'headId' | 'type' | 'fundingAccountId'>,
+  ) =>
+    [
+      'expense-report',
+      stationId,
+      from,
+      to,
+      filters?.headId ?? '',
+      filters?.type ?? '',
+      filters?.fundingAccountId ?? '',
+    ] as const,
+  incomeReportPrefix: () => ['income-report'] as const,
+  productPurchasesReportPrefix: () => ['product-purchases-report'] as const,
+  productPurchasesReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: Pick<ProductPurchasesReportQuery, 'supplierId' | 'productId' | 'category'>,
+  ) =>
+    [
+      'product-purchases-report',
+      stationId,
+      from,
+      to,
+      filters?.supplierId ?? '',
+      filters?.productId ?? '',
+      filters?.category ?? '',
+    ] as const,
+  incomeReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: Pick<IncomeReportQuery, 'headId' | 'type' | 'fundingAccountId'>,
+  ) =>
+    [
+      'income-report',
+      stationId,
+      from,
+      to,
+      filters?.headId ?? '',
+      filters?.type ?? '',
+      filters?.fundingAccountId ?? '',
+    ] as const,
+  productSalesReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: {
+      category?: string;
+      productId?: string;
+      shiftId?: string;
+      nozzleId?: string;
+      attendantId?: string;
+    },
+  ) =>
+    [
+      'product-sales-report',
+      stationId,
+      from,
+      to,
+      filters?.category ?? '',
+      filters?.productId ?? '',
+      filters?.shiftId ?? '',
+      filters?.nozzleId ?? '',
+      filters?.attendantId ?? '',
+    ] as const,
+  stockStatementReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: {
+      category?: string;
+      productId?: string;
+      lowStockOnly?: boolean;
+    },
+  ) =>
+    [
+      'stock-statement-report',
+      stationId,
+      from,
+      to,
+      filters?.category ?? '',
+      filters?.productId ?? '',
+      filters?.lowStockOnly ? 'low' : '',
+    ] as const,
+  debtorsAgeingReport: (
+    stationId: string,
+    asOf = '',
+    filters?: { customerId?: string; customerType?: string; bucket?: string; overLimit?: boolean },
+  ) =>
+    [
+      'debtors-ageing-report',
+      stationId,
+      asOf,
+      filters?.customerId ?? '',
+      filters?.customerType ?? '',
+      filters?.bucket ?? '',
+      filters?.overLimit ? 'over-limit' : '',
+    ] as const,
+  creditorsAgeingReport: (
+    stationId: string,
+    asOf = '',
+    filters?: { supplierId?: string; bucket?: string },
+  ) =>
+    [
+      'creditors-ageing-report',
+      stationId,
+      asOf,
+      filters?.supplierId ?? '',
+      filters?.bucket ?? '',
+    ] as const,
+  dailyDebtorsPayablesReport: (
+    stationId: string,
+    from = '',
+    to = '',
+    filters?: { customerId?: string; supplierId?: string },
+  ) =>
+    [
+      'daily-debtors-payables-report',
+      stationId,
+      from,
+      to,
+      filters?.customerId ?? '',
+      filters?.supplierId ?? '',
+    ] as const,
+  tankVariationReport: (
+    stationId: string,
+    from: string,
+    to: string,
+    filters?: { tankId?: string; productId?: string },
+  ) =>
+    [
+      'tank-variation-report',
+      stationId,
+      from,
+      to,
+      filters?.tankId ?? '',
+      filters?.productId ?? '',
+    ] as const,
   insightsSales: (stationId: string, days: number) => ['insights-sales', stationId, days] as const,
   insightsAttendantVariance: (stationId: string, days: number) =>
     ['insights-attendant-variance', stationId, days] as const,
   insightsStockLoss: (stationId: string, days: number) =>
     ['insights-stock-loss', stationId, days] as const,
+  insightsStockLossStation: (stationId: string) => ['insights-stock-loss', stationId] as const,
   insightsCreditHealth: (stationId: string, days: number) =>
     ['insights-credit-health', stationId, days] as const,
   expenseCategories: () => ['expense-categories'] as const,
@@ -250,18 +503,13 @@ export const queryKeys = {
   invoices: (stationId: string, from: string, to: string) =>
     ['invoices', stationId, from, to] as const,
   sales: (stationId: string, from: string, to: string) => ['sales', stationId, from, to] as const,
-  salesTaxRegister: (stationId: string, from: string, to: string) =>
-    ['sales-tax-register', stationId, from, to] as const,
-  purchaseGstRegister: (from: string, to: string) => ['purchase-gst-register', from, to] as const,
-  incomeGstRegister: (stationId: string, from: string, to: string) =>
-    ['income-gst-register', stationId, from, to] as const,
   financialAccounts: (stationId: string) => ['financial-accounts', stationId] as const,
   /** Accounts an Office Record may use (no balances) — semi tier, persisted. */
   fundingAccounts: (stationId: string) => ['funding-accounts', stationId] as const,
   fundingAccountsAll: () => ['funding-accounts'] as const,
-  profitLoss: (stationId: string, from: string, to: string) =>
-    ['profit-loss', stationId, from, to] as const,
-  profitLossAll: () => ['profit-loss'] as const,
+  profitLossReportPrefix: () => ['profit-loss-report'] as const,
+  profitLossReport: (stationId: string, from: string, to: string) =>
+    ['profit-loss-report', stationId, from, to] as const,
   accountLedger: (accountId: string, from: string, to: string) =>
     ['account-ledger', accountId, from, to] as const,
   financeMovements: (stationId: string, from: string, to: string) =>
@@ -763,72 +1011,16 @@ export function useSales(
   });
 }
 
-/** T5 — output-tax register (GST on merchandise + VAT on fuel) for a period. */
-export function useSalesTaxRegister(
-  params: { stationId?: string | null; from?: string; to?: string },
-  options?: Options<any[]>,
-) {
-  return useQuery({
-    queryKey: queryKeys.salesTaxRegister(
-      params.stationId ?? '',
-      params.from ?? '',
-      params.to ?? '',
-    ),
-    queryFn: () =>
-      txService.getSalesTaxRegister({
-        stationId: params.stationId!,
-        from: params.from,
-        to: params.to,
-      }),
-    enabled: !!params.stationId,
-    ...TIER.operational,
-    ...options,
-  });
-}
-
-/** Input GST on purchases for a period. */
-export function usePurchaseGstRegister(
-  params: { from?: string; to?: string },
-  stationId: string,
-  options?: Options<any[]>,
-) {
-  return useQuery({
-    queryKey: [...queryKeys.purchaseGstRegister(params.from ?? '', params.to ?? ''), stationId],
-    queryFn: () =>
-      txService.getPurchaseGstRegister(params.from || undefined, params.to || undefined, stationId),
-    ...TIER.operational,
-    ...options,
-  });
-}
-
-/** FI4 — GST collected on other/indirect income for a period. */
-export function useIncomeGstRegister(
-  params: { stationId?: string | null; from?: string; to?: string },
-  options?: Options<any[]>,
-) {
-  return useQuery({
-    queryKey: queryKeys.incomeGstRegister(
-      params.stationId ?? '',
-      params.from ?? '',
-      params.to ?? '',
-    ),
-    queryFn: () =>
-      txService.getIncomeGstRegister(params.from, params.to, params.stationId ?? undefined),
-    enabled: !!params.stationId,
-    ...TIER.operational,
-    ...options,
-  });
-}
-
 export function useFinancialAccounts(
   stationId: string | null | undefined,
-  options?: Options<any[]>,
+  options?: Options<FinancialAccountRow[]>,
 ) {
   return useQuery({
     queryKey: queryKeys.financialAccounts(stationId ?? ''),
-    queryFn: () => financeSvc.listAccounts(stationId ?? undefined),
+    queryFn: () => financeSvc.listAccounts(stationId),
     ...TIER.operational,
     ...options,
+    enabled: !!stationId && (options?.enabled ?? true),
   });
 }
 
@@ -891,6 +1083,70 @@ export function useDailyCashBook(
     queryKey: queryKeys.dailyCashBook(stationId ?? '', date),
     queryFn: () => financeSvc.getDailyCashBook(stationId!, date),
     enabled: !!stationId && !!date,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+export function useCashBookReport(
+  params: {
+    stationId: string | null | undefined;
+    from: string;
+    to: string;
+  } & CashBookReportFilters,
+  options?: Options<CashBookReport>,
+) {
+  const { stationId, from, to, accountId, entryType, voucherType } = params;
+  const filters = { accountId, entryType, voucherType };
+  return useQuery({
+    queryKey: queryKeys.cashBookReport(stationId ?? '', from, to, filters),
+    queryFn: () => financeSvc.getCashBookReport({ stationId: stationId!, from, to, filters }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+export function useDayBookReport(
+  params: {
+    stationId: string | null | undefined;
+    date: string;
+  } & DayBookReportFilters,
+  options?: Options<DayBookReport>,
+) {
+  const { stationId, date, voucherType, party, accountId, accountName } = params;
+  const filters = { voucherType, party, accountId, accountName };
+  return useQuery({
+    queryKey: queryKeys.dayBookReport(stationId ?? '', date, filters),
+    queryFn: () => financeSvc.getDayBookReport({ stationId: stationId!, date, filters }),
+    enabled: !!stationId && !!date,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+export function useLedgerReport(
+  params: {
+    stationId: string | null | undefined;
+    ledgerType: LedgerType;
+    ledgerId: string;
+    from: string;
+    to: string;
+  },
+  options?: Options<LedgerReportData>,
+) {
+  const { stationId, ledgerType, ledgerId, from, to } = params;
+  return useQuery({
+    queryKey: queryKeys.ledgerReport(stationId ?? '', ledgerType, ledgerId, from, to),
+    queryFn: () =>
+      financeSvc.getLedgerReport({
+        stationId: stationId!,
+        ledgerType,
+        ledgerId,
+        from,
+        to,
+      }),
+    enabled: !!stationId && !!ledgerId && !!from && !!to,
     ...TIER.operational,
     ...options,
   });
@@ -1362,6 +1618,20 @@ export function useInventoryVariances(
   });
 }
 
+export function useDailyTankDips(
+  stationId: string | null | undefined,
+  date?: string,
+  options?: Options<import('../services/cloud.js').DailyTankDipsResponse>,
+) {
+  return useQuery({
+    queryKey: queryKeys.inventoryDailyDips(stationId ?? '', date),
+    queryFn: () => txService.getDailyTankDips(stationId!, date),
+    enabled: !!stationId,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
 /** A Sealed day's immutable DSSR snapshot (null when none is stored). */
 export function useDailyDssr(
   stationId: string | null | undefined,
@@ -1401,18 +1671,18 @@ export function useDailyDssrPreview(
   });
 }
 
-/** Period P&L (ADR 0005), computed server-side. Operational tier. */
-export function useProfitLoss(
+/** R16 Profit & Loss statement report, computed server-side. Operational tier. */
+export function useProfitLossReport(
   stationId: string | null | undefined,
   from: string,
   to: string,
-  options?: Options<ProfitLossReport>,
+  options?: Options<ProfitLossStatementReport>,
 ) {
   return useQuery({
-    queryKey: queryKeys.profitLoss(stationId ?? '', from, to),
-    queryFn: () => shiftService.getProfitLoss(stationId!, from, to),
+    queryKey: queryKeys.profitLossReport(stationId ?? '', from, to),
+    queryFn: () => shiftService.getProfitLossReport(stationId!, from, to),
     enabled: !!stationId && !!from && !!to,
-    staleTime: TIER.operational.staleTime,
+    ...TIER.operational,
     ...options,
   });
 }
@@ -1480,13 +1750,411 @@ export function useAttendantHandoverReport(
   filters: Partial<AttendantReportFilters> & { stationId: string | null | undefined },
   options?: Options<AttendantHandoverReport>,
 ) {
-  // The period is fetched whole; callers filter by attendant in memory. The
-  // endpoint's own `attendantId` is for consumers that want the narrow read.
+  // The query key and request both include the selected report filters so cache
+  // variants never reuse another period/Attendant/DU/non-zero view.
+  const { stationId, from = '', to = '', attendantId, duId, nonZeroOnly } = filters;
+  return useQuery({
+    queryKey: queryKeys.attendantHandoverReport(stationId ?? '', from, to, {
+      attendantId,
+      duId,
+      nonZeroOnly,
+    }),
+    queryFn: () =>
+      shiftService.getAttendantHandoverReport({
+        stationId: stationId!,
+        from,
+        to,
+        attendantId,
+        duId,
+        nonZeroOnly,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+export function useShiftCashVarianceReport(
+  filters: ShiftCashVarianceFilters & {
+    stationId: string | null | undefined;
+    from?: string;
+    to?: string;
+  },
+  options?: Options<ShiftCashVarianceReport>,
+) {
+  const { stationId, from = '', to = '', shiftId, attendantId, duId, varianceOnly } = filters;
+  return useQuery({
+    queryKey: queryKeys.shiftCashVarianceReport(stationId ?? '', from, to, {
+      shiftId,
+      attendantId,
+      duId,
+      varianceOnly,
+    }),
+    queryFn: () =>
+      shiftService.getShiftCashVarianceReport({
+        stationId: stationId!,
+        from,
+        to,
+        shiftId,
+        attendantId,
+        duId,
+        varianceOnly,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+export function usePosReconciliationReport(
+  filters: PosReconciliationFilters & {
+    stationId: string | null | undefined;
+    from?: string;
+    to?: string;
+  },
+  options?: Options<PosReconciliationReport>,
+) {
+  const { stationId, from = '', to = '', settledTo, mode, terminalId } = filters;
+  return useQuery({
+    queryKey: queryKeys.posReconciliationReport(stationId ?? '', from, to, {
+      settledTo,
+      mode,
+      terminalId,
+    }),
+    queryFn: () =>
+      shiftService.getPosReconciliationReport({
+        stationId: stationId!,
+        from,
+        to,
+        settledTo,
+        mode,
+        terminalId,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+/**
+ * Expense Report over an inclusive Entry Date range (R12, #747).
+ * Operational tier (15s, not persisted); all figures come from `@pump/core`.
+ */
+export function useExpenseReport(
+  filters: Omit<Partial<ExpenseReportQuery>, 'stationId'> & {
+    stationId: string | null | undefined;
+  },
+  options?: Options<ExpenseReport>,
+) {
+  const { stationId, from = '', to = '', headId, type, fundingAccountId } = filters;
+  return useQuery({
+    queryKey: queryKeys.expenseReport(stationId ?? '', from, to, {
+      headId,
+      type,
+      fundingAccountId,
+    }),
+    queryFn: () =>
+      shiftService.getExpenseReport({
+        stationId: stationId!,
+        from,
+        to,
+        headId,
+        type,
+        fundingAccountId,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+export function useGstr1Report(
+  filters: Omit<Partial<Gstr1ReportQuery>, 'stationId'> & {
+    stationId: string | null | undefined;
+  },
+) {
   const { stationId, from = '', to = '' } = filters;
   return useQuery({
-    queryKey: queryKeys.attendantHandoverReport(stationId ?? '', from, to),
-    queryFn: () => shiftService.getAttendantHandoverReport({ stationId: stationId!, from, to }),
+    queryKey: queryKeys.gstr1Report(stationId ?? '', from, to),
+    queryFn: () =>
+      shiftService.getGstr1Report({
+        stationId: stationId!,
+        from,
+        to,
+      }),
     enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+  });
+}
+
+export function useGstr3bReport(
+  filters: Omit<Partial<Gstr3bReportQuery>, 'stationId'> & {
+    stationId: string | null | undefined;
+  },
+) {
+  const { stationId, from = '', to = '' } = filters;
+  return useQuery({
+    queryKey: queryKeys.gstr3bReport(stationId ?? '', from, to),
+    queryFn: (): Promise<Gstr3bReport> =>
+      shiftService.getGstr3bReport({
+        stationId: stationId!,
+        from,
+        to,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+  });
+}
+
+export function useProductPurchasesReport(
+  filters: Omit<Partial<ProductPurchasesReportQuery>, 'stationId'> & {
+    stationId: string | null | undefined;
+  },
+  options?: Options<ProductPurchasesReport>,
+) {
+  const { stationId, from = '', to = '', supplierId, productId, category } = filters;
+  return useQuery({
+    queryKey: queryKeys.productPurchasesReport(stationId ?? '', from, to, {
+      supplierId,
+      productId,
+      category,
+    }),
+    queryFn: () =>
+      shiftService.getProductPurchasesReport({
+        stationId: stationId!,
+        from,
+        to,
+        supplierId,
+        productId,
+        category,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+/**
+ * Income Report over an inclusive Entry Date range (R13, #748).
+ * Operational tier (15s, not persisted); all figures come from `@pump/core`.
+ */
+export function useIncomeReport(
+  filters: Omit<Partial<IncomeReportQuery>, 'stationId'> & {
+    stationId: string | null | undefined;
+  },
+  options?: Options<IncomeReport>,
+) {
+  const { stationId, from = '', to = '', headId, type, fundingAccountId } = filters;
+  return useQuery({
+    queryKey: queryKeys.incomeReport(stationId ?? '', from, to, {
+      headId,
+      type,
+      fundingAccountId,
+    }),
+    queryFn: () =>
+      shiftService.getIncomeReport({
+        stationId: stationId!,
+        from,
+        to,
+        headId,
+        type,
+        fundingAccountId,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+/**
+ * Product-wise Sales Report over a Business-Date range (R01, #735).
+ * Operational tier (15s, not persisted): open days and POS product sales move
+ * within a session.
+ */
+export function useProductSalesReport(
+  filters: Omit<Partial<ProductSalesQuery>, 'stationId'> & {
+    stationId: string | null | undefined;
+  },
+  options?: Options<ProductSalesReport>,
+) {
+  const {
+    stationId,
+    from = '',
+    to = '',
+    category,
+    productId,
+    shiftId,
+    nozzleId,
+    attendantId,
+  } = filters;
+  return useQuery({
+    queryKey: queryKeys.productSalesReport(stationId ?? '', from, to, {
+      category,
+      productId,
+      shiftId,
+      nozzleId,
+      attendantId,
+    }),
+    queryFn: () =>
+      shiftService.getProductSalesReport({
+        stationId: stationId!,
+        from,
+        to,
+        category,
+        productId,
+        shiftId,
+        nozzleId,
+        attendantId,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+export function useStockStatementReport(
+  filters: {
+    stationId: string | null | undefined;
+    from: string | null | undefined;
+    to: string | null | undefined;
+    category?: string;
+    productId?: string;
+    lowStockOnly?: boolean;
+  },
+  options?: { enabled?: boolean },
+) {
+  const { stationId, category, productId, lowStockOnly } = filters;
+  const from = filters.from ?? '';
+  const to = filters.to ?? '';
+  return useQuery({
+    queryKey: queryKeys.stockStatementReport(stationId ?? '', from, to, {
+      category,
+      productId,
+      lowStockOnly,
+    }),
+    queryFn: () =>
+      shiftService.getStockStatementReport({
+        stationId: stationId!,
+        from,
+        to,
+        category,
+        productId,
+        lowStockOnly,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+export function useTankVariationReport(
+  filters: {
+    stationId: string | null | undefined;
+    from: string | null | undefined;
+    to: string | null | undefined;
+    tankId?: string;
+    productId?: string;
+  },
+  options?: { enabled?: boolean },
+) {
+  const { stationId, tankId, productId } = filters;
+  const from = filters.from ?? '';
+  const to = filters.to ?? '';
+  return useQuery({
+    queryKey: queryKeys.tankVariationReport(stationId ?? '', from, to, { tankId, productId }),
+    queryFn: () =>
+      shiftService.getTankVariationReport({
+        stationId: stationId!,
+        from,
+        to,
+        tankId,
+        productId,
+      }),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+export function useDebtorsAgeingReport(
+  filters: {
+    stationId: string | null | undefined;
+    asOf?: string;
+    customerId?: string;
+    customerType?: string;
+    bucket?: string;
+    overLimit?: boolean;
+  },
+  options?: Options<DebtorsAgeingReport>,
+) {
+  const { stationId, asOf = '', customerId, customerType, bucket, overLimit } = filters;
+  return useQuery({
+    queryKey: queryKeys.debtorsAgeingReport(stationId ?? '', asOf, {
+      customerId,
+      customerType,
+      bucket,
+      overLimit,
+    }),
+    queryFn: () =>
+      shiftService.getDebtorsAgeing({
+        stationId: stationId!,
+        asOf,
+        customerId,
+        customerType,
+        bucket,
+        overLimit,
+      }),
+    enabled: !!stationId,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+export function useCreditorsAgeingReport(
+  filters: {
+    stationId: string | null | undefined;
+    asOf?: string;
+    supplierId?: string;
+    bucket?: string;
+  },
+  options?: Options<CreditorsAgeingReport>,
+) {
+  const { stationId, asOf = '', supplierId, bucket } = filters;
+  return useQuery({
+    queryKey: queryKeys.creditorsAgeingReport(stationId ?? '', asOf, { supplierId, bucket }),
+    queryFn: () =>
+      shiftService.getCreditorsAgeing({ stationId: stationId!, asOf, supplierId, bucket }),
+    enabled: !!stationId,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+export function useDailyDebtorsPayablesReport(
+  filters: {
+    stationId: string | null | undefined;
+    from?: string;
+    to?: string;
+    customerId?: string;
+    supplierId?: string;
+  },
+  options?: Options<DailyDebtorsPayablesReport>,
+) {
+  const { stationId, from = '', to = '', customerId, supplierId } = filters;
+  return useQuery({
+    queryKey: queryKeys.dailyDebtorsPayablesReport(stationId ?? '', from, to, {
+      customerId,
+      supplierId,
+    }),
+    queryFn: () =>
+      shiftService.getDailyDebtorsPayables({
+        stationId: stationId!,
+        from: from || undefined,
+        to: to || undefined,
+        customerId,
+        supplierId,
+      }),
+    enabled: !!stationId,
     ...TIER.operational,
     ...options,
   });
@@ -1594,11 +2262,8 @@ export function useSupplierPayable(
 /**
  * Insights part 2 (#402): the blocks beside the sales block. Same range, same
  * range end and the same cache rules as `useInsightsSales` (operational tier,
- * invalidated with it, never persisted).
- *
- * The attendant block is gated on the `reports.attendant` Product Capability:
- * mount it only where that is entitled (the screen puts it behind a
- * `CapabilityGate`), so a Station without it never sends the request.
+ * invalidated with it, never persisted). Gated server-side on the
+ * `reports.attendant` Role permission.
  */
 export function useInsightsAttendantVariance(
   stationId: string | null | undefined,
@@ -1665,7 +2330,6 @@ export function useInvalidateOperational() {
     const inv = (queryKey: readonly unknown[]) =>
       qc.invalidateQueries({ queryKey }, { throwOnError: !!opts?.throwOnError });
     const invalidations = [
-      inv(['purchase-gst-register']),
       inv(['shift-status']),
       inv(['business-day-status']),
       inv(['shift-summaries']),
@@ -1677,8 +2341,36 @@ export function useInvalidateOperational() {
       // The Attendant Handover Report reads closed-shift handovers, so closing
       // a shift (or correcting one) changes it within the same session.
       inv(['attendant-handover-report']),
+      // Shift Cash Variance reads closed-shift summaries & denomination counts.
+      inv(['shift-cash-variance-report']),
+      // POS Reconciliation reads closed-shift summaries, terminal entries & settlements.
+      inv(['pos-reconciliation-report']),
+      // Cash Book reads office money and shift cash from the station ledger.
+      inv(['cash-book-report']),
+      // Day Book joins forecourt sales and office/stock vouchers for one date.
+      inv(['day-book-report']),
+      // Expense Report reads Expenses, expense heads, and Funding Accounts.
+      inv(queryKeys.expenseReportPrefix()),
+      // Income Report reads Income, income heads, and Funding Accounts.
+      inv(queryKeys.incomeReportPrefix()),
+      // Ledger Report reads money, party, expense and income postings.
+      inv(queryKeys.ledgerReportPrefix()),
       // Decantation Report: measurements and invoice settlement move it.
       inv(['decantation-report']),
+      // Product-wise Sales: closing shifts and product sales move it.
+      inv(['product-sales-report']),
+      // Product-wise Purchases: recorded purchases move it; supplier payments are excluded.
+      inv(queryKeys.productPurchasesReportPrefix()),
+      // GSTR-1: GST product sales, invoices, and GST income move it.
+      inv(queryKeys.gstr1ReportPrefix()),
+      // GSTR-3B: outward GST + product-purchase ITC move it.
+      inv(queryKeys.gstr3bReportPrefix()),
+      // Stock Statement: sales, purchases, decantations and stock counts move it.
+      inv(['stock-statement-report']),
+      // Tank Variation: decantations, sales, and daily tank dips move it.
+      inv(['tank-variation-report']),
+      // Daily Debtors & Payables: credit sales, collections, purchases and supplier payments move it.
+      inv(['daily-debtors-payables-report']),
       // Insights read sealed days; closing a Business Day adds one to the range.
       inv(['insights-sales']),
       // ...and so do the part 2 blocks: closed-day Shift Summaries, Tank Dips and
@@ -1718,7 +2410,7 @@ export function useInvalidateOperational() {
       inv(['account-ledger']),
       inv(queryKeys.financeMovementsPrefix()),
       inv(queryKeys.dailyCashBookPrefix()),
-      inv(queryKeys.profitLossAll()),
+      inv(queryKeys.profitLossReportPrefix()),
       inv(['money-movements']),
       // Suppliers carry computed payable balances that move with purchases/payments,
       // and new suppliers are created from PurchasesList — keep them fresh too.
@@ -1738,6 +2430,7 @@ export function useInvalidateOperational() {
         inv(['inventory-items', stationId]),
         inv(['inventory-movements', stationId]),
         inv(['inventory-variances', stationId]),
+        inv(['inventory-daily-dips', stationId]),
         inv(['density-readings', stationId]),
         inv(['density-today', stationId]),
         inv(['decantation-day-close-warnings', stationId]),

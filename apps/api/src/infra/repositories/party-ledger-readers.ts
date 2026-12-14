@@ -95,8 +95,8 @@ export class DrizzleCustomerLedgerReader {
         LEFT JOIN business_days shift_day
           ON shift_day.id = s.business_day_id
          AND shift_day.organization_id = bd.organization_id
-        LEFT JOIN products pr ON pr.id = ct.product_id
-        LEFT JOIN customer_vehicles cv ON cv.id = ct.vehicle_id
+        LEFT JOIN products pr ON pr.id = ct.product_id AND pr.organization_id = ${organizationId}
+        LEFT JOIN customer_vehicles cv ON cv.id = ct.vehicle_id AND cv.organization_id = ${organizationId}
         WHERE bd.organization_id = ${organizationId}
           AND ct.customer_id = ${customerId}
           AND ${onCustomerLedger('ct')}
@@ -198,6 +198,7 @@ export class DrizzleSupplierLedgerReader {
           st.transaction_type AS "transactionType",
           st.amount::text AS amount,
           st.entry_date AS "businessDate",
+          st.document_number AS "documentNumber",
           st.notes,
           st.created_at AS "createdAt",
           fa.name AS "fundingAccountName",
@@ -222,7 +223,7 @@ export class DrizzleSupplierLedgerReader {
                  CASE WHEN COUNT(DISTINCT pr.unit) = 1 THEN SUM(pit.quantity)::text ELSE NULL END AS quantity,
                  CASE WHEN COUNT(DISTINCT pr.unit) = 1 THEN MIN(pr.unit) ELSE NULL END AS unit
           FROM purchase_items pit
-          JOIN products pr ON pr.id = pit.product_id
+          JOIN products pr ON pr.id = pit.product_id AND pr.organization_id = ${organizationId}
            WHERE pit.purchase_id = p.id
           HAVING COUNT(*) > 0
         ) pi ON true
@@ -253,7 +254,7 @@ export class DrizzleSupplierLedgerReader {
         COALESCE((SELECT json_agg(json_build_object(
           'id', ranged.id, 'transactionType', ranged."transactionType", 'amount', ranged.amount,
           'businessDate', ranged."businessDate", 'runningBalance', (opening.balance + ranged.range_balance)::text,
-          'notes', ranged.notes, 'createdAt', ranged."createdAt", 'invoiceNumber', ranged."invoiceNumber",
+          'notes', ranged.notes, 'createdAt', ranged."createdAt", 'documentNumber', ranged."documentNumber", 'invoiceNumber', ranged."invoiceNumber",
           'productName', ranged."productName", 'quantity', ranged.quantity, 'unit', ranged.unit,
           'tankerNumber', ranged."tankerNumber", 'method', ranged.method, 'reference', ranged.reference,
           'fundingAccountName', ranged."fundingAccountName"
