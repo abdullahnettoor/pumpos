@@ -7,14 +7,14 @@ compatibility_flags = ["nodejs_compat_v2"]
 # --- Plaintext vars (NOT secrets) ----------------------------------------
 # SUPABASE_URL is the public project URL (same one the frontend anon client
 # uses), so it is safe to commit here. It is read by the Auth Admin adapter
-# (Phase A). The matching SUPABASE_SERVICE_ROLE_KEY is a SECRET and must be set
-# with `wrangler secret put SUPABASE_SERVICE_ROLE_KEY` — never put it in [vars].
+# (Phase A). The matching SUPABASE_SECRET_KEY is a SECRET and must be set
+# with `wrangler secret put SUPABASE_SECRET_KEY` — never put it in [vars].
 [vars]
 # Gates environment-specific behaviour. Set explicitly on both environments so
 # production never falls back to a permissive default: per-PR preview origins
 # are accepted only when this reads "preview" (see src/infra/cors.ts).
 ENVIRONMENT = "production"
-SUPABASE_URL = "https://gpfqiesflrpmndhkfvhg.supabase.co"
+SUPABASE_URL = "https://yodquybyvvamxjuupzwh.supabase.co"
 # Comma-separated allow-list of platform-admin emails permitted to call
 # /platform/* (owner provisioning). Emails aren't secret, so this is plaintext.
 PLATFORM_ADMIN_EMAILS = "abdullahnettoor@gmail.com"
@@ -27,10 +27,8 @@ custom_domain = true
 
 [[hyperdrive]]
 binding = "HYPERDRIVE"
-id = "44db8c2a98344989a2a2c572638deb63"
-# TODO(prod-db): replace the id above with the dedicated production Hyperdrive
-# id when you are ready for true DB isolation. Keeping the current id lets you
-# temporarily use the preview/dev Supabase from production for initial testing.
+id = "e444eafcebee4e889dae8917701a4b02"
+# Dedicated production Hyperdrive (`pumpos-prod` → yodquybyvvamxjuupzwh).
 # Local default for Docker-based Supabase.
 # Remote Supabase users should override with:
 # CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=<DIRECT_DATABASE_URL>
@@ -71,9 +69,8 @@ head_sampling_rate = 0.1
 name = "preview-pumpos-api"
 workers_dev = false
 
-# Preview currently shares the same Supabase project as prod. When you split
-# environments, point this at the dedicated preview/dev project URL (and set a
-# separate SUPABASE_SERVICE_ROLE_KEY via `wrangler secret put ... --env preview`).
+# Preview uses the dedicated dev Supabase project (`gpfqiesflrpmndhkfvhg`) and
+# its own SUPABASE_SECRET_KEY (`wrangler secret put SUPABASE_SECRET_KEY --env preview`).
 [env.preview.vars]
 # Allows CORS from per-PR preview front ends on workers.dev. Never set this on
 # the production worker.
