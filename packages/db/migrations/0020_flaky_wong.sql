@@ -1,1 +1,0 @@
-ALTER TABLE "products" ADD COLUMN "reorder_level" numeric(14, 3);

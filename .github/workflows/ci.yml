@@ -154,7 +154,7 @@ jobs:
           npx drizzle-kit generate
           changes="$(git status --porcelain -- migrations)"
           if [ -n "$changes" ]; then
-            echo "::error::src/schema.ts changed without a migration. Run 'npm run db:generate -w @pump/db' and commit the result."
+            echo "::error::src/schema.ts changed without a migration. Run 'npm run db:generate -w @pump/db -- <snake_case_name>' and commit the result."
             echo "$changes"
             exit 1
           fi

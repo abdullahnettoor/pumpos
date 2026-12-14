@@ -68,7 +68,7 @@ function check() {
     console.error('supabase/migrations is out of sync with packages/db/migrations:');
     for (const p of problems) console.error(`  - ${p}`);
     console.error(
-      '\nsupabase/migrations is derived; never edit it by hand. Run `npm run db:generate -w @pump/db`.',
+      '\nsupabase/migrations is derived; never edit it by hand. Run `npm run db:sync-supabase -w @pump/db`.',
     );
     process.exit(1);
   }
