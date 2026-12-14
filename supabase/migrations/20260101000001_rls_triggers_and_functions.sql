@@ -1,13 +1,16 @@
+-- DERIVED from packages/db/migrations/0001_rls_triggers_and_functions.sql by
+-- `npm run db:sync-supabase -w @pump/db`. Edit the source, never this copy.
+
 -- =====================================================================
--- 0001 — Auth bootstrap, provisioning triggers, Row-Level Security
+-- 0001 — Auth bootstrap, provisioning triggers, functions, Row-Level Security
 --
 -- Custom migration (`drizzle-kit generate --custom`): everything the
 -- declarative schema in src/schema.ts cannot express. It holds the CURRENT
--- definition of each object, not a replay of how it got here; the history
--- lives in git (pre-re-baseline chain, #271).
+-- definition of each object, not a replay of how it got here; the pre-prod
+-- history lives in git.
 --
--- Written for a fresh database. The old chain is not upgradable to this one:
--- recreate, don't migrate.
+-- Written for a fresh database. Pre-baseline dev/staging databases are not
+-- upgradable to this chain: recreate, don't migrate (see packages/db/README.md).
 --
 -- Tenant discriminator: public.current_organization_id(), which resolves the
 -- caller's organization from public.users via auth.uid(). The API connects as
@@ -159,7 +162,51 @@ CREATE TRIGGER on_auth_user_invited
   EXECUTE FUNCTION public.handle_new_user();
 
 -- ---------------------------------------------------------------------
--- 4. Enable RLS on every table in public.
+-- 4. Category kind / nature synchronization triggers (#734)
+--    Keeps canonical `kind` and legacy `nature` in lockstep on
+--    expense_categories and income_categories.
+-- ---------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.sync_category_kind()
+RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF upper(trim(COALESCE(NEW.kind, 'INDIRECT'))) = 'DIRECT'
+       OR upper(trim(COALESCE(NEW.nature, 'INDIRECT'))) = 'DIRECT' THEN
+      NEW.kind := 'DIRECT';
+      NEW.nature := 'DIRECT';
+    ELSE
+      NEW.kind := 'INDIRECT';
+      NEW.nature := 'INDIRECT';
+    END IF;
+  ELSIF NEW.kind IS DISTINCT FROM OLD.kind THEN
+    NEW.kind := upper(trim(COALESCE(NEW.kind, 'INDIRECT')));
+    NEW.nature := NEW.kind;
+  ELSIF NEW.nature IS DISTINCT FROM OLD.nature THEN
+    NEW.nature := upper(trim(COALESCE(NEW.nature, 'INDIRECT')));
+    NEW.kind := NEW.nature;
+  ELSE
+    NEW.kind := upper(trim(COALESCE(NEW.kind, NEW.nature, 'INDIRECT')));
+    NEW.nature := NEW.kind;
+  END IF;
+
+  IF NEW.kind NOT IN ('DIRECT', 'INDIRECT') THEN
+    NEW.kind := 'INDIRECT';
+    NEW.nature := 'INDIRECT';
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER sync_expense_category_kind
+  BEFORE INSERT OR UPDATE ON public.expense_categories
+  FOR EACH ROW EXECUTE FUNCTION public.sync_category_kind();
+
+CREATE TRIGGER sync_income_category_kind
+  BEFORE INSERT OR UPDATE ON public.income_categories
+  FOR EACH ROW EXECUTE FUNCTION public.sync_category_kind();
+
+-- ---------------------------------------------------------------------
+-- 5. Enable RLS on every table in public.
 --    A table with RLS enabled and no policy (income_categories,
 --    other_income, the two access tables below) is deny-all to tenant
 --    roles, which is the intended default.
@@ -171,6 +218,11 @@ ALTER TABLE "customer_discount_rules"        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "customer_transactions"          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "customer_vehicles"              ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "customers"                      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "decantation_chambers"           ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "decantation_purchases"          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "decantation_tank_lines"         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "decantations"                   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "density_readings"               ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "dispenser_units"                ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "document_sequences"             ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "dssr_snapshots"                 ENABLE ROW LEVEL SECURITY;
@@ -190,6 +242,7 @@ ALTER TABLE "organization_capability_grants" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "organization_limit_overrides"   ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "organizations"                  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "other_income"                   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "party_balance_snapshots"        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "payment_terminals"              ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "products"                       ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "purchase_items"                 ENABLE ROW LEVEL SECURITY;
@@ -207,6 +260,7 @@ ALTER TABLE "stock_variances"                ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "supplier_transactions"          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "suppliers"                      ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "tanks"                          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "user_permission_changes"        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "user_station_assignments"       ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "users"                          ENABLE ROW LEVEL SECURITY;
 
@@ -219,10 +273,10 @@ REVOKE ALL ON TABLE public.organization_capability_grants FROM authenticated, an
 REVOKE ALL ON TABLE public.organization_limit_overrides FROM authenticated, anon;
 
 -- ---------------------------------------------------------------------
--- 5. Tenant policies
+-- 6. Tenant policies
 -- ---------------------------------------------------------------------
 
--- (a) Identity tables: read-only to tenants; writes go through the server.
+-- (a) Identity & permission audit tables: read-only to tenants; writes go through the server.
 CREATE POLICY organizations_tenant_select_policy ON "organizations" FOR SELECT TO authenticated
   USING (id = public.current_organization_id());
 
@@ -235,6 +289,9 @@ CREATE POLICY user_station_assignments_tenant_select_policy ON "user_station_ass
     WHERE "users".id = "user_station_assignments".user_id
       AND "users".organization_id = public.current_organization_id()
   ));
+
+CREATE POLICY user_permission_changes_tenant_select_policy ON "user_permission_changes" FOR SELECT TO authenticated
+  USING (organization_id = public.current_organization_id());
 
 -- (b) Direct: the table carries its own organization_id.
 CREATE POLICY stations_tenant_policy ON "stations" FOR ALL TO authenticated
@@ -333,6 +390,46 @@ CREATE POLICY handover_terminal_entries_tenant_policy ON "handover_terminal_entr
   USING (organization_id = public.current_organization_id())
   WITH CHECK (organization_id = public.current_organization_id());
 
+CREATE POLICY supplier_transactions_tenant_policy ON "supplier_transactions" FOR ALL TO authenticated
+  USING (organization_id = public.current_organization_id())
+  WITH CHECK (organization_id = public.current_organization_id());
+
+CREATE POLICY expenses_tenant_policy ON "expenses" FOR ALL TO authenticated
+  USING (organization_id = public.current_organization_id())
+  WITH CHECK (organization_id = public.current_organization_id());
+
+CREATE POLICY collections_tenant_policy ON "collections" FOR ALL TO authenticated
+  USING (organization_id = public.current_organization_id())
+  WITH CHECK (organization_id = public.current_organization_id());
+
+CREATE POLICY purchases_tenant_policy ON "purchases" FOR ALL TO authenticated
+  USING (organization_id = public.current_organization_id())
+  WITH CHECK (organization_id = public.current_organization_id());
+
+CREATE POLICY decantations_tenant_policy ON "decantations" FOR ALL TO authenticated
+  USING (organization_id = public.current_organization_id())
+  WITH CHECK (organization_id = public.current_organization_id());
+
+CREATE POLICY decantation_tank_lines_tenant_policy ON "decantation_tank_lines" FOR ALL TO authenticated
+  USING (organization_id = public.current_organization_id())
+  WITH CHECK (organization_id = public.current_organization_id());
+
+CREATE POLICY decantation_chambers_tenant_policy ON "decantation_chambers" FOR ALL TO authenticated
+  USING (organization_id = public.current_organization_id())
+  WITH CHECK (organization_id = public.current_organization_id());
+
+CREATE POLICY decantation_purchases_tenant_policy ON "decantation_purchases" FOR ALL TO authenticated
+  USING (organization_id = public.current_organization_id())
+  WITH CHECK (organization_id = public.current_organization_id());
+
+CREATE POLICY density_readings_tenant_policy ON "density_readings" FOR ALL TO authenticated
+  USING (organization_id = public.current_organization_id())
+  WITH CHECK (organization_id = public.current_organization_id());
+
+CREATE POLICY party_balance_snapshots_tenant_policy ON "party_balance_snapshots" FOR ALL TO authenticated
+  USING (organization_id = public.current_organization_id())
+  WITH CHECK (organization_id = public.current_organization_id());
+
 -- (c) Via shifts: rows anchored to a shift.
 CREATE POLICY shift_staff_assignments_tenant_policy ON "shift_staff_assignments" FOR ALL TO authenticated
   USING (EXISTS (
@@ -370,10 +467,6 @@ CREATE POLICY customer_transactions_tenant_policy ON "customer_transactions" FOR
       AND "business_days".organization_id = public.current_organization_id()
   ));
 
-CREATE POLICY supplier_transactions_tenant_policy ON "supplier_transactions" FOR ALL TO authenticated
-  USING (organization_id = public.current_organization_id())
-  WITH CHECK (organization_id = public.current_organization_id());
-
 CREATE POLICY sales_tenant_policy ON "sales" FOR ALL TO authenticated
   USING (EXISTS (
     SELECT 1 FROM "business_days"
@@ -395,21 +488,6 @@ CREATE POLICY stock_variances_tenant_policy ON "stock_variances" FOR ALL TO auth
       AND "business_days".organization_id = public.current_organization_id()
   ));
 
-CREATE POLICY expenses_tenant_policy ON "expenses" FOR ALL TO authenticated
-  USING (organization_id = public.current_organization_id())
-  WITH CHECK (organization_id = public.current_organization_id());
-
-CREATE POLICY collections_tenant_policy ON "collections" FOR ALL TO authenticated
-  USING (organization_id = public.current_organization_id())
-  WITH CHECK (organization_id = public.current_organization_id());
-
-CREATE POLICY purchases_tenant_policy ON "purchases" FOR ALL TO authenticated
-  USING (EXISTS (
-    SELECT 1 FROM "business_days"
-    WHERE "business_days".id = "purchases".business_day_id
-      AND "business_days".organization_id = public.current_organization_id()
-  ));
-
 -- (e) Via another parent row.
 CREATE POLICY sale_items_tenant_policy ON "sale_items" FOR ALL TO authenticated
   USING (EXISTS (
@@ -422,10 +500,18 @@ CREATE POLICY sale_items_tenant_policy ON "sale_items" FOR ALL TO authenticated
 CREATE POLICY purchase_items_tenant_policy ON "purchase_items" FOR ALL TO authenticated
   USING (EXISTS (
     SELECT 1 FROM "purchases"
-    JOIN "business_days" ON "business_days".id = "purchases".business_day_id
     WHERE "purchases".id = "purchase_items".purchase_id
-      AND "business_days".organization_id = public.current_organization_id()
+      AND "purchases".organization_id = public.current_organization_id()
+  ))
+  WITH CHECK (EXISTS (
+    SELECT 1 FROM "purchases"
+    WHERE "purchases".id = "purchase_items".purchase_id
+      AND "purchases".organization_id = public.current_organization_id()
   ));
+
+-- ---------------------------------------------------------------------
+-- 7. Non-declarative constraints
+-- ---------------------------------------------------------------------
 
 -- A supplier Payment moves money, so it must name the account it left;
 -- payables (Purchase, Opening Balance) move none. Lives here rather than

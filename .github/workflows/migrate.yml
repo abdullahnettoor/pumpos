@@ -35,7 +35,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  migrate:
+  migrate-dev:
+    name: Migrate dev
+    if: ${{ github.event.inputs.target == 'dev' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -44,19 +46,38 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Resolve target database URL
-        run: |
-          if [ "${{ github.event.inputs.target }}" = "prod" ]; then
-            echo "::add-mask::${{ secrets.PROD_DIRECT_DATABASE_URL }}"
-            echo "DIRECT_DATABASE_URL=${{ secrets.PROD_DIRECT_DATABASE_URL }}" >> "$GITHUB_ENV"
-          else
-            echo "::add-mask::${{ secrets.DEV_DIRECT_DATABASE_URL }}"
-            echo "DIRECT_DATABASE_URL=${{ secrets.DEV_DIRECT_DATABASE_URL }}" >> "$GITHUB_ENV"
-          fi
-      - name: Show pending migrations
+      - name: Show migration status
         working-directory: packages/db
-        run: npx drizzle-kit up --config drizzle.config.ts || true
+        env:
+          DIRECT_DATABASE_URL: ${{ secrets.DEV_DIRECT_DATABASE_URL }}
+        run: npm run db:status
       - name: Apply migrations
         if: ${{ github.event.inputs.dry_run != 'true' }}
         working-directory: packages/db
+        env:
+          DIRECT_DATABASE_URL: ${{ secrets.DEV_DIRECT_DATABASE_URL }}
+        run: npm run db:migrate
+
+  migrate-prod:
+    name: Migrate prod
+    if: ${{ github.event.inputs.target == 'prod' }}
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Show migration status
+        working-directory: packages/db
+        env:
+          DIRECT_DATABASE_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}
+        run: npm run db:status
+      - name: Apply migrations
+        if: ${{ github.event.inputs.dry_run != 'true' }}
+        working-directory: packages/db
+        env:
+          DIRECT_DATABASE_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}
         run: npm run db:migrate

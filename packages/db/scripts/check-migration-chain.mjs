@@ -116,7 +116,7 @@ if (failures.length) {
   console.error('Migration chain check FAILED:\n');
   for (const f of failures) console.error(`  - ${f}`);
   console.error(
-    '\nFix: change src/schema.ts, then `npm run db:generate -w @pump/db`. Never hand-edit a' +
+    '\nFix: change src/schema.ts, then `npm run db:generate -w @pump/db -- <snake_case_name>`. Never hand-edit a' +
       ' generated migration; regenerate it. Triggers/RLS/functions go in' +
       ' `npm run db:generate:custom -w @pump/db -- <name>`.',
   );

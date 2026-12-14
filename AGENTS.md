@@ -122,7 +122,7 @@ Entry Date. Card/UPI/bank/credit never enter drawer reconciliation.
   materialized tables until performance proves it.
 - Migrations: one source, `packages/db/migrations`, generated from
   `packages/db/src/schema.ts`.
-  - Changed `schema.ts`? Run `npm run db:generate -w @pump/db` and commit all
+  - Changed `schema.ts`? Run `npm run db:generate -w @pump/db -- <snake_case_name>` and commit all
     output.
   - RLS/triggers/functions/grants: `npm run db:generate:custom -w @pump/db -- <name>`.
   - `supabase/migrations` is written only by `npm run db:sync-supabase -w @pump/db`.

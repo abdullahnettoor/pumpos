@@ -6,17 +6,16 @@ import postgres from 'postgres';
 /**
  * Decantation & Density schema (ADR 0007, spec #477) against real Postgres:
  *  - RLS on the new tables (direct organization_id policy) and on purchases /
- *    purchase_items, which now key on organization_id (business_day_id is
+ *    purchase_items, which key on organization_id (business_day_id is
  *    nullable for Fuel Purchases),
- *  - the purchases anchor CHECK,
- *  - the purchases.organization_id / station_id backfill migration.
+ *  - the purchases anchor CHECK and NOT NULL tenancy columns,
+ *  - unique chamber numbers per decantation.
  *
  * Runs only when TEST_DATABASE_URL is set.
  */
 
 const CONNECTION = process.env.TEST_DATABASE_URL;
 const RLS_SCHEMA = 'decant_schema_rls_it';
-const BACKFILL_SCHEMA = 'decant_schema_backfill_it';
 
 const id = (n: number) => `00000000-0000-0000-0000-${String(n + 900000).padStart(12, '0')}`;
 const ORG_A = id(1);
@@ -49,16 +48,12 @@ const BOOTSTRAP = (schema: string) => `
   create schema ${schema};
 `;
 
-/** Shipped supabase migrations, optionally only those with journal idx < `before`. */
-function shippedSchema(schema: string, from = 0, before = Infinity): string {
+/** Shipped supabase migrations. */
+function shippedSchema(schema: string): string {
   const dir = path.resolve(__dirname, '../../../../../../supabase/migrations');
   return readdirSync(dir)
     .filter((f) => f.endsWith('.sql'))
     .sort()
-    .filter((f) => {
-      const idx = Number(f.slice(0, 14).slice(-6));
-      return idx >= from && idx < before;
-    })
     .map((f) => readFileSync(path.join(dir, f), 'utf8'))
     .join('\n')
     .replace(/(?:"public"|public)\./g, `"${schema}".`)
@@ -114,7 +109,6 @@ describe.skipIf(!CONNECTION)('Decantation & Density schema against real Postgres
     if (sql) {
       await sql.unsafe('select pg_advisory_lock(872634)');
       await sql.unsafe(`drop schema if exists ${RLS_SCHEMA} cascade`);
-      await sql.unsafe(`drop schema if exists ${BACKFILL_SCHEMA} cascade`);
       await sql.unsafe('select pg_advisory_unlock(872634)');
       await sql.end();
     }
@@ -232,36 +226,12 @@ describe.skipIf(!CONNECTION)('Decantation & Density schema against real Postgres
     ).rejects.toThrow(/decantation_chambers_decantation_chamber_uniq/);
   });
 
-  it('backfills purchases.organization_id / station_id from the business day', async () => {
-    const bootstrap = postgres(CONNECTION!, { max: 1, onnotice: () => {} });
-    try {
-      await bootstrap.unsafe('select pg_advisory_lock(872634)');
-      await bootstrap.unsafe(BOOTSTRAP(BACKFILL_SCHEMA));
-      // Everything up to and including the schema migration (0012), before the backfill (0013).
-      await bootstrap.unsafe(
-        `set search_path to ${BACKFILL_SCHEMA};` + shippedSchema(BACKFILL_SCHEMA, 0, 13),
-      );
-      await bootstrap.unsafe(`
-        insert into organizations (id, name) values ('${ORG_A}', 'A');
-        insert into stations (id, organization_id, name, code) values ('${STATION_A}', '${ORG_A}', 'SA', 'SA');
-        insert into users (id, organization_id, full_name, role) values ('${USER_A}', '${ORG_A}', 'Asha', 'Manager');
-        insert into business_days (id, organization_id, station_id, business_date, status, opened_by)
-          values ('${DAY_A}', '${ORG_A}', '${STATION_A}', '2026-10-09', 'OPEN', '${USER_A}');
-        insert into suppliers (id, organization_id, name) values ('${SUPPLIER_A}', '${ORG_A}', 'Sup A');
-        insert into purchases (id, document_number, business_day_id, supplier_id, amount)
-          values ('${PURCHASE_A}', 'PUR-LEGACY', '${DAY_A}', '${SUPPLIER_A}', '10');
-      `);
-      // 0013 (backfill + RLS) then 0014 (NOT NULL).
-      await bootstrap.unsafe(
-        `set search_path to ${BACKFILL_SCHEMA};` + shippedSchema(BACKFILL_SCHEMA, 13),
-      );
-      const rows = await bootstrap.unsafe(
-        `select organization_id, station_id from purchases where id = '${PURCHASE_A}'`,
-      );
-      expect(rows[0]).toEqual({ organization_id: ORG_A, station_id: STATION_A });
-      await bootstrap.unsafe('select pg_advisory_unlock(872634)');
-    } finally {
-      await bootstrap.end();
-    }
-  }, 60_000);
+  it('requires organization_id and station_id on purchases', async () => {
+    await expect(
+      sql.unsafe(
+        `insert into purchases (document_number, business_day_id, supplier_id, amount)
+         values ('PUR-MISSING-ORG', '${DAY_A}', '${SUPPLIER_A}', '10')`,
+      ),
+    ).rejects.toThrow(/not-null constraint/i);
+  });
 });
