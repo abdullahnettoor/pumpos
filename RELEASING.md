@@ -319,8 +319,8 @@ in [`apps/api/src/index.ts`](apps/api/src/index.ts).
 - [x] Run **migrate** workflow → target `prod` (needs secret
       `PROD_DIRECT_DATABASE_URL`, the direct 5432 URL — not the pooler).
 - [x] Apply RLS/policy SQL (`supabase/migrations/*.sql`) to prod.
-- [ ] `wrangler hyperdrive create pumpos-prod --connection-string "<prod direct URL>"`.
-- [ ] Replace the top-level Hyperdrive id in
+- [x] `wrangler hyperdrive create pumpos-prod --connection-string "<prod direct URL>"`.
+- [x] Replace the top-level Hyperdrive id in
       [`apps/api/wrangler.toml`](apps/api/wrangler.toml) with the prod id.
 - [x] Repo secrets: `PROD_SUPABASE_URL`, `PROD_SUPABASE_PUBLISHABLE_KEY`,
       `PROD_API_URL`.

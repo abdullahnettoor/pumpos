@@ -14,9 +14,9 @@ export default function App() {
   const changeTarget = (next: ApiTarget) => {
     setTarget(next);
     storeTarget(next);
-    // A JWT is valid across targets (one Supabase project), but the data is
-    // not: switching environments mid-session must not leave the previous
-    // one's rows on screen under the new label.
+    // Dev and production authenticate against separate Supabase projects, and
+    // their data is isolated: switching environments mid-session always signs
+    // out so stale rows or wrong-issuer JWTs cannot carry across.
     if (getSession()) signOut();
   };
 

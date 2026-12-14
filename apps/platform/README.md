@@ -36,15 +36,17 @@ Two constraints worth knowing before you change anything:
 
 ## Configuration
 
-Defaults work out of the box. Override per machine with a `.env.local`:
+Local and Dev targets work out of the box against the dev Supabase project. To
+sign into Production (isolated Supabase project), set its publishable key in
+`apps/platform/.env.local`:
 
 ```sh
-VITE_SUPABASE_URL=...
-VITE_SUPABASE_PUBLISHABLE_KEY=...
+VITE_PROD_SUPABASE_PUBLISHABLE_KEY=...
+# Optional overrides:
+# VITE_PROD_SUPABASE_URL=https://yodquybyvvamxjuupzwh.supabase.co
+# VITE_SUPABASE_URL=...
+# VITE_SUPABASE_PUBLISHABLE_KEY=...
 ```
-
-Both environments authenticate against the same Supabase project, so there is
-one sign-in config regardless of the selected API target.
 
 ## Scope
 
