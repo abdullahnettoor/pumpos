@@ -12,8 +12,8 @@ import {
 import type {
   EventPublisher,
   ExecutionContext,
-  Repository,
   Result,
+  TenantRepository,
   UseCase,
 } from '../../../kernel/index.js';
 
@@ -30,7 +30,7 @@ export interface Supplier {
   updatedAt: string;
 }
 
-export interface SupplierRepository extends Repository<Supplier> {
+export interface SupplierRepository extends TenantRepository<Supplier> {
   existsByName(organizationId: string, name: string, excludeId?: string): Promise<boolean>;
   listByOrganization(organizationId: string, activeOnly: boolean): Promise<Supplier[]>;
 }
@@ -116,7 +116,7 @@ export class UpdateSupplier implements UseCase<UpdateSupplierCommand, Supplier> 
     const p = updateSchema.safeParse(input);
     if (!p.success)
       return err(validationError('Invalid UpdateSupplier command', { issues: p.error.flatten() }));
-    const existing = await this.deps.repository.findById(p.data.id);
+    const existing = await this.deps.repository.findById(p.data.id, ctx.organizationId);
     if (!existing) return err(notFoundError('Supplier', p.data.id));
     if (existing.organizationId !== ctx.organizationId)
       return err(forbiddenError('Supplier belongs to another organization'));

@@ -42,6 +42,13 @@ import {
 } from './infra/activity-events.js';
 
 import { getCachedAuthUser, setCachedAuthUser } from './infra/auth-cache.js';
+import {
+  formatServerTiming,
+  hyperdriveBreaker,
+  isHyperdriveQuotaError,
+  resolveDbConnection,
+  type DbConnectionSource,
+} from './infra/db-connection.js';
 
 type Bindings = {
   HYPERDRIVE: Hyperdrive;
@@ -75,6 +82,7 @@ type Bindings = {
 
 type Variables = {
   db: DbClient;
+  dbSource?: DbConnectionSource;
   user: AuthenticatedPrincipal;
   platformAdmin: {
     email: string;
@@ -84,66 +92,10 @@ type Variables = {
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
-function getDbFromHyperdrive(env: Bindings): DbClient {
-  // Primary path: Hyperdrive (edge query cache + pooled connection).
-  // Fallback path: SUPABASE_DIRECT_URL, used when either
-  //   (a) the Hyperdrive binding is not present at all, or
-  //   (b) the circuit breaker has tripped (see tripHyperdriveBreaker below)
-  //       after a Hyperdrive-side failure such as a daily quota outage.
-  const hyperdriveConn = env.HYPERDRIVE?.connectionString;
-  const directConn = env.SUPABASE_DIRECT_URL;
-  const useDirect = !!directConn && (!hyperdriveConn || isHyperdriveBreakerOpen());
-
-  const conn = useDirect ? directConn : hyperdriveConn;
-  if (!conn) {
-    throw new Error(
-      'No database connection available: HYPERDRIVE binding is missing and SUPABASE_DIRECT_URL is not set',
-    );
-  }
-
+function getDbFromHyperdrive(env: Bindings): { db: DbClient; source: DbConnectionSource } {
+  const { connectionString, source } = resolveDbConnection(env, hyperdriveBreaker);
   // Request-scoped client prevents cross-request I/O object reuse in Workers.
-  return createDb(conn);
-}
-
-// --- Hyperdrive circuit breaker (per-isolate) ----------------------------
-// When Hyperdrive fails for a known-recoverable reason (daily quota, regional
-// outage), trip the breaker so subsequent requests in this isolate skip
-// Hyperdrive and route straight to Supabase via SUPABASE_DIRECT_URL. Auto
-// resets at the next UTC midnight (when the free-tier quota also resets) or
-// after 5 minutes, whichever is later. Each Worker isolate maintains its own
-// breaker; there is no global coordination needed.
-let hyperdriveDisabledUntilMs = 0;
-
-function isHyperdriveBreakerOpen(): boolean {
-  return Date.now() < hyperdriveDisabledUntilMs;
-}
-
-function isHyperdriveQuotaError(err: unknown): boolean {
-  const own = String((err as any)?.message ?? '');
-  const cause = String((err as any)?.cause?.message ?? (err as any)?.cause ?? '');
-  const blob = `${own} ${cause}`.toLowerCase();
-  // Cloudflare's Hyperdrive daily-quota message includes both phrases.
-  return blob.includes('usage limit') || blob.includes('renews at');
-}
-
-function tripHyperdriveBreaker(reason: string): void {
-  const now = Date.now();
-  const nextMidnightUtc = Date.UTC(
-    new Date(now).getUTCFullYear(),
-    new Date(now).getUTCMonth(),
-    new Date(now).getUTCDate() + 1,
-    0,
-    0,
-    0,
-  );
-  const until = Math.max(now + 5 * 60_000, nextMidnightUtc);
-  // Only log the first trip; subsequent trips extend silently.
-  if (until > hyperdriveDisabledUntilMs) {
-    console.warn(
-      `[HYPERDRIVE FALLBACK TRIPPED] Routing to SUPABASE_DIRECT_URL until ${new Date(until).toISOString()}. Reason: ${reason}`,
-    );
-  }
-  hyperdriveDisabledUntilMs = until;
+  return { db: createDb(connectionString), source };
 }
 
 // Enable CORS for known browser/Tauri origins. Non-browser clients are not
@@ -160,20 +112,23 @@ app.use(
   }),
 );
 
-// Latency instrumentation: total per-request time as a Server-Timing header
-// (visible in the browser Network tab) + a log line, so slow routes are obvious.
+// Latency & DB path instrumentation: total per-request time plus active DB path
+// (`db;desc="hyperdrive"` or `db;desc="direct"`) as a Server-Timing header
+// (visible in curl and the browser Network tab), plus a log line for slow routes.
 app.use('*', async (c, next) => {
   const start = Date.now();
   await next();
   const ms = Date.now() - start;
-  c.header('Server-Timing', `app;dur=${ms}`);
+  c.header('Server-Timing', formatServerTiming(ms, c.get('dbSource')));
   if (ms > 1000) console.warn(`[SLOW] ${c.req.method} ${new URL(c.req.url).pathname} ${ms}ms`);
 });
 
 // Setup Database instance middleware
 app.use('*', async (c, next) => {
   try {
-    c.set('db', getDbFromHyperdrive(c.env));
+    const { db, source } = getDbFromHyperdrive(c.env);
+    c.set('db', db);
+    c.set('dbSource', source);
     await next();
   } catch (err: any) {
     return c.json(
@@ -328,9 +283,10 @@ api.use('*', async (c, next) => {
       return await fn(db);
     } catch (dbErr) {
       if (isHyperdriveQuotaError(dbErr) && c.env.SUPABASE_DIRECT_URL) {
-        tripHyperdriveBreaker((dbErr as any)?.message ?? String(dbErr));
+        hyperdriveBreaker.trip((dbErr as any)?.message ?? String(dbErr));
         db = createDb(c.env.SUPABASE_DIRECT_URL);
         c.set('db', db);
+        c.set('dbSource', 'direct');
         return await fn(db);
       }
       throw dbErr;
@@ -1338,6 +1294,6 @@ export default {
   fetch: app.fetch,
   async scheduled(_controller: ScheduledController, env: Bindings, _ctx: ExecutionContext) {
     if (env.ALLOW_DEMO_ORGS !== 'true') return;
-    await runDemoExpiry(getDbFromHyperdrive(env), env);
+    await runDemoExpiry(getDbFromHyperdrive(env).db, env);
   },
 };

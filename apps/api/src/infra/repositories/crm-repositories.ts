@@ -38,11 +38,11 @@ export class DrizzleCustomerRepository implements CustomerRepository {
       updatedAt: r.updatedAt.toISOString(),
     };
   }
-  async findById(id: string): Promise<Customer | null> {
+  async findById(id: string, organizationId: string): Promise<Customer | null> {
     const [r] = await this.db
       .select()
       .from(schema.customers)
-      .where(eq(schema.customers.id, id))
+      .where(and(eq(schema.customers.id, id), eq(schema.customers.organizationId, organizationId)))
       .limit(1);
     return r ? this.toEntity(r) : null;
   }
@@ -69,6 +69,7 @@ export class DrizzleCustomerRepository implements CustomerRepository {
       })
       .onConflictDoUpdate({
         target: schema.customers.id,
+        setWhere: eq(schema.customers.organizationId, c.organizationId),
         set: {
           customerType: c.customerType,
           name: c.name,
@@ -232,11 +233,11 @@ export class DrizzleSupplierRepository implements SupplierRepository {
       updatedAt: r.updatedAt.toISOString(),
     };
   }
-  async findById(id: string): Promise<Supplier | null> {
+  async findById(id: string, organizationId: string): Promise<Supplier | null> {
     const [r] = await this.db
       .select()
       .from(schema.suppliers)
-      .where(eq(schema.suppliers.id, id))
+      .where(and(eq(schema.suppliers.id, id), eq(schema.suppliers.organizationId, organizationId)))
       .limit(1);
     return r ? this.toEntity(r) : null;
   }
@@ -257,6 +258,7 @@ export class DrizzleSupplierRepository implements SupplierRepository {
       })
       .onConflictDoUpdate({
         target: schema.suppliers.id,
+        setWhere: eq(schema.suppliers.organizationId, s.organizationId),
         set: {
           name: s.name,
           phone: s.phone,
@@ -313,11 +315,16 @@ export class DrizzleVehicleRepository implements VehicleRepository {
       updatedAt: r.updatedAt.toISOString(),
     };
   }
-  async findById(id: string): Promise<Vehicle | null> {
+  async findById(id: string, organizationId: string): Promise<Vehicle | null> {
     const [r] = await this.db
       .select()
       .from(schema.customerVehicles)
-      .where(eq(schema.customerVehicles.id, id))
+      .where(
+        and(
+          eq(schema.customerVehicles.id, id),
+          eq(schema.customerVehicles.organizationId, organizationId),
+        ),
+      )
       .limit(1);
     return r ? this.toEntity(r) : null;
   }
@@ -337,6 +344,7 @@ export class DrizzleVehicleRepository implements VehicleRepository {
       })
       .onConflictDoUpdate({
         target: schema.customerVehicles.id,
+        setWhere: eq(schema.customerVehicles.organizationId, v.organizationId),
         set: {
           registrationNumber: v.registrationNumber,
           vehicleType: v.vehicleType,
@@ -346,17 +354,20 @@ export class DrizzleVehicleRepository implements VehicleRepository {
         },
       });
   }
-  async listByCustomer(customerId: string, activeOnly: boolean): Promise<Vehicle[]> {
+  async listByCustomer(
+    customerId: string,
+    organizationId: string,
+    activeOnly: boolean,
+  ): Promise<Vehicle[]> {
     const rows = await this.db
       .select()
       .from(schema.customerVehicles)
       .where(
-        activeOnly
-          ? and(
-              eq(schema.customerVehicles.customerId, customerId),
-              eq(schema.customerVehicles.isActive, true),
-            )
-          : eq(schema.customerVehicles.customerId, customerId),
+        and(
+          eq(schema.customerVehicles.customerId, customerId),
+          eq(schema.customerVehicles.organizationId, organizationId),
+          ...(activeOnly ? [eq(schema.customerVehicles.isActive, true)] : []),
+        ),
       );
     return rows.map((r) => this.toEntity(r));
   }

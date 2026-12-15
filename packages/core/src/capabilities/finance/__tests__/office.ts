@@ -51,8 +51,8 @@ export function standardAccounts(): FinancialAccount[] {
 
 export class AccountRepo implements FinancialAccountRepository {
   constructor(readonly rows: FinancialAccount[] = standardAccounts()) {}
-  async findById(id: string) {
-    return this.rows.find((r) => r.id === id) ?? null;
+  async findById(id: string, organizationId: string) {
+    return this.rows.find((r) => r.id === id && r.organizationId === organizationId) ?? null;
   }
   async existsByName() {
     return false;

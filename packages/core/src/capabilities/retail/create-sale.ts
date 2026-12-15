@@ -184,7 +184,7 @@ export class CreateSale implements UseCase<CreateSaleCommand, CreateSaleResult> 
 
     let buyerStateCode: string | null = cmd.buyerDetails?.stateCode ?? null;
     if (cmd.customerId) {
-      const customer = await this.deps.customers.findById(cmd.customerId);
+      const customer = await this.deps.customers.findById(cmd.customerId, ctx.organizationId);
       if (!customer || customer.organizationId !== ctx.organizationId)
         return err(notFoundError('Customer', cmd.customerId));
       buyerStateCode =

@@ -11,8 +11,8 @@ class ExpenseRepo implements ExpenseRepository {
     if (i >= 0) this.rows[i] = e;
     else this.rows.push(e);
   }
-  async findById(id: string) {
-    return this.rows.find((r) => r.id === id) ?? null;
+  async findById(id: string, organizationId: string) {
+    return this.rows.find((r) => r.id === id && r.organizationId === organizationId) ?? null;
   }
 }
 

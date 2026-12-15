@@ -11,7 +11,13 @@ import {
   ok,
   validationError,
 } from '../../../kernel/index.js';
-import type { EventPublisher, ExecutionContext, Result, UseCase } from '../../../kernel/index.js';
+import type {
+  EventPublisher,
+  ExecutionContext,
+  Result,
+  TenantRepository,
+  UseCase,
+} from '../../../kernel/index.js';
 
 /**
  * An expense head or an income head (the tables are `expense_categories` and
@@ -34,10 +40,8 @@ export interface Head {
 }
 
 /** One repository per kind; the use-cases only differ by event type and income-only fields. */
-export interface HeadRepository {
-  findById(id: string): Promise<Head | null>;
+export interface HeadRepository extends TenantRepository<Head> {
   existsByName(organizationId: string, name: string, excludeId?: string): Promise<boolean>;
-  save(head: Head): Promise<void>;
 }
 
 export interface HeadDeps {
@@ -170,7 +174,7 @@ export class UpdateHead implements UseCase<UpdateHeadCommand, Head> {
       (income && (cmd.taxConfig !== undefined || cmd.isActive !== undefined));
     if (!touched) return err(validationError('Nothing to update'));
 
-    const existing = await this.deps.heads.findById(cmd.id);
+    const existing = await this.deps.heads.findById(cmd.id, ctx.organizationId);
     if (!existing || existing.organizationId !== ctx.organizationId) {
       return err(coreError(ErrorCodes.NOT_FOUND, 'Category not found', { id: cmd.id }));
     }

@@ -148,7 +148,7 @@ export class RecordPurchase implements UseCase<RecordPurchaseCommand, RecordPurc
       return err(validationError('Invalid RecordPurchase command', { issues: p.error.flatten() }));
     const cmd = p.data;
 
-    const supplier = await this.deps.suppliers.findById(cmd.supplierId);
+    const supplier = await this.deps.suppliers.findById(cmd.supplierId, ctx.organizationId);
     if (!supplier || supplier.organizationId !== ctx.organizationId)
       return err(notFoundError('Supplier', cmd.supplierId));
 
