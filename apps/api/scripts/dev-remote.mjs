@@ -40,6 +40,8 @@ function loadRawValue(filePath) {
   return readFileSync(filePath, 'utf8').trim().replace(/^"|"$/g, '');
 }
 
+const DEV_SUPABASE_URL = 'https://gpfqiesflrpmndhkfvhg.supabase.co';
+
 const devVarsPath = path.resolve(projectRoot, '.dev.vars');
 
 const directUrl =
@@ -59,11 +61,14 @@ if (!connectionString) {
   process.exit(1);
 }
 
-console.log(
-  '🚀 Starting PumpOS API dev server (local Wrangler connecting to remote Supabase)...\n',
-);
+// Top-level [vars] in wrangler.toml points at production Supabase; keep local
+// dev pinned to the dev Supabase project unless explicitly overridden.
+const supabaseUrl =
+  process.env.SUPABASE_URL || loadValueFromDotEnv(devVarsPath, 'SUPABASE_URL') || DEV_SUPABASE_URL;
 
-const child = spawn('wrangler', ['dev', 'src/index.ts'], {
+console.log(`🚀 Starting PumpOS API dev server (local Wrangler → ${supabaseUrl})...\n`);
+
+const child = spawn('wrangler', ['dev', 'src/index.ts', '--var', `SUPABASE_URL:${supabaseUrl}`], {
   cwd: projectRoot,
   stdio: 'inherit',
   env: {
