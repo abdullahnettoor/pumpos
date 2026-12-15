@@ -12,8 +12,8 @@ import type { Supplier, SupplierRepository } from './index.js';
 class Repo implements SupplierRepository {
   saved: Supplier[] = [];
   constructor(readonly rows: Supplier[] = []) {}
-  async findById(id: string) {
-    return this.rows.find((r) => r.id === id) ?? null;
+  async findById(id: string, organizationId: string) {
+    return this.rows.find((r) => r.id === id && r.organizationId === organizationId) ?? null;
   }
   async save(supplier: Supplier) {
     this.saved.push(supplier);

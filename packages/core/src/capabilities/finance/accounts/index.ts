@@ -10,7 +10,13 @@ import {
   ok,
   validationError,
 } from '../../../kernel/index.js';
-import type { EventPublisher, ExecutionContext, Result, UseCase } from '../../../kernel/index.js';
+import type {
+  EventPublisher,
+  ExecutionContext,
+  Result,
+  TenantRepository,
+  UseCase,
+} from '../../../kernel/index.js';
 
 /** Today's Entry Date in the station timezone (ADR 0005): the office-record date default. */
 const entryDateOf = (ctx: ExecutionContext): string =>
@@ -72,15 +78,13 @@ export interface LedgerEntry {
   createdAt: string;
 }
 
-export interface FinancialAccountRepository {
-  findById(id: string): Promise<FinancialAccount | null>;
+export interface FinancialAccountRepository extends TenantRepository<FinancialAccount> {
   existsByName(
     organizationId: string,
     stationId: string | null,
     name: string,
     excludeId?: string,
   ): Promise<boolean>;
-  save(account: FinancialAccount): Promise<void>;
 }
 
 /** Default display name per system account type (used when auto-provisioning). */
@@ -96,7 +100,11 @@ export const DEFAULT_ACCOUNT_NAME: Record<FinancialAccountType, string> = {
 export interface LedgerEntryRepository {
   saveMany(entries: LedgerEntry[]): Promise<void>;
   /** Remove all entries of a given source type for one account (used to rewrite the OPENING entry). */
-  deleteByAccountAndSource(accountId: string, sourceType: LedgerSourceType): Promise<void>;
+  deleteByAccountAndSource(
+    accountId: string,
+    sourceType: LedgerSourceType,
+    organizationId: string,
+  ): Promise<void>;
 }
 
 const accountTypeEnum = z.enum([
@@ -275,7 +283,7 @@ export class UpdateFinancialAccount implements UseCase<
       );
     const cmd = p.data;
 
-    const existing = await this.deps.accounts.findById(cmd.id);
+    const existing = await this.deps.accounts.findById(cmd.id, ctx.organizationId);
     if (!existing) return err(notFoundError('FinancialAccount', cmd.id));
     if (existing.organizationId !== ctx.organizationId)
       return err(forbiddenError('Account belongs to another organization'));
@@ -338,7 +346,7 @@ export class SetOpeningBalance implements UseCase<SetOpeningBalanceCommand, Fina
       );
     const cmd = p.data;
 
-    const existing = await this.deps.accounts.findById(cmd.id);
+    const existing = await this.deps.accounts.findById(cmd.id, ctx.organizationId);
     if (!existing) return err(notFoundError('FinancialAccount', cmd.id));
     if (existing.organizationId !== ctx.organizationId)
       return err(forbiddenError('Account belongs to another organization'));
@@ -356,7 +364,7 @@ export class SetOpeningBalance implements UseCase<SetOpeningBalanceCommand, Fina
     await this.deps.accounts.save(updated);
 
     // Rewrite the OPENING ledger entry: drop the old one, seed a fresh one when non-zero.
-    await this.deps.ledger.deleteByAccountAndSource(existing.id, 'OPENING');
+    await this.deps.ledger.deleteByAccountAndSource(existing.id, 'OPENING', ctx.organizationId);
     if (opening !== 0) {
       await this.deps.ledger.saveMany([
         {
@@ -441,10 +449,10 @@ export class RecordTransfer implements UseCase<RecordTransferCommand, TransferRe
     if (cmd.fromAccountId === cmd.toAccountId)
       return err(validationError('Cannot transfer to the same account'));
 
-    const from = await this.deps.accounts.findById(cmd.fromAccountId);
+    const from = await this.deps.accounts.findById(cmd.fromAccountId, ctx.organizationId);
     if (!from || from.organizationId !== ctx.organizationId)
       return err(notFoundError('FinancialAccount', cmd.fromAccountId));
-    const to = await this.deps.accounts.findById(cmd.toAccountId);
+    const to = await this.deps.accounts.findById(cmd.toAccountId, ctx.organizationId);
     if (!to || to.organizationId !== ctx.organizationId)
       return err(notFoundError('FinancialAccount', cmd.toAccountId));
 
@@ -567,10 +575,10 @@ export class RecordSettlement implements UseCase<RecordSettlementCommand, Settle
     const fee = cmd.feeAmount ?? 0;
     if (fee > cmd.grossAmount) return err(validationError('Fee cannot exceed the gross amount'));
 
-    const clearing = await this.deps.accounts.findById(cmd.clearingAccountId);
+    const clearing = await this.deps.accounts.findById(cmd.clearingAccountId, ctx.organizationId);
     if (!clearing || clearing.organizationId !== ctx.organizationId)
       return err(notFoundError('FinancialAccount', cmd.clearingAccountId));
-    const bank = await this.deps.accounts.findById(cmd.bankAccountId);
+    const bank = await this.deps.accounts.findById(cmd.bankAccountId, ctx.organizationId);
     if (!bank || bank.organizationId !== ctx.organizationId)
       return err(notFoundError('FinancialAccount', cmd.bankAccountId));
 
@@ -707,7 +715,7 @@ export class RecordLedgerAdjustment implements UseCase<RecordLedgerAdjustmentCom
       );
     const cmd = p.data;
 
-    const account = await this.deps.accounts.findById(cmd.accountId);
+    const account = await this.deps.accounts.findById(cmd.accountId, ctx.organizationId);
     if (!account || account.organizationId !== ctx.organizationId)
       return err(notFoundError('FinancialAccount', cmd.accountId));
 

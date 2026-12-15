@@ -134,7 +134,7 @@ export class RecordCreditSale implements UseCase<RecordCreditSaleCommand, Custom
       );
     const cmd = p.data;
 
-    const customer = await this.deps.customers.findById(cmd.customerId);
+    const customer = await this.deps.customers.findById(cmd.customerId, ctx.organizationId);
     if (!customer || customer.organizationId !== ctx.organizationId)
       return err(notFoundError('Customer', cmd.customerId));
 
@@ -334,7 +334,7 @@ export class RecordOmcCardSale implements UseCase<RecordOmcCardSaleCommand, Cust
 
     let customerId: string | null = null;
     if (cmd.customerId) {
-      const customer = await this.deps.customers.findById(cmd.customerId);
+      const customer = await this.deps.customers.findById(cmd.customerId, ctx.organizationId);
       if (!customer || customer.organizationId !== ctx.organizationId)
         return err(notFoundError('Customer', cmd.customerId));
       customerId = customer.id;

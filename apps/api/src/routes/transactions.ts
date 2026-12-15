@@ -494,7 +494,10 @@ transactionsRouter.get('/suppliers/:id/ledger', async (c) => {
     const refused = await refuseSupplierStation(c, stationId);
     if (refused) return refused;
   }
-  const supplier = await new DrizzleSupplierRepository(db).findById(supplierId);
+  const supplier = await new DrizzleSupplierRepository(db).findById(
+    supplierId,
+    user.organizationId,
+  );
   if (!supplier || supplier.organizationId !== user.organizationId) {
     return c.json(
       { success: false, error: { code: 'NOT_FOUND', message: 'Supplier not found' } },
@@ -711,7 +714,10 @@ transactionsRouter.get('/customers/:id/ledger', async (c) => {
   const db = c.var.db;
   const user = c.var.user;
   const customerId = c.req.param('id');
-  const customer = await new DrizzleCustomerRepository(db).findById(customerId);
+  const customer = await new DrizzleCustomerRepository(db).findById(
+    customerId,
+    user.organizationId,
+  );
   if (!customer || customer.organizationId !== user.organizationId) {
     return c.json(
       { success: false, error: { code: 'NOT_FOUND', message: 'Customer not found' } },
@@ -811,7 +817,10 @@ transactionsRouter.get('/customers/:id/vehicles', async (c) => {
   const user = c.var.user;
   const customerId = c.req.param('id');
   const activeOnly = c.req.query('activeOnly') !== 'false';
-  const customer = await new DrizzleCustomerRepository(db).findById(customerId);
+  const customer = await new DrizzleCustomerRepository(db).findById(
+    customerId,
+    user.organizationId,
+  );
   if (!customer || customer.organizationId !== user.organizationId) {
     return c.json(
       { success: false, error: { code: 'NOT_FOUND', message: 'Customer not found' } },

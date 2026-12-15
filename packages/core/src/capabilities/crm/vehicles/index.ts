@@ -12,8 +12,8 @@ import {
 import type {
   EventPublisher,
   ExecutionContext,
-  Repository,
   Result,
+  TenantRepository,
   UseCase,
   TenantReferenceReader,
 } from '../../../kernel/index.js';
@@ -31,8 +31,12 @@ export interface Vehicle {
   updatedAt: string;
 }
 
-export interface VehicleRepository extends Repository<Vehicle> {
-  listByCustomer(customerId: string, activeOnly: boolean): Promise<Vehicle[]>;
+export interface VehicleRepository extends TenantRepository<Vehicle> {
+  listByCustomer(
+    customerId: string,
+    organizationId: string,
+    activeOnly: boolean,
+  ): Promise<Vehicle[]>;
   existsByRegistration(
     organizationId: string,
     registrationNumber: string,
@@ -86,7 +90,7 @@ export class AddVehicle implements UseCase<AddVehicleCommand, Vehicle> {
     const p = addSchema.safeParse(input);
     if (!p.success)
       return err(validationError('Invalid AddVehicle command', { issues: p.error.flatten() }));
-    const customer = await this.deps.customers.findById(p.data.customerId);
+    const customer = await this.deps.customers.findById(p.data.customerId, ctx.organizationId);
     if (!customer || customer.organizationId !== ctx.organizationId)
       return err(notFoundError('Customer', p.data.customerId));
     const product = await requireTenantReference(
@@ -133,7 +137,7 @@ export class UpdateVehicle implements UseCase<UpdateVehicleCommand, Vehicle> {
     const p = updateSchema.safeParse(input);
     if (!p.success)
       return err(validationError('Invalid UpdateVehicle command', { issues: p.error.flatten() }));
-    const existing = await this.deps.repository.findById(p.data.id);
+    const existing = await this.deps.repository.findById(p.data.id, ctx.organizationId);
     if (!existing) return err(notFoundError('Vehicle', p.data.id));
     if (existing.organizationId !== ctx.organizationId)
       return err(forbiddenError('Vehicle belongs to another organization'));

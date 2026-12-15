@@ -48,11 +48,16 @@ const toEntry = (r: EntryRow): LedgerEntry => ({
 export class DrizzleFinancialAccountRepository implements FinancialAccountRepository {
   constructor(private readonly db: DbClient) {}
 
-  async findById(id: string): Promise<FinancialAccount | null> {
+  async findById(id: string, organizationId: string): Promise<FinancialAccount | null> {
     const rows = await this.db
       .select()
       .from(schema.financialAccounts)
-      .where(eq(schema.financialAccounts.id, id))
+      .where(
+        and(
+          eq(schema.financialAccounts.id, id),
+          eq(schema.financialAccounts.organizationId, organizationId),
+        ),
+      )
       .limit(1);
     return rows[0] ? toAccount(rows[0]) : null;
   }
@@ -97,6 +102,7 @@ export class DrizzleFinancialAccountRepository implements FinancialAccountReposi
       })
       .onConflictDoUpdate({
         target: schema.financialAccounts.id,
+        setWhere: eq(schema.financialAccounts.organizationId, a.organizationId),
         set: {
           name: a.name,
           openingBalance: a.openingBalance,
@@ -138,6 +144,7 @@ export class DrizzleLedgerEntryRepository implements LedgerEntryRepository {
   async deleteByAccountAndSource(
     accountId: string,
     sourceType: LedgerEntry['sourceType'],
+    organizationId: string,
   ): Promise<void> {
     await this.db
       .delete(schema.ledgerEntries)
@@ -145,6 +152,7 @@ export class DrizzleLedgerEntryRepository implements LedgerEntryRepository {
         and(
           eq(schema.ledgerEntries.accountId, accountId),
           eq(schema.ledgerEntries.sourceType, sourceType),
+          eq(schema.ledgerEntries.organizationId, organizationId),
         ),
       );
   }

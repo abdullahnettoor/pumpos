@@ -69,7 +69,7 @@ export class SetSupplierOpeningBalance implements UseCase<
       );
     const cmd = p.data;
 
-    const supplier = await this.deps.suppliers.findById(cmd.supplierId);
+    const supplier = await this.deps.suppliers.findById(cmd.supplierId, ctx.organizationId);
     if (!supplier || supplier.organizationId !== ctx.organizationId)
       return err(notFoundError('Supplier', cmd.supplierId));
 

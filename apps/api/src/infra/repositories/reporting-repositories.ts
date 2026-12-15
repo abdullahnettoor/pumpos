@@ -70,6 +70,7 @@ export class DrizzleDssrSnapshotRepository implements DssrSnapshotRepository {
 export class DrizzleDssrDataReader implements DssrDataReader {
   constructor(private readonly db: DbExecutor) {}
   async readBusinessDay(businessDayId: string): Promise<DssrSourceData> {
+    // tenancy-allow: DssrDataReader.readBusinessDay port takes businessDayId only (out of scope for #718)
     const [businessDay] = await this.db
       .select({
         organizationId: schema.businessDays.organizationId,
@@ -170,35 +171,42 @@ export class DrizzleDssrDataReader implements DssrDataReader {
     );
 
     // Business-day tank dip / stock-count reconciliation.
-    const varianceRows = await this.db
-      .select({
-        tankId: schema.stockVariances.tankId,
-        productId: schema.stockVariances.productId,
-        tankName: schema.tanks.name,
-        productName: schema.products.name,
-        unit: schema.products.unit,
-        inventoryType: schema.products.inventoryType,
-        expectedQuantity: schema.stockVariances.expectedQuantity,
-        actualQuantity: schema.stockVariances.actualQuantity,
-        varianceQuantity: schema.stockVariances.varianceQuantity,
-        reason: schema.stockVariances.reason,
-      })
-      .from(schema.stockVariances)
-      .leftJoin(
-        schema.tanks,
-        and(
-          eq(schema.tanks.id, schema.stockVariances.tankId),
-          sql`${schema.tanks.organizationId} = ${organizationId}`,
-        ),
-      )
-      .leftJoin(
-        schema.products,
-        and(
-          eq(schema.products.id, schema.stockVariances.productId),
-          sql`${schema.products.organizationId} = ${organizationId}`,
-        ),
-      )
-      .where(eq(schema.stockVariances.businessDayId, businessDayId));
+    const varianceRows = organizationId
+      ? await this.db
+          .select({
+            tankId: schema.stockVariances.tankId,
+            productId: schema.stockVariances.productId,
+            tankName: schema.tanks.name,
+            productName: schema.products.name,
+            unit: schema.products.unit,
+            inventoryType: schema.products.inventoryType,
+            expectedQuantity: schema.stockVariances.expectedQuantity,
+            actualQuantity: schema.stockVariances.actualQuantity,
+            varianceQuantity: schema.stockVariances.varianceQuantity,
+            reason: schema.stockVariances.reason,
+          })
+          .from(schema.stockVariances)
+          .leftJoin(
+            schema.tanks,
+            and(
+              eq(schema.tanks.id, schema.stockVariances.tankId),
+              sql`${schema.tanks.organizationId} = ${organizationId}`,
+            ),
+          )
+          .leftJoin(
+            schema.products,
+            and(
+              eq(schema.products.id, schema.stockVariances.productId),
+              sql`${schema.products.organizationId} = ${organizationId}`,
+            ),
+          )
+          .where(
+            and(
+              eq(schema.stockVariances.businessDayId, businessDayId),
+              eq(schema.stockVariances.organizationId, organizationId),
+            ),
+          )
+      : [];
 
     // Each dipped tank's litres over the day, from stock_movements (#395).
     const tankMovements = await this.readTankMovements(
@@ -224,12 +232,18 @@ export class DrizzleDssrDataReader implements DssrDataReader {
           .from(schema.products)
           .where(eq(schema.products.organizationId, organizationId))
       : [];
-    const nozzleRows = stationId
-      ? await this.db
-          .select({ id: schema.nozzles.id, name: schema.nozzles.name })
-          .from(schema.nozzles)
-          .where(eq(schema.nozzles.stationId, stationId))
-      : [];
+    const nozzleRows =
+      organizationId && stationId
+        ? await this.db
+            .select({ id: schema.nozzles.id, name: schema.nozzles.name })
+            .from(schema.nozzles)
+            .where(
+              and(
+                eq(schema.nozzles.organizationId, organizationId),
+                eq(schema.nozzles.stationId, stationId),
+              ),
+            )
+        : [];
 
     const products: Record<
       string,

@@ -95,6 +95,7 @@ export class DrizzleStockVarianceRepository implements StockVarianceRepository {
   }
 
   async existsForShift(shiftId: string): Promise<boolean> {
+    // tenancy-allow: StockVarianceRepository.existsForShift port takes shiftId only (out of scope for #718)
     const [row] = await this.db
       .select({ id: schema.stockVariances.id })
       .from(schema.stockVariances)

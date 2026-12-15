@@ -16,6 +16,7 @@ import type {
   EventPublisher,
   ExecutionContext,
   Result,
+  TenantRepository,
   UseCase,
   TenantReferenceReader,
 } from '../../../kernel/index.js';
@@ -89,13 +90,10 @@ export interface OtherIncome {
   updatedAt: string;
 }
 
-export interface IncomeRepository {
-  save(income: OtherIncome): Promise<void>;
-  findById(id: string): Promise<OtherIncome | null>;
-}
+export type IncomeRepository = TenantRepository<OtherIncome>;
 
 export interface IncomeCategoryRepository {
-  findById(id: string): Promise<IncomeCategory | null>;
+  findById(id: string, organizationId: string): Promise<IncomeCategory | null>;
 }
 
 const num = (v: unknown): number | null => {
@@ -256,7 +254,7 @@ export class RecordIncome implements UseCase<RecordIncomeCommand, OtherIncome> {
 
     // FI4 — freeze the GST split from the category's tax_config at capture.
     const category = this.deps.incomeCategories
-      ? await this.deps.incomeCategories.findById(cmd.categoryId)
+      ? await this.deps.incomeCategories.findById(cmd.categoryId, ctx.organizationId)
       : null;
     if (category && category.organizationId !== ctx.organizationId)
       return err(notFoundError('IncomeCategory', cmd.categoryId));
@@ -350,7 +348,7 @@ export class VoidIncome implements UseCase<VoidIncomeCommand, OtherIncome> {
     if (!p.success)
       return err(validationError('Invalid VoidIncome command', { issues: p.error.flatten() }));
 
-    const existing = await this.deps.income.findById(p.data.id);
+    const existing = await this.deps.income.findById(p.data.id, ctx.organizationId);
     if (!existing) return err(notFoundError('Income', p.data.id));
     if (existing.status === 'VOIDED')
       return err(invariantViolation('Income already voided', { id: existing.id }));

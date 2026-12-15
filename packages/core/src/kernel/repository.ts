@@ -8,7 +8,7 @@ export interface Repository<TAggregate, TId = string> {
   save(aggregate: TAggregate): Promise<void>;
 }
 
-/** Tenant-owned setup aggregates must be scoped at the persistence boundary. */
+/** Tenant-owned aggregates must be scoped at the persistence boundary. */
 export interface TenantRepository<TAggregate> {
   findById(id: string, organizationId: string): Promise<TAggregate | null>;
   save(aggregate: TAggregate): Promise<void>;
