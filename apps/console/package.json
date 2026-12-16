@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "test": "vp test run",
     "dev": "vp dev",
     "build": "tsc -b && vp build",
     "preview": "vp preview",
