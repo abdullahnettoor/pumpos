@@ -21,7 +21,9 @@ import { publishNavIntent, clearNavIntent, type NavIntent } from '../nav-intent/
 import { NAV_PAGES, ROUTES, navTarget, pageRoute } from '../nav-intent/routes.js';
 import { SkeletonGrid } from '../pump-ds/skeleton/index.js';
 import { useQueryClient } from '@tanstack/react-query';
-import { onboardingProvisionedQueryKeys, stationsQueryOptions } from '../query/hooks.js';
+import { onboardingProvisionedQueryKeys, queryKeys, stationsQueryOptions } from '../query/hooks.js';
+import { patchQueryData } from '../query/patches/applyPatch.js';
+import { withSavedStation } from '../query/patches/stations.js';
 
 import { can } from '@pump/shared';
 import { principalFor } from '../access/effectivePrincipal.js';
@@ -32,7 +34,7 @@ import { Login } from '../components/Auth/Login.js';
 import { BootScreen } from '../pump-ds/boot/index.js';
 import { Button } from '../pump-ds/button/index.js';
 import { supabase } from '../services/supabase.js';
-import { useRunTask } from '../utils/runTask.js';
+import { useRefreshTask, useRunTask } from '../utils/runTask.js';
 import { useShellSession } from './useShellSession.js';
 import { DataSection } from '../pump-ds/data-section/index.js';
 import type { RouteNavigate } from '../nav-intent/useRoutePath.js';
@@ -111,23 +113,30 @@ export function ApplicationShell(
     setCurrentPath('/dashboard');
   };
 
-  const refreshSetup = (stationId: string) =>
-    Promise.all(
-      onboardingProvisionedQueryKeys(stationId).map((queryKey) =>
-        qc.invalidateQueries({ queryKey }),
-      ),
+  const refresh = useRefreshTask();
+  const refreshSetup = (stationId: string) => {
+    // Desktop has just fetched the station list to confirm setup on the web.
+    const keys = onboardingProvisionedQueryKeys(stationId).filter(
+      (key) => props.platform === 'console' || key[0] !== queryKeys.stations()[0],
     );
-  const handleOnboardingComplete = async (completedStation: Station) => {
-    try {
-      await refreshSetup(completedStation.id);
-      // Refreshed list lands in the query cache that `useStations` reads;
-      // selection derives from it, so only the explicit pick is set here.
-      await qc.fetchQuery(stationsQueryOptions());
-      pickStation(completedStation.id);
-    } catch (err) {
-      console.error(err);
-    }
+    refresh(
+      () =>
+        Promise.all(
+          keys.map((queryKey) => qc.invalidateQueries({ queryKey }, { throwOnError: true })),
+        ),
+      'Station setup saved.',
+    );
+  };
+  const handleOnboardingComplete = (completedStation: Station) => {
+    // The wizard returns the accepted Station, including newly created ones.
+    patchQueryData<Station[]>(qc, queryKeys.stations(), (list) =>
+      list.some((station) => station.id === completedStation.id)
+        ? (withSavedStation(list, completedStation) ?? list)
+        : [...list, completedStation],
+    );
+    pickStation(completedStation.id);
     navigate('/dashboard');
+    refreshSetup(completedStation.id);
   };
 
   const [rechecking, setRechecking] = useState(false);
@@ -137,9 +146,7 @@ export function ApplicationShell(
       // Explicitly recheck the web setup instead of reusing the 24-hour station cache.
       const list = await qc.fetchQuery({ ...stationsQueryOptions(), staleTime: 0 });
       const station = list.find((s) => s.id === selectedStation?.id) || list[0];
-      if (station) await refreshSetup(station.id);
-    } catch (err) {
-      console.error(err);
+      if (station?.onboardingStatus === 'READY_FOR_OPERATIONS') refreshSetup(station.id);
     } finally {
       setRechecking(false);
     }
@@ -222,7 +229,7 @@ export function ApplicationShell(
         webUrl={props.webConsoleUrl}
         role={userRole}
         userName={userName}
-        onRecheck={handleOnboardingRecheck}
+        onRecheck={() => runTask(handleOnboardingRecheck(), 'Could not check station setup.')}
         onSignOut={handleLogout}
         rechecking={rechecking}
       />

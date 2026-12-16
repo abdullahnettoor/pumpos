@@ -133,7 +133,7 @@ export function useShellSession() {
   useEffect(() => {
     // Reads the stored session, then keeps listening. A failed read falls back
     // to the signed-out path rather than leaving the operator on a spinner —
-    // see startSession in @pump/ui, which is covered by its own tests.
+    // see startSession in services/auth/sessionBootstrap.ts.
     const { stop } = startSession((session) => handleSessionRef.current(session as Session | null));
     return stop;
   }, []);

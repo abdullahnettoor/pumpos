@@ -136,6 +136,31 @@ it('offers Staff a retry instead of claiming setup is incomplete when the statio
   expect(await screen.findByText('Station setup in progress')).toBeTruthy();
 });
 
+it.each(['Owner', 'Manager'])(
+  'lets a console %s open the setup wizard before the station is ready',
+  async (role) => {
+    history.replaceState(null, '', '/#/onboarding');
+    vi.spyOn(CloudStationService.prototype, 'getCurrentSession').mockResolvedValue({
+      user: { role, fullName: 'Operator' },
+    });
+    mount('console');
+    expect(await screen.findByRole('button', { name: 'Start setup' })).toBeTruthy();
+    expect(screen.queryByText('Station setup in progress')).toBeNull();
+  },
+);
+
+it('tells the operator when a desktop setup recheck fails and lets them retry', async () => {
+  vi.spyOn(CloudStationService.prototype, 'getCurrentSession').mockResolvedValue({
+    user: { role: 'Owner', fullName: 'Operator' },
+  });
+  mount();
+  const recheck = await screen.findByRole('button', { name: /check again/i });
+  vi.mocked(CloudStationService.prototype.getStations).mockRejectedValueOnce(new Error('Offline'));
+  fireEvent.click(recheck);
+  expect(await screen.findByText(/Could not check station setup/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: /check again/i }).hasAttribute('disabled')).toBe(false);
+});
+
 it('directs an Owner to finish setup on the web from desktop', async () => {
   vi.spyOn(CloudStationService.prototype, 'getCurrentSession').mockResolvedValue({
     user: { role: 'Owner', fullName: 'Operator' },
