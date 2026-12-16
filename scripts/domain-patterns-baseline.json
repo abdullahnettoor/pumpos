@@ -4,7 +4,6 @@
   },
   "role-literal": {},
   "awaited-invalidation": {
-    "apps/desktop/src/App.tsx": 1,
     "packages/ui/src/components/CustomersList.tsx": 1,
     "packages/ui/src/components/StationSetup/StationOverview.tsx": 1,
     "packages/ui/src/components/customers/CustomerFormDrawer.tsx": 1,
