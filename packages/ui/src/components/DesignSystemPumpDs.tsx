@@ -745,7 +745,33 @@ const DashboardBlocks: React.FC = () => (
         </div>
       </div>
       <div className="mb-2.5 mt-4 font-mono text-[12px] uppercase tracking-wider text-ink-faint">
-        TankGauge · tube · size=&quot;lg&quot; · Inventory → Tanks (#536)
+        TankGauge · liquid · fuel-colored dual-wave · Inventory → Tanks &amp; Mobile (#815)
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {(
+          [
+            ['Tank 1 · MS', 13000, 6.2, 'petrol', 'L'],
+            ['Tank 2 · HSD', 20000, 9.4, 'diesel', 'L'],
+            ['Tank 3 · XP95', 6000, 2.8, 'premium', 'L'],
+            ['Tank 4 · CNG', 3000, 1.1, 'cng', 'kg'],
+          ] as const
+        ).map(([name, volume, cover, fuelColor, unit]) => (
+          <TankGauge
+            key={name}
+            name={name}
+            variant="liquid"
+            size="lg"
+            fuelColor={fuelColor}
+            unit={unit}
+            level={deriveTankLevel(
+              { capacity: 20000, currentVolume: volume, daysOfCover: cover },
+              DEFAULT_TANK_LEVEL_SETTINGS,
+            )}
+          />
+        ))}
+      </div>
+      <div className="mb-2.5 mt-4 font-mono text-[12px] uppercase tracking-wider text-ink-faint">
+        TankGauge · tube · size=&quot;lg&quot;
       </div>
       <div className="grid gap-4 rounded-card border border-border-soft bg-surface p-4 sm:grid-cols-2">
         {TANK_SAMPLES.map(([name, volume, cover]) => (

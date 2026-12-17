@@ -1,12 +1,12 @@
 import React from 'react';
-import { can, type Role, type Station } from '@pump/shared';
+import type { Role, Station } from '@pump/shared';
 import { principalFor } from '@pump/ui';
 import { DayTiles } from '../components/DayTiles.js';
 import { SalesByProduct } from '../components/SalesByProduct.js';
 import { comparisonView, type Comparison } from '../lib/home/sales.js';
 import { useNav } from '../shell/nav.js';
 import { SectionLabel } from '../ui/index.js';
-import { DecantationActions, DecantationCard } from './home/DecantationEntry.js';
+import { DecantationCard } from './home/DecantationEntry.js';
 import { HandoverCard } from './home/HandoverCard.js';
 import { HomeAttention } from './home/HomeAttention.js';
 import { LiveShiftStrip } from './home/LiveShiftStrip.js';
@@ -14,7 +14,7 @@ import { MoneyPosition } from './home/MoneyPosition.js';
 import { SalesHeadline } from './home/SalesHeadline.js';
 import { TankGauges } from './home/TankGauges.js';
 import { useHomeData } from './home/useHomeData.js';
-import { DensityPage } from './density/DensityPage.js';
+import { TankDetailPage } from './tanks/TankDetailPage.js';
 
 interface Props {
   station: Station;
@@ -101,21 +101,16 @@ export const HomeScreen: React.FC<Props> = ({ station, role = null }) => {
 
       {m.tanks.length > 0 && (
         <>
-          <SectionLabel
-            right={
-              <div className="flex items-center gap-2">
-                {role && can(principalFor(role), 'inventory.density') && (
-                  <button type="button" onClick={() => nav.push(<DensityPage />, 'density')}>
-                    Density ›
-                  </button>
-                )}
-                <DecantationActions station={station} />
-              </div>
+          <SectionLabel>Tanks</SectionLabel>
+          <TankGauges
+            tanks={m.tanks}
+            onSelect={(tank) =>
+              nav.push(
+                <TankDetailPage station={station} tank={tank} role={role} />,
+                `tank:${tank.id}`,
+              )
             }
-          >
-            Tanks
-          </SectionLabel>
-          <TankGauges tanks={m.tanks} />
+          />
         </>
       )}
 

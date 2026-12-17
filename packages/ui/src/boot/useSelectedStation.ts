@@ -13,6 +13,8 @@ export interface SelectedStation {
   stationsLoading: boolean;
   /** The list settled successfully (whether or not it had anything in it). */
   stationsSettled: boolean;
+  /** A failed initial read is not an empty station list. Keep cached stations usable. */
+  stationLoadFailure: ReturnType<typeof useStations> | null;
 }
 
 /**
@@ -50,5 +52,6 @@ export function useSelectedStation(hasSession: boolean): SelectedStation {
     pickStation: setPickedStationId,
     stationsLoading: hasSession && !stationsQ.isSuccess && !stationsQ.isError,
     stationsSettled: stationsQ.isSuccess,
+    stationLoadFailure: stationsQ.isLoadingError ? stationsQ : null,
   };
 }

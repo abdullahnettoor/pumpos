@@ -376,6 +376,21 @@ near-black (#06110C) text on every solid fill. Dark is a screen theme only;
 print and PDF keep the light ink. Components never branch on theme: they use
 semantic tokens and the swap happens in `index.css`.
 
+**Fuel palette (`--fuel-*`, `--fuel-*-rgb`, #815).** PumpOS-tuned Nozzle tokens
+identify fuel grades consistently across Desktop and Mobile tank gauges and
+Dashboard fuel blocks (via `resolveFuelColorKey` in `@pump/shared`), keeping
+fuel identity even when a tank is Low or Critical:
+
+- **Petrol / MS (`--fuel-petrol`):** `#C06C22` (light) · `#E0954B` (dark)
+- **Diesel / HSD (`--fuel-diesel`):** `#2E5E88` (light) · `#5CA4E6` (dark)
+- **Premium (`--fuel-premium`):** `#7A5CB0` (light) · `#AB94E6` (dark)
+- **CNG (`--fuel-cng`):** `#1F6A53` (light) · `#2FD18D` (dark)
+- **Custom fallbacks (`--fuel-other-1`, `--fuel-other-2`):** `#B5476E` / `#4F8A2E` (light) · `#E783A6` / `#92C96B` (dark)
+
+Each `--fuel-*` token pairs with a `--fuel-*-rgb` channel tuple for translucent
+liquid fills and wave layers in `index.css` and `apps/mobile/src/theme/tokens.css`,
+bridged into Tailwind as `bg-fuel-*`, `text-fuel-*`, and `border-fuel-*`.
+
 ## Typography
 
 - **Plus Jakarta Sans** (`font-sans`) is the UI font: familiar, compact, with
@@ -548,7 +563,10 @@ and loading states, honours `prefers-reduced-motion`, and is keyboard-reachable.
   multi-step warning; the status bar for sync and connectivity. Confirm only
   destructive, shift close/reopen and irreversible lock/archive actions.
 - **Motion** — 100–200ms colour transitions, a 200ms drawer slide, a 150ms
-  first-load fade, a pulse only for live sync. Nothing bounces or shimmers.
+  first-load fade, a pulse only for live sync, and the subtle counter-drifting
+  dual-wave liquid surface on `TankGauge` (`variant="liquid"`, GPU-composited
+  `transform: translateX`, paused under `prefers-reduced-motion: reduce`).
+  Nothing bounces or shimmers.
 - **Icons** — Lucide SVG through `Icon`. No emojis in product UI.
 
 ## Page Patterns

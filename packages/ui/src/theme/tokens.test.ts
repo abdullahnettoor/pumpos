@@ -40,6 +40,18 @@ const REQUIRED_TOKENS = [
   '--state-danger-fg',
   '--state-info-bg',
   '--state-info-fg',
+  '--fuel-petrol',
+  '--fuel-petrol-rgb',
+  '--fuel-diesel',
+  '--fuel-diesel-rgb',
+  '--fuel-premium',
+  '--fuel-premium-rgb',
+  '--fuel-cng',
+  '--fuel-cng-rgb',
+  '--fuel-other-1',
+  '--fuel-other-1-rgb',
+  '--fuel-other-2',
+  '--fuel-other-2-rgb',
 ] as const;
 
 describe('dark tokens in index.css (#501)', () => {

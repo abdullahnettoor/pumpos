@@ -1,5 +1,6 @@
 export * from './components/SyncIndicator.js';
 export * from './components/AppShell.js';
+export { ApplicationShell } from './boot/ApplicationShell.js';
 export { QuickEntryHost } from './quick-entry/QuickEntryHost.js';
 export { openQuickEntry, closeQuickEntry, useQuickEntry } from './quick-entry/store.js';
 export type { QuickEntryType, QuickEntryState } from './quick-entry/store.js';
@@ -244,13 +245,17 @@ export * from './pump-ds/spinner/index.js';
 // Used by the desktop update surface: a design-system meter instead of a
 // native <progress>, and the design-system button inside its drawer.
 export * from './pump-ds/meter/index.js';
-// Tank stock as every tank card reads it (#603): `13,000 L` over `of 20,000 L · 65%`;
-// mobile's tank cards and decantation step use the same strings (#609).
+// Tank stock as every tank card reads it (#603, #815): `13,000 L` over `of 20,000 L · 65%`;
+// mobile's tank cards and decantation step use the same primitive and strings (#609).
 export {
+  TankGauge,
   stockOfCapacity,
   tankQuantity,
   type StockOfCapacity,
-} from './pump-ds/tank-gauge/stockOfCapacity.js';
+  type TankGaugeProps,
+  type TankGaugeSize,
+  type TankGaugeVariant,
+} from './pump-ds/tank-gauge/index.js';
 export { bookStock } from './components/inventory/decantation/bookStock.js';
 export { STATUS_BAR_HEIGHT_PX } from './pump-ds/shell/index.js';
 export * from './pump-ds/button/index.js';
@@ -300,6 +305,7 @@ export { toDecantationRow } from './components/inventory/decantation/decantation
 export type { DecantationRow } from './components/inventory/decantation/decantationRows.js';
 export { keepsIdempotencyKey } from './utils/idempotency.js';
 export { keyForBody, newSaveKey, resetSaveKey, type SaveKey } from './utils/saveKey.js';
+export { useKeyedSave, type KeyedSave } from './office-records/useKeyedSave.js';
 export { DecantationReportPanel } from './components/reports/DecantationReportPanel.js';
 export { ProductSalesPanel } from './components/reports/ProductSalesPanel.js';
 export { StockStatementPanel } from './components/reports/StockStatementPanel.js';

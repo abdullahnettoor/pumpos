@@ -33,6 +33,7 @@ export class DrizzleInvoiceRepository implements InvoiceRepository {
   constructor(private readonly db: DbClient) {}
 
   async findBySaleId(saleId: string): Promise<Invoice | null> {
+    // tenancy-allow: InvoiceRepository.findBySaleId port takes saleId only; caller validates sale tenancy (out of scope for #718)
     const rows = await this.db
       .select()
       .from(schema.invoices)
@@ -89,6 +90,7 @@ export class DrizzleDocumentSequenceRepository implements DocumentSequenceReposi
           schema.documentSequences.scope,
           schema.documentSequences.financialYear,
         ],
+        setWhere: eq(schema.documentSequences.organizationId, organizationId),
         set: { lastNumber: sql`${schema.documentSequences.lastNumber} + 1` },
       })
       .returning({ lastNumber: schema.documentSequences.lastNumber });

@@ -6,8 +6,8 @@ import { eventBus, officeCtx } from '../__tests__/office.js';
 
 class HeadRepo implements HeadRepository {
   constructor(readonly rows: Head[] = []) {}
-  async findById(id: string) {
-    return this.rows.find((r) => r.id === id) ?? null;
+  async findById(id: string, organizationId: string) {
+    return this.rows.find((r) => r.id === id && r.organizationId === organizationId) ?? null;
   }
   async existsByName(organizationId: string, name: string, excludeId?: string) {
     return this.rows.some(

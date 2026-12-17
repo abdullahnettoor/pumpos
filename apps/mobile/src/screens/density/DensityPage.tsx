@@ -71,7 +71,7 @@ export const DensityPage: React.FC = () => {
           />
           <button
             type="button"
-            className="hit-44 ml-auto rounded-xl bg-accent px-3 text-[13px] font-bold text-on-accent"
+            className="hit-44 ml-auto h-9 rounded-xl bg-accent px-3 text-[13px] font-bold text-on-accent"
             onClick={() => openSheet()}
           >
             Record density

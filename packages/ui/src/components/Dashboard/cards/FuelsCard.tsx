@@ -3,6 +3,7 @@ import {
   canRecordDensityFromDashboard,
   canSeeDashboardCard,
   resolveDecantationSettings,
+  resolveFuelColorKey,
 } from '@pump/shared';
 import { principalFor } from '../../../access/effectivePrincipal.js';
 import { DashboardCard } from '../frame/DashboardCard.js';
@@ -102,6 +103,7 @@ export const FuelsCard: React.FC = () => {
               timeZone={timeZone}
               businessDate={businessDate}
               swatch={fuelSwatch(f.productCode, f.productName, idx)}
+              fuelColor={resolveFuelColorKey(f.productCode, f.productName, idx)}
               canRecord={canRecord}
               canDecant={canPlanDecant}
               canPlan={canPlanDecant}

@@ -32,11 +32,11 @@ function toExpense(r: typeof schema.expenses.$inferSelect): Expense {
 
 export class DrizzleExpenseRepository implements ExpenseRepository {
   constructor(private readonly db: DbExecutor) {}
-  async findById(id: string): Promise<Expense | null> {
+  async findById(id: string, organizationId: string): Promise<Expense | null> {
     const [r] = await this.db
       .select()
       .from(schema.expenses)
-      .where(eq(schema.expenses.id, id))
+      .where(and(eq(schema.expenses.id, id), eq(schema.expenses.organizationId, organizationId)))
       .limit(1);
     return r ? toExpense(r) : null;
   }
@@ -62,6 +62,10 @@ export class DrizzleExpenseRepository implements ExpenseRepository {
       })
       .onConflictDoUpdate({
         target: schema.expenses.id,
+        setWhere: and(
+          eq(schema.expenses.organizationId, e.organizationId),
+          eq(schema.expenses.stationId, e.stationId),
+        ),
         set: {
           amount: e.amount,
           description: e.description,
@@ -107,11 +111,13 @@ function toIncome(r: typeof schema.otherIncome.$inferSelect): OtherIncome {
 
 export class DrizzleIncomeRepository implements IncomeRepository {
   constructor(private readonly db: DbExecutor) {}
-  async findById(id: string): Promise<OtherIncome | null> {
+  async findById(id: string, organizationId: string): Promise<OtherIncome | null> {
     const [r] = await this.db
       .select()
       .from(schema.otherIncome)
-      .where(eq(schema.otherIncome.id, id))
+      .where(
+        and(eq(schema.otherIncome.id, id), eq(schema.otherIncome.organizationId, organizationId)),
+      )
       .limit(1);
     return r ? toIncome(r) : null;
   }
@@ -151,6 +157,10 @@ export class DrizzleIncomeRepository implements IncomeRepository {
       })
       .onConflictDoUpdate({
         target: schema.otherIncome.id,
+        setWhere: and(
+          eq(schema.otherIncome.organizationId, i.organizationId),
+          eq(schema.otherIncome.stationId, i.stationId),
+        ),
         set: {
           amount: i.amount,
           payer: i.payer,
@@ -165,11 +175,16 @@ export class DrizzleIncomeRepository implements IncomeRepository {
 
 export class DrizzleIncomeCategoryRepository implements IncomeCategoryRepository {
   constructor(private readonly db: DbClient) {}
-  async findById(id: string): Promise<IncomeCategory | null> {
+  async findById(id: string, organizationId: string): Promise<IncomeCategory | null> {
     const [r] = await this.db
       .select()
       .from(schema.incomeCategories)
-      .where(eq(schema.incomeCategories.id, id))
+      .where(
+        and(
+          eq(schema.incomeCategories.id, id),
+          eq(schema.incomeCategories.organizationId, organizationId),
+        ),
+      )
       .limit(1);
     if (!r) return null;
     return {
@@ -188,11 +203,16 @@ export class DrizzleIncomeCategoryRepository implements IncomeCategoryRepository
 export class DrizzleExpenseHeadRepository implements HeadRepository {
   constructor(private readonly db: DbExecutor) {}
 
-  async findById(id: string): Promise<Head | null> {
+  async findById(id: string, organizationId: string): Promise<Head | null> {
     const [r] = await this.db
       .select()
       .from(schema.expenseCategories)
-      .where(eq(schema.expenseCategories.id, id))
+      .where(
+        and(
+          eq(schema.expenseCategories.id, id),
+          eq(schema.expenseCategories.organizationId, organizationId),
+        ),
+      )
       .limit(1);
     if (!r) return null;
     return {
@@ -233,6 +253,7 @@ export class DrizzleExpenseHeadRepository implements HeadRepository {
       })
       .onConflictDoUpdate({
         target: schema.expenseCategories.id,
+        setWhere: eq(schema.expenseCategories.organizationId, head.organizationId),
         set: { name: head.name, nature: head.kind, kind: head.kind },
       });
   }
@@ -241,11 +262,16 @@ export class DrizzleExpenseHeadRepository implements HeadRepository {
 export class DrizzleIncomeHeadRepository implements HeadRepository {
   constructor(private readonly db: DbExecutor) {}
 
-  async findById(id: string): Promise<Head | null> {
+  async findById(id: string, organizationId: string): Promise<Head | null> {
     const [r] = await this.db
       .select()
       .from(schema.incomeCategories)
-      .where(eq(schema.incomeCategories.id, id))
+      .where(
+        and(
+          eq(schema.incomeCategories.id, id),
+          eq(schema.incomeCategories.organizationId, organizationId),
+        ),
+      )
       .limit(1);
     if (!r) return null;
     return {
@@ -291,6 +317,10 @@ export class DrizzleIncomeHeadRepository implements HeadRepository {
         isSystem: head.isSystem,
         ...values,
       })
-      .onConflictDoUpdate({ target: schema.incomeCategories.id, set: values });
+      .onConflictDoUpdate({
+        target: schema.incomeCategories.id,
+        setWhere: eq(schema.incomeCategories.organizationId, head.organizationId),
+        set: values,
+      });
   }
 }

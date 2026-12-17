@@ -123,7 +123,7 @@ export async function resolveOfficeEntry(
   }
 
   if (!fundingAccountId) return err(validationError('fundingAccountId is required'));
-  const account = await deps.accounts.findById(fundingAccountId);
+  const account = await deps.accounts.findById(fundingAccountId, ctx.organizationId);
   if (
     !account ||
     account.organizationId !== ctx.organizationId ||

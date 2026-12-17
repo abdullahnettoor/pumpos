@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { DAYS_OF_COVER_WINDOW, type TankLevelSettings } from '@pump/shared';
+import { DAYS_OF_COVER_WINDOW, resolveFuelColorKey, type TankLevelSettings } from '@pump/shared';
 import {
   DataSection,
   EmptyState,
@@ -42,9 +42,16 @@ const FILTER_LABEL: Record<TankFilter, string> = {
 
 const coverFallback = `cover after ${DAYS_OF_COVER_WINDOW} days of sales`;
 
-const TankCard: React.FC<{ tank: TankView; highlighted: boolean }> = ({ tank, highlighted }) => {
+const TankCard: React.FC<{ tank: TankView; highlighted: boolean; index: number }> = ({
+  tank,
+  highlighted,
+  index,
+}) => {
   const { row, level, states } = tank;
   const product = [row.productName, row.productCode].filter(Boolean).join(' · ');
+  const fuelColor = resolveFuelColorKey(row.productCode, row.productName, index);
+  // Header already displays Low / Critical status chips; keep operational chips in the footer.
+  const extraStates = states.filter((s) => s !== 'tank-low' && s !== 'tank-critical');
   return (
     <li
       ref={(el) => {
@@ -53,24 +60,29 @@ const TankCard: React.FC<{ tank: TankView; highlighted: boolean }> = ({ tank, hi
       data-testid={`tank-${row.id}`}
       data-highlighted={highlighted || undefined}
       className={cn(
-        'flex flex-col gap-3 rounded-card border bg-surface px-4 py-3.5 transition-shadow',
-        highlighted ? 'border-info-fg ring-2 ring-info-bg' : 'border-border-soft',
+        'flex flex-col rounded-card transition-shadow',
+        highlighted && 'ring-2 ring-info-fg',
       )}
     >
       <TankGauge
         name={row.name}
         level={level}
+        variant="liquid"
         size="lg"
+        fuelColor={fuelColor}
         unit={row.productUnit}
         coverFallback={coverFallback}
         showStatus={false}
+        className="flex-1"
+        footer={
+          product || extraStates.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="min-w-0 truncate text-[12px] text-ink-muted">{product}</span>
+              <TankStatusChips states={extraStates} className="flex flex-wrap justify-end gap-1" />
+            </div>
+          ) : undefined
+        }
       />
-      {(product || states.length > 0) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-soft pt-2.5">
-          <span className="min-w-0 truncate text-[12px] text-ink-muted">{product}</span>
-          <TankStatusChips states={states} className="flex flex-wrap justify-end gap-1" />
-        </div>
-      )}
     </li>
   );
 };
@@ -160,8 +172,13 @@ export const TanksView: React.FC<TanksViewProps> = ({ tanksQ, tankLevels, highli
         }
       >
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
-          {rows.map((t) => (
-            <TankCard key={t.row.id} tank={t} highlighted={t.row.id === highlightId} />
+          {rows.map((t, index) => (
+            <TankCard
+              key={t.row.id}
+              tank={t}
+              highlighted={t.row.id === highlightId}
+              index={index}
+            />
           ))}
         </ul>
       </DataSection>

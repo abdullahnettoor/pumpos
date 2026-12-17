@@ -3,8 +3,8 @@
  * payloads the existing read endpoints return (DSSR preview, inventory status,
  * customer and supplier lists); the screen only renders them.
  */
-import { deriveTankLevel, formatDaysOfCover } from '@pump/shared';
-import type { TankLevelSettings, TankTone } from '@pump/shared';
+import { deriveTankLevel, formatDaysOfCover, resolveFuelColorKey } from '@pump/shared';
+import type { FuelColorKey, TankLevel, TankLevelSettings, TankTone } from '@pump/shared';
 import { MONEY_TERMS, stockOfCapacity } from '@pump/ui';
 import { num } from '../num.js';
 import { plural } from '../format.js';
@@ -71,6 +71,9 @@ export interface TankGauge {
   /** Product code (MS, HSD), else the product name. */
   title: string;
   tankName: string;
+  productId: string;
+  productName: string;
+  productCode: string;
   /** Percent of capacity; above 100 for book stock over capacity; null without a capacity. */
   pct: number | null;
   /** Tube fill, 0–100. */
@@ -88,13 +91,24 @@ export interface TankGauge {
   cover: string;
   /** A pending Decantation for this tank means current book stock is incomplete. */
   waitingOnDecantation: boolean;
+  /** Shared fuel color key (`--fuel-*`, #815). */
+  fuelColor: FuelColorKey;
+  /** Raw unit for the shared `TankGauge` primitive (`L` or `kg`). */
+  unit?: string | null;
+  /** Shared tank-level model for `pump-ds` `TankGauge`. */
+  tankLevel: TankLevel;
 }
+
+/** Friendly primary label for a tank card or detail header. */
+export const tankDisplayLabel = (
+  tank: Pick<TankGauge, 'tankName' | 'productName' | 'title'>,
+): string => tank.tankName || tank.productName || tank.title;
 
 export function deriveTanks(
   rows: readonly unknown[] | undefined,
   tankLevels: TankLevelSettings,
 ): TankGauge[] {
-  return ((rows ?? []) as Snapshot[]).map((t) => {
+  return ((rows ?? []) as Snapshot[]).map((t, index) => {
     const level = deriveTankLevel(
       {
         capacity: num(t.capacity),
@@ -110,6 +124,9 @@ export function deriveTanks(
       id: String(t.id),
       title: String(t.productCode || t.productName || t.name),
       tankName: String(t.name ?? ''),
+      productId: String(t.productId ?? ''),
+      productName: String(t.productName || t.productCode || t.name || ''),
+      productCode: String(t.productCode ?? ''),
       pct: level.pct,
       fill: level.fill,
       level: level.tone,
@@ -117,6 +134,13 @@ export function deriveTanks(
       detail: figures.detail,
       cover: formatDaysOfCover(t.daysOfCover),
       waitingOnDecantation: level.waitingOnDecantation,
+      fuelColor: resolveFuelColorKey(
+        typeof t.productCode === 'string' ? t.productCode : null,
+        typeof t.productName === 'string' ? t.productName : null,
+        index,
+      ),
+      unit,
+      tankLevel: level,
     };
   });
 }

@@ -164,3 +164,41 @@ describe('DrizzleOnboardingProvisioner persists fuel under Fuel VAT (#133)', () 
     expect(row.isTaxable).toBe(false);
   });
 });
+
+describe('DrizzleOnboardingProvisioner auto-assigns 0-station active users', () => {
+  it('assigns actorId plus existing active users with 0 station assignments, deduplicated', async () => {
+    const inserts: RecordedInsert[] = [];
+    const db = {
+      select: () => ({
+        from: (table: unknown) =>
+          makeChainable(
+            table === schema.users
+              ? [{ id: 'user-1' }, { id: 'unassigned-2' }, { id: 'unassigned-3' }]
+              : [],
+          ),
+      }),
+      update: (table: unknown) => makeChainable([stubRow(table)]),
+      insert: (table: unknown) => ({
+        values: (values: unknown) => {
+          inserts.push({ table, values });
+          return makeChainable([stubRow(table)]);
+        },
+      }),
+    } as unknown as DbClient;
+
+    const result = await new DrizzleOnboardingProvisioner(db).provision({
+      organizationId: 'org-1',
+      actorId: 'user-1',
+      draft: baseDraft(),
+    });
+
+    expect(result.success).toBe(true);
+    const assignmentInsert = inserts.find((i) => i.table === schema.userStationAssignments);
+    expect(assignmentInsert).toBeDefined();
+    expect(assignmentInsert!.values).toEqual([
+      { userId: 'user-1', stationId: 'station-1' },
+      { userId: 'unassigned-2', stationId: 'station-1' },
+      { userId: 'unassigned-3', stationId: 'station-1' },
+    ]);
+  });
+});

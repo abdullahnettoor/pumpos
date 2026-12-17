@@ -167,6 +167,7 @@ export class DrizzleBusinessDayRepository implements BusinessDayRepository, Busi
   constructor(private readonly db: DbClient) {}
 
   async findById(id: string): Promise<BusinessDay | null> {
+    // tenancy-allow: BusinessDayWriteRepository.findById port takes id only (out of scope for #718)
     const [r] = await this.db
       .select()
       .from(schema.businessDays)
@@ -234,6 +235,7 @@ export class DrizzleBusinessDayRepository implements BusinessDayRepository, Busi
       })
       .onConflictDoUpdate({
         target: schema.businessDays.id,
+        setWhere: eq(schema.businessDays.organizationId, d.organizationId),
         set: {
           status: d.status,
           closedBy: d.closedBy,
@@ -345,6 +347,7 @@ export class DrizzleShiftWriteGateReader implements ShiftWriteGateReader {
   constructor(private readonly db: DbExecutor) {}
 
   async discover(shiftId: string): Promise<ShiftWriteGateRows> {
+    // tenancy-allow: ShiftWriteGateReader.discover port takes shiftId only; lockForWrite enforces org+station (out of scope for #718)
     const [r] = await this.db
       .select({ shift: schema.shifts, businessDay: schema.businessDays })
       .from(schema.shifts)
@@ -410,6 +413,7 @@ export class DrizzleShiftWriteGateReader implements ShiftWriteGateReader {
 export class DrizzleShiftRepository implements ShiftRepository {
   constructor(private readonly db: DbExecutor) {}
   async hasOpenShift(businessDayId: string): Promise<boolean> {
+    // tenancy-allow: ShiftRepository.hasOpenShift port takes businessDayId only (out of scope for #718)
     const [row] = await this.db
       .select({ id: schema.shifts.id })
       .from(schema.shifts)
@@ -418,6 +422,7 @@ export class DrizzleShiftRepository implements ShiftRepository {
     return Boolean(row);
   }
   async findById(id: string): Promise<Shift | null> {
+    // tenancy-allow: ShiftRepository.findById port takes id only (out of scope for #718)
     const [r] = await this.db
       .select(shiftColumns)
       .from(schema.shifts)
@@ -427,6 +432,7 @@ export class DrizzleShiftRepository implements ShiftRepository {
     return r ? toShiftEntity(r) : null;
   }
   async findByIdWithoutLock(id: string): Promise<Shift | null> {
+    // tenancy-allow: ShiftRepository.findByIdWithoutLock port takes id only (out of scope for #718)
     const [r] = await this.db
       .select(shiftColumns)
       .from(schema.shifts)
@@ -456,6 +462,7 @@ export class DrizzleShiftRepository implements ShiftRepository {
       })
       .onConflictDoUpdate({
         target: schema.shifts.id,
+        setWhere: eq(schema.shifts.organizationId, s.organizationId),
         set: {
           status: s.status,
           closedBy: s.closedBy,
@@ -812,7 +819,12 @@ export class DrizzleHandoverRepository implements HandoverRepository {
     } else {
       await this.db
         .delete(schema.handoverTerminalEntries)
-        .where(eq(schema.handoverTerminalEntries.handoverId, row.id));
+        .where(
+          and(
+            eq(schema.handoverTerminalEntries.handoverId, row.id),
+            eq(schema.handoverTerminalEntries.organizationId, row.organizationId),
+          ),
+        );
     }
 
     const saved: AttendantHandover = {

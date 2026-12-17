@@ -14,6 +14,7 @@ import type {
   EventPublisher,
   ExecutionContext,
   Result,
+  TenantRepository,
   UseCase,
   TenantReferenceReader,
 } from '../../../kernel/index.js';
@@ -41,10 +42,7 @@ export interface Expense {
   updatedAt: string;
 }
 
-export interface ExpenseRepository {
-  save(expense: Expense): Promise<void>;
-  findById(id: string): Promise<Expense | null>;
-}
+export type ExpenseRepository = TenantRepository<Expense>;
 
 export interface RecordExpenseCommand {
   stationId?: string;
@@ -162,7 +160,7 @@ export class VoidExpense implements UseCase<VoidExpenseCommand, Expense> {
     if (!p.success)
       return err(validationError('Invalid VoidExpense command', { issues: p.error.flatten() }));
 
-    const existing = await this.deps.expenses.findById(p.data.id);
+    const existing = await this.deps.expenses.findById(p.data.id, ctx.organizationId);
     if (!existing) return err(notFoundError('Expense', p.data.id));
     if (existing.status === 'VOIDED')
       return err(invariantViolation('Expense already voided', { id: existing.id }));

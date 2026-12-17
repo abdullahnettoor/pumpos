@@ -617,6 +617,7 @@ export class DrizzleDensityReadingRepository implements DensityReadingRepository
         and(
           eq(schema.decantations.organizationId, organizationId),
           eq(schema.decantations.stationId, stationId),
+          eq(schema.decantationTankLines.organizationId, organizationId),
           sql`${schema.decantations.status} <> 'DISCARDED'`,
           eq(schema.decantationTankLines.productId, productId),
           gte(schema.decantations.createdAt, after),
@@ -916,6 +917,7 @@ export class DrizzleDecantationLinkRepository implements DecantationLinkReposito
       .values(link)
       .onConflictDoUpdate({
         target: [schema.decantationPurchases.decantationId, schema.decantationPurchases.productId],
+        setWhere: eq(schema.decantationPurchases.organizationId, link.organizationId),
         set: {
           purchaseId: link.purchaseId,
           receivedQty: null,

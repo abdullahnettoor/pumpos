@@ -35,16 +35,20 @@ id = "e444eafcebee4e889dae8917701a4b02"
 localConnectionString = "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
 
 # --- Hyperdrive fallback -------------------------------------------------
-# The worker also reads an OPTIONAL secret `SUPABASE_DIRECT_URL`. When set,
-# it bypasses Hyperdrive and connects directly (typically via Supabase's
-# Supavisor pooler on port 6543). Use this to work around Hyperdrive daily
-# quota outages on the free plan.
+# The worker also reads an OPTIONAL secret `SUPABASE_DIRECT_URL`. Hyperdrive is
+# always preferred when bound; `SUPABASE_DIRECT_URL` is used only when the
+# Hyperdrive binding is absent or the per-isolate circuit breaker trips on a
+# Hyperdrive daily-quota outage (see `src/infra/db-connection.ts`).
+#
+# Every response exposes the active DB path in the `Server-Timing` header:
+#   Server-Timing: app;dur=12, db;desc="hyperdrive"
+#   Server-Timing: app;dur=28, db;desc="direct"
 #
 #   # Set the direct URL (Supavisor transaction pooler):
 #   wrangler secret put SUPABASE_DIRECT_URL
 #     postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres
 #
-#   # Remove it to restore Hyperdrive routing:
+#   # Remove it to disable direct fallback completely:
 #   wrangler secret delete SUPABASE_DIRECT_URL
 
 [observability]

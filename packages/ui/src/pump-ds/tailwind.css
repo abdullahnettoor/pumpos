@@ -93,6 +93,14 @@
   --color-info-bg: var(--state-info-bg);
   --color-info-fg: var(--state-info-fg);
 
+  /* Fuel nozzle palette (#815) */
+  --color-fuel-petrol: var(--fuel-petrol);
+  --color-fuel-diesel: var(--fuel-diesel);
+  --color-fuel-premium: var(--fuel-premium);
+  --color-fuel-cng: var(--fuel-cng);
+  --color-fuel-other-1: var(--fuel-other-1);
+  --color-fuel-other-2: var(--fuel-other-2);
+
   /* -------- Radii --------
    * Inlined (not `var(--radius-*)`) for the same cyclic-reference reason as
    * the fonts below: index.css already defines these names on :root, so a

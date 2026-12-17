@@ -49,7 +49,7 @@ export const TabRoot: React.FC<Props> = ({ tab, station, stationsLoading }) => {
           <div className="px-3 pt-2">
             <button
               type="button"
-              className="hit-44 rounded-xl border border-line bg-card px-3 text-xs font-semibold text-accent"
+              className="hit-44 h-9 rounded-xl border border-line bg-card px-3 text-xs font-semibold text-accent"
               onClick={() => nav.push(<DensityPage />, 'density')}
             >
               Density register

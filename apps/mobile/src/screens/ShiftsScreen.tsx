@@ -25,14 +25,15 @@ function pastOpenMessage(dates: readonly string[]): string {
 }
 
 /**
- * The Shifts tab, view-only: the running Shift, then every closed Shift grouped
- * by Shift Business Date. A row opens that Shift's full Summary (with Share and
- * Download inside it). Writing to a Shift (cash drop, close) stays on desktop.
+ * The Shifts tab, view-only: the running Shift, then closed Shifts from today's
+ * Business Date (plus the live Shift's Business Day if it is an earlier unclosed
+ * day). Earlier days stay collapsed behind "Previous days" and page back in
+ * batches of 10 via "Show older days".
  */
 export const ShiftsScreen: React.FC<Props> = ({ station }) => {
   const nav = useNav();
   const m = useShiftsData(station);
-  const [visibleDays, setVisibleDays] = useState(DAYS_PER_PAGE);
+  const [olderVisible, setOlderVisible] = useState(0);
 
   const open = (row: ShiftHistoryRow) =>
     nav.push(
@@ -40,11 +41,21 @@ export const ShiftsScreen: React.FC<Props> = ({ station }) => {
       `shift:${row.shiftId}`,
     );
 
-  // Reveal the next days; when they are not loaded yet, page further back for them.
+  const activeDates = new Set<string>([
+    m.today,
+    ...(m.live?.businessDate ? [m.live.businessDate] : []),
+  ]);
+  const currentDays = m.history.filter((d) => activeDates.has(d.businessDate));
+  const olderDays = m.history.filter((d) => !activeDates.has(d.businessDate));
+  const shownDays =
+    olderVisible > 0 ? [...currentDays, ...olderDays.slice(0, olderVisible)] : currentDays;
+  const hasCollapsedOlder = olderDays.length > olderVisible || m.hasMoreHistory;
+
+  // Reveal the next batch of earlier days; when they are not loaded yet, page further back.
   const showOlder = () => {
-    const next = visibleDays + DAYS_PER_PAGE;
-    setVisibleDays(next);
-    if (m.hasMoreHistory && m.history.length < next) void m.loadMoreHistory();
+    const next = olderVisible + DAYS_PER_PAGE;
+    setOlderVisible(next);
+    if (m.hasMoreHistory && olderDays.length < next) void m.loadMoreHistory();
   };
 
   return (
@@ -75,8 +86,8 @@ export const ShiftsScreen: React.FC<Props> = ({ station }) => {
           <Note>No closed shifts yet.</Note>
         </>
       )}
-      <ShiftHistory days={m.history.slice(0, visibleDays)} onOpen={open} />
-      {(m.history.length > visibleDays || m.hasMoreHistory) && (
+      <ShiftHistory days={shownDays} onOpen={open} />
+      {!m.historyLoading && !m.historyError && hasCollapsedOlder && (
         <div className="px-3 pt-3">
           <button
             type="button"
@@ -84,7 +95,7 @@ export const ShiftsScreen: React.FC<Props> = ({ station }) => {
             onClick={showOlder}
             className="h-10 w-full rounded-[13px] border border-line bg-card text-[13px] font-bold text-text-high disabled:opacity-60"
           >
-            {m.loadingMore ? 'Loading…' : 'Show older days'}
+            {m.loadingMore ? 'Loading…' : olderVisible === 0 ? 'Previous days' : 'Show older days'}
           </button>
         </div>
       )}

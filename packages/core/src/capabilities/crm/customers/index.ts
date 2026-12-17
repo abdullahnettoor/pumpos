@@ -15,8 +15,8 @@ import {
 import type {
   EventPublisher,
   ExecutionContext,
-  Repository,
   Result,
+  TenantRepository,
   UseCase,
 } from '../../../kernel/index.js';
 
@@ -39,7 +39,7 @@ export interface Customer {
   updatedAt: string;
 }
 
-export interface CustomerRepository extends Repository<Customer> {
+export interface CustomerRepository extends TenantRepository<Customer> {
   existsByName(organizationId: string, name: string, excludeId?: string): Promise<boolean>;
   listByOrganization(organizationId: string, activeOnly: boolean): Promise<Customer[]>;
 }
@@ -200,7 +200,7 @@ export class UpdateCustomer implements UseCase<UpdateCustomerCommand, Customer> 
     const p = updateSchema.safeParse(input);
     if (!p.success)
       return err(validationError('Invalid UpdateCustomer command', { issues: p.error.flatten() }));
-    const existing = await this.deps.repository.findById(p.data.id);
+    const existing = await this.deps.repository.findById(p.data.id, ctx.organizationId);
     if (!existing) return err(notFoundError('Customer', p.data.id));
     if (existing.organizationId !== ctx.organizationId)
       return err(forbiddenError('Customer belongs to another organization'));

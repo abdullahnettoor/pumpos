@@ -217,6 +217,7 @@ export class DrizzleOrganizationAccessAdminRepository implements OrganizationAcc
   }
 
   async revokeGrant(id: string, actor: PlatformActor): Promise<CapabilityGrant> {
+    // tenancy-allow: platform-admin operation; grant id is loaded via org-scoped findActiveGrant
     const [row] = await this.tx
       .update(schema.organizationCapabilityGrants)
       .set({
@@ -277,6 +278,7 @@ export class DrizzleOrganizationAccessAdminRepository implements OrganizationAcc
   }
 
   async revokeOverride(id: string, actor: PlatformActor): Promise<LimitOverride> {
+    // tenancy-allow: platform-admin operation; override id is loaded via org-scoped findActiveOverride
     const [row] = await this.tx
       .update(schema.organizationLimitOverrides)
       .set({

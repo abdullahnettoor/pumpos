@@ -11,8 +11,8 @@ import { AccountRepo, eventBus, officeCtx, terminal, TerminalLookup } from '../_
 
 class IncomeRepo implements IncomeRepository {
   readonly rows: OtherIncome[] = [];
-  async findById(id: string) {
-    return this.rows.find((r) => r.id === id) ?? null;
+  async findById(id: string, organizationId: string) {
+    return this.rows.find((r) => r.id === id && r.organizationId === organizationId) ?? null;
   }
   async save(i: OtherIncome) {
     const idx = this.rows.findIndex((r) => r.id === i.id);
@@ -22,8 +22,8 @@ class IncomeRepo implements IncomeRepository {
 }
 class CategoryRepo implements IncomeCategoryRepository {
   constructor(readonly rows: IncomeCategory[]) {}
-  async findById(id: string) {
-    return this.rows.find((r) => r.id === id) ?? null;
+  async findById(id: string, organizationId: string) {
+    return this.rows.find((r) => r.id === id && r.organizationId === organizationId) ?? null;
   }
 }
 const docNumbers = { next: async (type: string) => `${type}-000001` };

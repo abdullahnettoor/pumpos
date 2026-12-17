@@ -106,7 +106,7 @@ const TodayProductCard: React.FC<{
       <button
         type="button"
         onClick={onRecord}
-        className="hit-44 rounded-lg border border-line px-3 text-left text-xs font-semibold text-accent"
+        className="hit-44 h-9 rounded-lg border border-line px-3 text-left text-xs font-semibold text-accent"
       >
         {current ? 'Add reading' : "Record today's density"}
       </button>
