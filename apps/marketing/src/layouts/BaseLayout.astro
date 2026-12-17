@@ -1,6 +1,7 @@
 ---
 import SiteHeader from '../components/layout/SiteHeader.astro';
 import SiteFooter from '../components/layout/SiteFooter.astro';
+import { buildOrganizationLd, buildWebSiteLd } from '../seo';
 import '../styles/tokens.css';
 import '../styles/site.css';
 interface Props { title: string; description?: string; path?: string; green?: boolean; noindex?: boolean; article?: boolean; ogImage?: string; ogImageAlt?: string; }
@@ -9,6 +10,8 @@ const canonical = new URL(path, Astro.site).toString();
 const ogImage = new URL(ogImagePath, Astro.site).toString();
 // Preview builds set PUBLIC_NOINDEX so the preview domain never competes with pumpos.app in search.
 const robotsNoindex = noindex || import.meta.env.PUBLIC_NOINDEX === 'true';
+const organizationLd = buildOrganizationLd(Astro.site);
+const webSiteLd = buildWebSiteLd(Astro.site);
 ---
 <!doctype html>
 <html lang="en-IN">
@@ -24,6 +27,8 @@ const robotsNoindex = noindex || import.meta.env.PUBLIC_NOINDEX === 'true';
     <meta name="twitter:card" content="summary_large_image" /><meta name="twitter:title" content={title} /><meta name="twitter:description" content={description} /><meta name="twitter:image" content={ogImage} />
     <link rel="alternate" type="application/rss+xml" title="PumpOS Journal" href="/rss.xml" />
     <meta name="generator" content={Astro.generator} />
+    <script type="application/ld+json" set:html={JSON.stringify(organizationLd)} />
+    <script type="application/ld+json" set:html={JSON.stringify(webSiteLd)} />
     <slot name="head" />
   </head>
   <body>
