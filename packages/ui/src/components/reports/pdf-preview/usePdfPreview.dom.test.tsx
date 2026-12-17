@@ -15,10 +15,16 @@ import { createTestQueryClient } from '../../../test/renderWithProviders.js';
 const renders = vi.hoisted(() => ({
   started: [] as string[],
   release: [] as (() => void)[],
+  failNext: null as Error | null,
 }));
 vi.mock('../../../services/exportPdf.js', () => ({
   renderPdf: (element: { props: { label: string } }) => {
     renders.started.push(element.props.label);
+    if (renders.failNext) {
+      const err = renders.failNext;
+      renders.failNext = null;
+      return Promise.reject(err);
+    }
     return new Promise<Uint8Array>((resolve) =>
       renders.release.push(() => resolve(new Uint8Array([37]))),
     );
@@ -34,6 +40,7 @@ afterEach(() => {
   cleanup();
   renders.started = [];
   renders.release = [];
+  renders.failNext = null;
 });
 
 const Doc: React.FC<{ label: string }> = () => null;
@@ -116,5 +123,27 @@ describe('usePdfPreview queue (#615 review)', () => {
     view.unmount();
     await new Promise((r) => setTimeout(r, 30));
     expect(client.getQueryCache().findAll({ queryKey: ['pdf-preview'] })).toHaveLength(1);
+  });
+
+  it('logs non-abort preview render failures to console.error for diagnostics', async () => {
+    const boom = new Error('WASM blocked by CSP');
+    renders.failNext = boom;
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const client = createTestQueryClient();
+      render(
+        <QueryClientProvider client={client}>
+          <Preview label="fail" />
+        </QueryClientProvider>,
+      );
+      await waitFor(() =>
+        expect(errorSpy).toHaveBeenCalledWith(
+          '[PdfPreview:test-preview] failed to render preview',
+          boom,
+        ),
+      );
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });
