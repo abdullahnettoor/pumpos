@@ -74,15 +74,18 @@ export const Banner: React.FC<BannerProps> = ({
   if (dismissed) return null;
 
   const showIcon = icon !== null;
+  // Actions get their own row under the message: the message keeps the full
+  // width and the buttons keep their size, instead of the two squeezing each
+  // other on one row (the 360px update notice crushed its title to a few
+  // characters per line). A dismissible-only banner keeps its × inline.
+  const hasActions = Boolean(actions) || Boolean(actionLabel && onAction);
 
   return (
     <div
       role="status"
       className={cn(
-        // Wraps rather than squeezes: the actions keep their size, so without
-        // wrapping they would crush a long title into a one-word-per-line
-        // column (the update notice's "PumpOS 1.10.0 is available").
-        'flex flex-wrap items-center justify-between gap-3 rounded-input border px-3.5 py-2.5 text-[13px] font-medium',
+        'rounded-input border px-3.5 py-2.5 text-[13px] font-medium',
+        hasActions ? 'flex flex-col gap-2' : 'flex items-center justify-between gap-3',
         TONE[severity],
       )}
       style={style}
@@ -94,7 +97,7 @@ export const Banner: React.FC<BannerProps> = ({
           {children}
         </span>
       </span>
-      <span className="ml-auto flex shrink-0 items-center gap-2">
+      <span className={cn('flex items-center gap-2', hasActions ? 'self-end' : 'shrink-0')}>
         {actions}
         {actionLabel && onAction && (
           <Button variant="secondary" size="sm" onClick={onAction}>
