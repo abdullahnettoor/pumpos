@@ -72,10 +72,7 @@ type UserFormValues = z.infer<typeof userFormSchema>;
  * The stations a new member starts assigned to: all assignable stations are
  * pre-selected by default so the operator only unchecks stations to exclude.
  */
-export function defaultNewMemberStationIds(
-  stations: { id: string }[],
-  _currentStationId?: string | null,
-): string[] {
+export function defaultNewMemberStationIds(stations: { id: string }[]): string[] {
   return stations.map((s) => s.id);
 }
 
@@ -160,7 +157,6 @@ export const MemberDrawer: React.FC<MemberDrawerProps> = ({
   isOpen,
   editingUser,
   credentials: shownCredentials = null,
-  currentStationId = null,
   onClose,
 }) => {
   const toast = useToast();
@@ -177,9 +173,7 @@ export const MemberDrawer: React.FC<MemberDrawerProps> = ({
   // submitted payload, which previously left new members with no station
   // assignments and could mis-detect the identity type.
   const [stationIds, setStationIds] = useState<string[]>(() =>
-    editingUser
-      ? (editingUser.stationIds ?? [])
-      : defaultNewMemberStationIds(stations, currentStationId),
+    editingUser ? (editingUser.stationIds ?? []) : defaultNewMemberStationIds(stations),
   );
   const [stationError, setStationError] = useState<string | null>(null);
   const [identityType, setIdentityType] = useState<LoginIdentityType>(
@@ -219,6 +213,7 @@ export const MemberDrawer: React.FC<MemberDrawerProps> = ({
   const watchEnableAppAccess = watch('enableAppAccess');
   const watchRole = watch('role');
   const watchPassword = watch('password') || '';
+  const effectiveWatchRole: Role = watchEnableAppAccess ? watchRole : 'Staff';
 
   const onSubmit = async (values: UserFormValues) => {
     const wantsLogin = !!values.enableAppAccess;
@@ -439,7 +434,7 @@ export const MemberDrawer: React.FC<MemberDrawerProps> = ({
               </Field>
             )}
 
-            {!hasOrganizationWideStationAccess({ role: watchRole }) && (
+            {!hasOrganizationWideStationAccess({ role: effectiveWatchRole }) && (
               <div
                 role="group"
                 aria-labelledby="team-assign-stations"

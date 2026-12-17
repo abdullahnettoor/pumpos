@@ -12,36 +12,52 @@ const mock = vi.hoisted(() => ({
   tanks: [] as unknown[],
   nozzles: [] as unknown[],
   decantations: [] as unknown[],
-  recordedPayload: null as unknown,
+  recordedCalls: [] as Array<{ payload: unknown; idempotencyKey: string }>,
+  failNextSave: false,
+  densityEnabledCalls: [] as Array<boolean | undefined>,
+  decantationsEnabledCalls: [] as Array<boolean | undefined>,
 }));
 
 vi.mock('@pump/ui', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useInventoryStatus: () => ({ data: mock.inventory, isLoading: false, isError: false }),
-  useDensityTodaySummary: () => ({
-    data: mock.today,
-    isLoading: false,
-    isError: false,
-    refetch: vi.fn(),
-  }),
+  useDensityTodaySummary: (
+    _station: string,
+    _businessDate?: string,
+    options?: { enabled?: boolean },
+  ) => {
+    mock.densityEnabledCalls.push(options?.enabled);
+    return {
+      data: options?.enabled === false ? undefined : mock.today,
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    };
+  },
   useProducts: () => ({ data: mock.products }),
   useTanks: () => ({ data: mock.tanks }),
   useNozzles: () => ({ data: mock.nozzles }),
-  useDecantations: () => ({
-    data: mock.decantations,
-    isLoading: false,
-    isError: false,
-    refetch: vi.fn(),
-  }),
+  useDecantations: (_station: string, _status?: string, options?: { enabled?: boolean }) => {
+    mock.decantationsEnabledCalls.push(options?.enabled);
+    return {
+      data: options?.enabled === false ? undefined : mock.decantations,
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    };
+  },
   useRecordDensityReading: () => ({
     isPending: false,
-    mutateAsync: async (value: { payload: unknown }) => {
-      mock.recordedPayload = value.payload;
+    mutateAsync: async (value: { payload: unknown; idempotencyKey: string }) => {
+      mock.recordedCalls.push(value);
+      if (mock.failNextSave) {
+        mock.failNextSave = false;
+        throw Object.assign(new Error('Network timeout'), { code: 'NETWORK' });
+      }
       return { id: 'r-new' };
     },
   }),
-  createIdempotencyKey: () => 'tank-detail-key',
-  isoToLocalTime: (v: string) => v,
+  isoToLocalTime: () => '11:30 am',
 }));
 
 const { TankDetailPage } = await import('./TankDetailPage.js');
@@ -104,7 +120,10 @@ function mount(role: Role = 'Owner') {
 }
 
 beforeEach(() => {
-  mock.recordedPayload = null;
+  mock.recordedCalls = [];
+  mock.failNextSave = false;
+  mock.densityEnabledCalls = [];
+  mock.decantationsEnabledCalls = [];
   mock.inventory = [];
   mock.products = [
     { id: 'p-ms', name: 'Petrol', code: 'MS', productType: 'FUEL', isActive: true },
@@ -175,7 +194,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('TankDetailPage', () => {
-  it('shows full tank summary with capacity, product badge, density status and filtered decantations', () => {
+  it('shows full tank summary with capacity, product badge, density status and filtered decantations with formatted dates', () => {
     mount('Owner');
     expect(screen.getByText('Petrol · MS')).toBeTruthy();
     expect(screen.getByText('12,400 L')).toBeTruthy();
@@ -183,12 +202,15 @@ describe('TankDetailPage', () => {
     expect(screen.getByText('Cover · 12.4 days')).toBeTruthy();
     expect(screen.getByText('Recorded today')).toBeTruthy();
     expect(screen.getByText('750.3')).toBeTruthy();
-    // Only decantations involving Tank 1 appear.
+    // Only decantations involving Tank 1 appear, formatted with businessDateLabel (never raw YYYY-MM-DD).
     expect(screen.getByText('KL-07-AB-1234')).toBeTruthy();
+    expect(screen.getByText(/Sat, 10 Oct/)).toBeTruthy();
+    expect(screen.queryByText(/2026-10-10/)).toBeNull();
     expect(screen.queryByText('KL-07-ZZ-9999')).toBeNull();
   });
 
-  it('opens RecordDensitySheet pre-filled with this tank and its fuel product', async () => {
+  it('opens RecordDensitySheet pre-filled with this tank and reuses the idempotency key on retry', async () => {
+    mock.failNextSave = true;
     mount('Owner');
     fireEvent.click(screen.getByRole('button', { name: 'Record density' }));
     const sheet = screen.getByRole('dialog', { name: 'Record density' });
@@ -199,18 +221,23 @@ describe('TankDetailPage', () => {
     fireEvent.change(within(sheet).getByLabelText('Density at 15 °C (kg/m³)'), {
       target: { value: '751.1' },
     });
+    // First attempt fails with a network timeout; form stays open with error.
     fireEvent.click(within(sheet).getByRole('button', { name: 'Save reading' }));
+    expect(await within(sheet).findByRole('alert')).toBeTruthy();
+    expect(mock.recordedCalls).toHaveLength(1);
 
-    await waitFor(() =>
-      expect(mock.recordedPayload).toEqual(
-        expect.objectContaining({
-          stationId: 'st-1',
-          productId: 'p-ms',
-          sampledFrom: 'TANK',
-          tankId: 't1',
-          density15: 751.1,
-        }),
-      ),
+    // Retry sends the exact same Idempotency-Key.
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save reading' }));
+    await waitFor(() => expect(mock.recordedCalls).toHaveLength(2));
+    expect(mock.recordedCalls[1].idempotencyKey).toBe(mock.recordedCalls[0].idempotencyKey);
+    expect(mock.recordedCalls[1].payload).toEqual(
+      expect.objectContaining({
+        stationId: 'st-1',
+        productId: 'p-ms',
+        sampledFrom: 'TANK',
+        tankId: 't1',
+        density15: 751.1,
+      }),
     );
   });
 
@@ -224,11 +251,14 @@ describe('TankDetailPage', () => {
     expect(navRef.current?.depth).toBe(3);
   });
 
-  it('hides density and decantation write actions for roles without those permissions', () => {
+  it('gates density and decantation queries and hides both sections for roles without those permissions', () => {
     mount('Attendant');
+    expect(mock.densityEnabledCalls).toEqual([false]);
+    expect(mock.decantationsEnabledCalls).toEqual([false]);
     expect(screen.queryByRole('button', { name: 'Record density' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Register ›' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Tanker arrived' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'All decantations ›' })).toBeNull();
+    expect(screen.queryByText(/No decantations/i)).toBeNull();
   });
 });

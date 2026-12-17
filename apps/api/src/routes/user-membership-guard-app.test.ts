@@ -23,6 +23,7 @@ const state = {
   members: [] as Member[],
   targetId: OTHER,
   hasStations: true,
+  targetStationIds: ['s1'] as string[],
   userWrites: [] as Array<Record<string, any>>,
   adminCalls: [] as string[],
 };
@@ -72,7 +73,8 @@ function selectFrom(table: unknown): unknown[] {
       updatedAt: dateOf,
     }));
   }
-  if (table === schema.userStationAssignments) return [{ stationId: 's1', userId: state.targetId }];
+  if (table === schema.userStationAssignments)
+    return state.targetStationIds.map((stationId) => ({ stationId, userId: state.targetId }));
   return [];
 }
 
@@ -166,6 +168,7 @@ beforeEach(() => {
     members: [],
     targetId: OTHER,
     hasStations: true,
+    targetStationIds: ['s1'],
     userWrites: [],
     adminCalls: [],
   });
@@ -281,6 +284,15 @@ describe('non-Owner station assignment requirement', () => {
       role: 'Manager',
       stationIds: [],
     });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(state.userWrites).toEqual([]);
+  });
+
+  it('rejects PUT /setup/users/:id demoting a 0-station Owner to non-Owner without passing stationIds', async () => {
+    setup({ id: OTHER, role: 'Owner', status: 'ACTIVE' });
+    state.targetStationIds = [];
+    const res = await call('PUT', `/${OTHER}`, { role: 'Manager' });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
     expect(state.userWrites).toEqual([]);

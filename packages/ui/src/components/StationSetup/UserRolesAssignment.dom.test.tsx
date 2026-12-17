@@ -47,10 +47,9 @@ const stationBox = (label: string) => screen.getByLabelText(label) as HTMLInputE
 
 describe('defaultNewMemberStationIds', () => {
   it('pre-selects all assignable stations by default', () => {
-    expect(defaultNewMemberStationIds([ST_A, ST_B], 'st-b')).toEqual(['st-a', 'st-b']);
-    expect(defaultNewMemberStationIds([ST_A], null)).toEqual(['st-a']);
-    expect(defaultNewMemberStationIds([ST_A, ST_B], null)).toEqual(['st-a', 'st-b']);
-    expect(defaultNewMemberStationIds([], null)).toEqual([]);
+    expect(defaultNewMemberStationIds([ST_A, ST_B])).toEqual(['st-a', 'st-b']);
+    expect(defaultNewMemberStationIds([ST_A])).toEqual(['st-a']);
+    expect(defaultNewMemberStationIds([])).toEqual([]);
   });
 });
 
@@ -99,6 +98,23 @@ describe('New Team Member form', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add member' }));
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
     expect(create.mock.calls[0][0]).toMatchObject({ role: 'Owner', stationIds: [] });
+  });
+
+  it('keeps station picker and validation visible if Owner is picked then Enable app access is toggled off', async () => {
+    const create = vi.spyOn(CloudUserAssignmentService.prototype, 'createUser');
+    renderTeam([ST_A], null);
+    fireEvent.change(screen.getByPlaceholderText('e.g. John Doe'), {
+      target: { value: 'Record Only Staff' },
+    });
+    // Pick Owner (hides stations), then turn off app access (effective role becomes Staff).
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Owner' } });
+    expect(screen.queryByLabelText('Kochi (KOC)')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Enable app access (allows login)'));
+    // Station picker reappears; unchecking all stations shows the inline error on submit.
+    fireEvent.click(stationBox('Kochi (KOC)'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add member' }));
+    expect(await screen.findByText('Select at least one station.')).toBeTruthy();
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('pre-checks the only station of a one-station organization (#299)', () => {

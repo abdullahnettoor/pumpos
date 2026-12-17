@@ -9,7 +9,6 @@ import {
   type Station,
 } from '@pump/shared';
 import {
-  createIdempotencyKey,
   formatDensity,
   formatQuantity,
   isoToLocalTime,
@@ -18,14 +17,16 @@ import {
   useDecantations,
   useDensityTodaySummary,
   useInventoryStatus,
+  useKeyedSave,
   useNozzles,
   useProducts,
   useRecordDensityReading,
   useTanks,
 } from '@pump/ui';
 import { DECANTATIONS_ROUTE } from '../../lib/attention/routes.js';
+import { businessDateLabel } from '../../lib/dates.js';
 import { useDecantationNames } from '../../lib/decantation/names.js';
-import { deriveTanks, type TankGauge, type TankGaugeLevel } from '../../lib/home/figures.js';
+import { deriveTanks, type TankGauge } from '../../lib/home/figures.js';
 import { ShellContext, useStationTimeZone } from '../../shell/context.js';
 import { useNav } from '../../shell/nav.js';
 import {
@@ -45,20 +46,7 @@ import { TankerArrivedPage } from '../decantation/TankerArrivedPage.js';
 import { DensityPage } from '../density/DensityPage.js';
 import { formatTime } from '../density/format.js';
 import { RecordDensitySheet } from '../density/RecordDensitySheet.js';
-
-const FILL: Record<TankGaugeLevel, string> = {
-  critical: 'bg-bad',
-  low: 'bg-warn',
-  ok: 'bg-good',
-  unknown: 'bg-text-faint',
-};
-
-const TEXT: Record<TankGaugeLevel, string> = {
-  critical: 'text-bad',
-  low: 'text-warn',
-  ok: 'text-text-high',
-  unknown: 'text-text-muted',
-};
+import { TANK_TEXT, TankTube, tankDisplayLabel } from '../home/tankVisual.js';
 
 const RECENT_DECANTATIONS = 5;
 
@@ -97,11 +85,12 @@ export const TankDetailPage: React.FC<TankDetailPageProps> = ({
     return live ?? initialTank;
   }, [inventoryQ.data, tankLevels, initialTank]);
 
-  const todayQ = useDensityTodaySummary(station.id);
-  const productsQ = useProducts();
-  const tanksQ = useTanks(station.id);
-  const nozzlesQ = useNozzles(station.id);
+  const todayQ = useDensityTodaySummary(station.id, undefined, { enabled: canDensity });
+  const productsQ = useProducts({ enabled: canDensity });
+  const tanksQ = useTanks(station.id, { enabled: canDensity });
+  const nozzlesQ = useNozzles(station.id, { enabled: canDensity });
   const record = useRecordDensityReading(station.id);
+  const keyedSave = useKeyedSave(`density:record:${station.id}:${tank.id}`);
 
   const fuelProducts = useMemo(
     () => (productsQ.data ?? []).filter((p) => p.productType === 'FUEL' && p.isActive),
@@ -126,11 +115,11 @@ export const TankDetailPage: React.FC<TankDetailPageProps> = ({
   );
 
   const saveDensity = async (payload: RecordDensityReadingPayload) => {
-    await record.mutateAsync({ payload, idempotencyKey: createIdempotencyKey() });
+    await keyedSave(payload, (idempotencyKey) => record.mutateAsync({ payload, idempotencyKey }));
     setSheetOpen(false);
   };
 
-  const title = tank.tankName || tank.productName || tank.title;
+  const title = tankDisplayLabel(tank);
   const productLabel = tank.productName || tank.title;
 
   return (
@@ -141,15 +130,7 @@ export const TankDetailPage: React.FC<TankDetailPageProps> = ({
           data-level={tank.level}
           className="mx-3 mt-1 flex items-stretch gap-3 rounded-2xl border border-line bg-card p-3.5"
         >
-          <div
-            aria-hidden="true"
-            className="relative h-[84px] w-4 flex-shrink-0 overflow-hidden rounded-md bg-track"
-          >
-            <i
-              className={`absolute inset-x-0 bottom-0 ${FILL[tank.level]}`}
-              style={{ height: `${tank.fill}%` }}
-            />
-          </div>
+          <TankTube level={tank.level} fill={tank.fill} heightClassName="h-[84px]" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <h2 className="m-0 truncate text-sm font-bold text-text-high">{title}</h2>
@@ -160,7 +141,7 @@ export const TankDetailPage: React.FC<TankDetailPageProps> = ({
                   : ''}
               </span>
             </div>
-            <p className={`num mt-2 text-2xl font-medium leading-none ${TEXT[tank.level]}`}>
+            <p className={`num mt-2 text-2xl font-medium leading-none ${TANK_TEXT[tank.level]}`}>
               {tank.pct === null ? '—' : tank.stock}
               {TANK_TONE_LABEL[tank.level] && (
                 <span className="sr-only"> {TANK_TONE_LABEL[tank.level]}</span>
@@ -176,142 +157,140 @@ export const TankDetailPage: React.FC<TankDetailPageProps> = ({
           </div>
         </section>
 
-        <SectionLabel
-          right={
-            canDensity ? (
-              <button type="button" onClick={() => nav.push(<DensityPage />, 'density')}>
-                Register ›
-              </button>
-            ) : undefined
-          }
-        >
-          Density
-        </SectionLabel>
-        <div className="mx-3 flex flex-col gap-2.5 rounded-2xl border border-line bg-card p-3.5">
-          {todayQ.isLoading && !todayQ.data ? (
-            <p className="m-0 text-xs text-text-muted">Loading density readings…</p>
-          ) : todayQ.isError && !todayQ.data ? (
-            <div className="flex items-center justify-between gap-2">
-              <p role="alert" className="m-0 text-xs text-bad-fg">
-                Could not load density readings.
-              </p>
-              <button
-                type="button"
-                onClick={() => void todayQ.refetch()}
-                className="hit-44 h-8 rounded-lg border border-line px-2.5 text-xs font-semibold text-text-high"
-              >
-                Retry
-              </button>
-            </div>
-          ) : (
-            <>
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="m-0 text-xs font-semibold text-text-high">{productLabel}</p>
-                  <p className="m-0 mt-0.5 text-xs text-text-muted">
-                    {currentDensity
-                      ? `Today · ${formatTime(currentDensity.recordedAt)}`
-                      : latestDensity
-                        ? `Last reading · ${latestDensity.businessDate}`
-                        : 'No readings yet'}
+        {canDensity && (
+          <>
+            <SectionLabel
+              right={
+                <button type="button" onClick={() => nav.push(<DensityPage />, 'density')}>
+                  Register ›
+                </button>
+              }
+            >
+              Density
+            </SectionLabel>
+            <div className="mx-3 flex flex-col gap-2.5 rounded-2xl border border-line bg-card p-3.5">
+              {todayQ.isLoading && !todayQ.data ? (
+                <p className="m-0 text-xs text-text-muted">Loading density readings…</p>
+              ) : todayQ.isError && !todayQ.data ? (
+                <div className="flex items-center justify-between gap-2">
+                  <p role="alert" className="m-0 text-xs text-bad-fg">
+                    Could not load density readings.
                   </p>
+                  <button
+                    type="button"
+                    onClick={() => void todayQ.refetch()}
+                    className="hit-44 h-8 rounded-lg border border-line px-2.5 text-xs font-semibold text-text-high"
+                  >
+                    Retry
+                  </button>
                 </div>
-                <StatusBadge tone={currentDensity ? 'good' : 'warn'}>
-                  {currentDensity ? 'Recorded today' : 'Missing today'}
-                </StatusBadge>
-              </div>
-              <p className="num m-0 text-xl font-medium leading-none text-text-high">
-                {formatDensity(latestDensity?.density15)}
-                <span className="ml-1 text-xs font-medium text-text-muted">kg/m³ at 15 °C</span>
-              </p>
-              {canDensity && (
+              ) : (
+                <>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="m-0 text-xs font-semibold text-text-high">{productLabel}</p>
+                      <p className="m-0 mt-0.5 text-xs text-text-muted">
+                        {currentDensity
+                          ? `Today · ${formatTime(currentDensity.recordedAt)}`
+                          : latestDensity
+                            ? `Last reading · ${businessDateLabel(latestDensity.businessDate)}`
+                            : 'No readings yet'}
+                      </p>
+                    </div>
+                    <StatusBadge tone={currentDensity ? 'good' : 'warn'}>
+                      {currentDensity ? 'Recorded today' : 'Missing today'}
+                    </StatusBadge>
+                  </div>
+                  <p className="num m-0 text-xl font-medium leading-none text-text-high">
+                    {formatDensity(latestDensity?.density15)}
+                    <span className="ml-1 text-xs font-medium text-text-muted">kg/m³ at 15 °C</span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSheetOpen(true)}
+                    className="hit-44 h-10 w-full rounded-xl bg-accent px-4 text-[13px] font-bold text-on-accent"
+                  >
+                    Record density
+                  </button>
+                </>
+              )}
+            </div>
+          </>
+        )}
+
+        {canDecantation && (
+          <>
+            <SectionLabel
+              right={
                 <button
                   type="button"
-                  onClick={() => setSheetOpen(true)}
-                  className="hit-44 h-10 w-full rounded-xl bg-accent px-4 text-[13px] font-bold text-on-accent"
+                  onClick={() =>
+                    nav.push(<DecantationsListPage station={station} />, DECANTATIONS_ROUTE)
+                  }
                 >
-                  Record density
+                  All decantations ›
                 </button>
-              )}
-            </>
-          )}
-        </div>
-
-        <SectionLabel
-          right={
-            canDecantation ? (
+              }
+            >
+              Decantations
+            </SectionLabel>
+            <div className="px-3 pb-2">
               <button
                 type="button"
                 onClick={() =>
-                  nav.push(<DecantationsListPage station={station} />, DECANTATIONS_ROUTE)
+                  nav.push(
+                    <TankerArrivedPage station={station} presetTankId={tank.id} />,
+                    'tanker-arrived',
+                  )
                 }
+                className="hit-44 h-10 w-full rounded-xl bg-accent-soft px-4 text-[13px] font-bold text-accent"
               >
-                All decantations ›
+                Tanker arrived
               </button>
-            ) : undefined
-          }
-        >
-          Decantations
-        </SectionLabel>
-        {canDecantation && (
-          <div className="px-3 pb-2">
-            <button
-              type="button"
-              onClick={() =>
-                nav.push(
-                  <TankerArrivedPage station={station} presetTankId={tank.id} />,
-                  'tanker-arrived',
-                )
-              }
-              className="hit-44 h-10 w-full rounded-xl bg-accent-soft px-4 text-[13px] font-bold text-accent"
-            >
-              Tanker arrived
-            </button>
-          </div>
-        )}
-        {!canDecantation ? (
-          <StateCard kind="empty">Decantations are only available to authorized roles.</StateCard>
-        ) : decantationsQ.isLoading && !decantationsQ.data ? (
-          <StateCard kind="loading">Loading decantations…</StateCard>
-        ) : decantationsQ.isError && !decantationsQ.data ? (
-          <StateCard kind="error" onRetry={() => void decantationsQ.refetch()}>
-            Could not load decantations.
-          </StateCard>
-        ) : tankDecantations.length === 0 ? (
-          <StateCard kind="empty">No decantations recorded for this tank yet.</StateCard>
-        ) : (
-          <ListGroup>
-            {tankDecantations.map((r) => {
-              const d = r.decantation;
-              const badge = STATUS_BADGE[d.status];
-              const meta = [
-                d.businessDate,
-                isoToLocalTime(d.unloadStartedAt ?? d.createdAt, tz),
-                r.receivedQty != null ? formatQuantity(r.receivedQty, 'L') : null,
-              ]
-                .filter(Boolean)
-                .join(' · ');
-              return (
-                <ListRow
-                  key={d.id}
-                  title={d.tankerNumber}
-                  meta={meta}
-                  wrapMeta
-                  end={
-                    <span className="flex flex-col items-end gap-1">
-                      <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
-                      {d.flags.length > 0 && (
-                        <StatusBadge tone="bad">
-                          {d.flags.length} flag{d.flags.length === 1 ? '' : 's'}
-                        </StatusBadge>
-                      )}
-                    </span>
-                  }
-                  onPress={() => openDecantation(nav, station, d)}
-                />
-              );
-            })}
-          </ListGroup>
+            </div>
+            {decantationsQ.isLoading && !decantationsQ.data ? (
+              <StateCard kind="loading">Loading decantations…</StateCard>
+            ) : decantationsQ.isError && !decantationsQ.data ? (
+              <StateCard kind="error" onRetry={() => void decantationsQ.refetch()}>
+                Could not load decantations.
+              </StateCard>
+            ) : tankDecantations.length === 0 ? (
+              <StateCard kind="empty">No decantations recorded for this tank yet.</StateCard>
+            ) : (
+              <ListGroup>
+                {tankDecantations.map((r) => {
+                  const d = r.decantation;
+                  const badge = STATUS_BADGE[d.status];
+                  const meta = [
+                    d.businessDate ? businessDateLabel(d.businessDate) : null,
+                    isoToLocalTime(d.unloadStartedAt ?? d.createdAt, tz),
+                    r.receivedQty != null ? formatQuantity(r.receivedQty, 'L') : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+                  return (
+                    <ListRow
+                      key={d.id}
+                      title={d.tankerNumber}
+                      meta={meta}
+                      wrapMeta
+                      end={
+                        <span className="flex flex-col items-end gap-1">
+                          <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
+                          {d.flags.length > 0 && (
+                            <StatusBadge tone="bad">
+                              {d.flags.length} flag{d.flags.length === 1 ? '' : 's'}
+                            </StatusBadge>
+                          )}
+                        </span>
+                      }
+                      onPress={() => openDecantation(nav, station, d)}
+                    />
+                  );
+                })}
+              </ListGroup>
+            )}
+          </>
         )}
       </div>
 

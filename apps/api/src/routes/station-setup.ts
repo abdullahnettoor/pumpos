@@ -730,6 +730,25 @@ async function orgHasStations(db: DbExecutor, organizationId: string): Promise<b
   return rows.length > 0;
 }
 
+/** True when a non-Owner has no stations in an organization that has active stations. */
+async function missingRequiredStations(
+  db: DbExecutor,
+  organizationId: string,
+  role: Role,
+  stationIds: readonly string[],
+): Promise<boolean> {
+  if (hasOrganizationWideStationAccess({ role }) || stationIds.length > 0) return false;
+  return orgHasStations(db, organizationId);
+}
+
+const MISSING_STATION_ERROR = {
+  success: false as const,
+  error: {
+    code: 'VALIDATION_ERROR',
+    message: 'Non-Owner team members must be assigned to at least one station',
+  },
+};
+
 stationSetupRouter.post(
   '/users',
   writePolicyGuard('POST /setup/users'),
@@ -760,21 +779,8 @@ stationSetupRouter.post(
     }
 
     const db = c.var.db;
-    if (
-      !hasOrganizationWideStationAccess({ role: targetRole }) &&
-      requestedStationIds.length === 0 &&
-      (await orgHasStations(db, user.organizationId))
-    ) {
-      return c.json(
-        {
-          success: false,
-          error: {
-            code: 'VALIDATION_ERROR',
-            message: 'Non-Owner team members must be assigned to at least one station',
-          },
-        },
-        400,
-      );
+    if (await missingRequiredStations(db, user.organizationId, targetRole, requestedStationIds)) {
+      return c.json(MISSING_STATION_ERROR, 400);
     }
     const wantsLogin = !!body.enableAppAccess;
 
@@ -910,20 +916,9 @@ stationSetupRouter.put(
     const nextStationIds = Array.isArray(body.stationIds) ? body.stationIds : currentStationIds;
     if (
       (Array.isArray(body.stationIds) || body.role !== undefined) &&
-      !hasOrganizationWideStationAccess({ role: nextRole }) &&
-      nextStationIds.length === 0 &&
-      (await orgHasStations(c.var.db, user.organizationId))
+      (await missingRequiredStations(c.var.db, user.organizationId, nextRole, nextStationIds))
     ) {
-      return c.json(
-        {
-          success: false,
-          error: {
-            code: 'VALIDATION_ERROR',
-            message: 'Non-Owner team members must be assigned to at least one station',
-          },
-        },
-        400,
-      );
+      return c.json(MISSING_STATION_ERROR, 400);
     }
     // The update, the Permission-change reset on a Role change, and their
     // events commit together. Setting a member with a login back to ACTIVE

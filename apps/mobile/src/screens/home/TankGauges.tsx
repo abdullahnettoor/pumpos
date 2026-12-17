@@ -1,21 +1,8 @@
 import React from 'react';
 import { TANK_TONE_LABEL } from '@pump/shared';
-import type { TankGauge, TankGaugeLevel } from '../../lib/home/figures.js';
+import type { TankGauge } from '../../lib/home/figures.js';
 import { ChevronRightIcon } from '../../ui/icons.js';
-
-const FILL: Record<TankGaugeLevel, string> = {
-  critical: 'bg-bad',
-  low: 'bg-warn',
-  ok: 'bg-good',
-  unknown: 'bg-text-faint',
-};
-/** The headline's colour: a problem only (low / critical), as on desktop; otherwise plain. */
-const TEXT: Record<TankGaugeLevel, string> = {
-  critical: 'text-bad',
-  low: 'text-warn',
-  ok: 'text-text-high',
-  unknown: 'text-text-muted',
-};
+import { TANK_TEXT, TankTube, tankDisplayLabel } from './tankVisual.js';
 
 /** One tank takes the full width, two split it, three or more fill three columns. */
 const GAUGE_COLUMNS: Record<1 | 2 | 3, string> = {
@@ -40,7 +27,7 @@ export const TankGauges: React.FC<{
 }> = ({ tanks, onSelect }) => (
   <div className={`grid ${gaugeColumns(tanks.length)} gap-2 px-3`}>
     {tanks.map((t) => {
-      const label = t.tankName || t.productName || t.title;
+      const label = tankDisplayLabel(t);
       const showProductSub =
         !!t.productName && t.productName !== label && t.productName !== t.productCode;
       return (
@@ -51,15 +38,7 @@ export const TankGauges: React.FC<{
           onClick={() => onSelect?.(t)}
           className="flex items-stretch gap-2.5 rounded-[14px] border border-line bg-card p-2.5 text-left active:bg-card-alt"
         >
-          <div
-            aria-hidden="true"
-            className="relative h-[74px] w-4 flex-shrink-0 overflow-hidden rounded-md bg-track"
-          >
-            <i
-              className={`absolute inset-x-0 bottom-0 ${FILL[t.level]}`}
-              style={{ height: `${t.fill}%` }}
-            />
-          </div>
+          <TankTube level={t.level} fill={t.fill} />
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-1">
               <p className="truncate text-xs font-bold text-text-high">{label}</p>
@@ -71,7 +50,7 @@ export const TankGauges: React.FC<{
               <p className="truncate text-xs leading-snug text-text-muted">{t.productName}</p>
             )}
             <p
-              className={`num mt-1 whitespace-nowrap text-sm font-medium leading-tight ${TEXT[t.level]}`}
+              className={`num mt-1 whitespace-nowrap text-sm font-medium leading-tight ${TANK_TEXT[t.level]}`}
             >
               {t.pct === null ? '—' : t.stock}
               {TANK_TONE_LABEL[t.level] && (

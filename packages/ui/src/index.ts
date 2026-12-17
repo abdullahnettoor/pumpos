@@ -301,6 +301,7 @@ export { toDecantationRow } from './components/inventory/decantation/decantation
 export type { DecantationRow } from './components/inventory/decantation/decantationRows.js';
 export { keepsIdempotencyKey } from './utils/idempotency.js';
 export { keyForBody, newSaveKey, resetSaveKey, type SaveKey } from './utils/saveKey.js';
+export { useKeyedSave, type KeyedSave } from './office-records/useKeyedSave.js';
 export { DecantationReportPanel } from './components/reports/DecantationReportPanel.js';
 export { ProductSalesPanel } from './components/reports/ProductSalesPanel.js';
 export { StockStatementPanel } from './components/reports/StockStatementPanel.js';
