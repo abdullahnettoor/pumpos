@@ -581,8 +581,8 @@ describe('Home: tanks, money, removed sections', () => {
     expect(level('Tank 2')).toBe('critical'); // 18%
     expect(level('Tank 3')).toBe('low'); // 35%
     expect(container.querySelectorAll('[data-level]')).toHaveLength(3);
-    // Stock leads with percentage under it; capacity & product code live in Tank Detail.
-    expect(screen.getByText('18%')).toBeTruthy();
+    // Stock leads, its capacity line under it (#609, #815).
+    expect(screen.getByText(/18%/)).toBeTruthy();
     expect(screen.getByText('12,400 L', { exact: false })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Density ›' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Tanker arrived' })).toBeNull();
@@ -607,8 +607,8 @@ describe('Home: tanks, money, removed sections', () => {
   it('shows days of cover on a gauge, and nothing for a tank without sales history', () => {
     renderHome();
     const gauge = (title: string) => screen.getByText(title).closest('[data-level]') as HTMLElement;
-    expect(within(gauge('Tank 2')).getByText('0.9 day')).toBeTruthy();
-    expect(within(gauge('Tank 1')).getByText('12.4 days')).toBeTruthy();
+    expect(gauge('Tank 2').textContent).toContain('0.9 days cover');
+    expect(gauge('Tank 1').textContent).toContain('12.4 days cover');
     // Tank 3 (XP95) has no daysOfCover (new tank / no sales): no cover line at all.
     expect(within(gauge('Tank 3')).queryByText(/day/)).toBeNull();
   });

@@ -118,4 +118,92 @@ describe('TankGauge tube layout (#609)', () => {
     expect(right.textContent).toContain('13,000 L');
     expect(right.textContent).toContain('of 20,000 L');
   });
+
+  it('applies fuelColor to tube and bar fills while keeping tone text on low/critical (#815)', () => {
+    const { container: tubeContainer } = render(
+      <TankGauge name="Tank 1" level={level(4_000)} fuelColor="petrol" />,
+    );
+    expect((tubeContainer.firstElementChild as HTMLElement).dataset.fuel).toBe('petrol');
+    expect(tubeContainer.querySelector('.bg-fuel-petrol')).toBeTruthy();
+    expect(screen.getByText('4,000 L').className).toContain('text-danger-fg');
+    cleanup();
+
+    const { container: barContainer } = render(
+      <TankGauge name="Tank 2" level={level(13_000)} variant="bar" fuelColor="diesel" />,
+    );
+    expect((barContainer.firstElementChild as HTMLElement).dataset.fuel).toBe('diesel');
+    expect(barContainer.querySelector('.bg-fuel-diesel')).toBeTruthy();
+  });
+});
+
+describe('TankGauge liquid variant (#815)', () => {
+  it('renders header with percentage when healthy and dual waves in the chamber', () => {
+    const { container } = render(
+      <TankGauge
+        name="Tank 1"
+        level={level(13_000, { daysOfCover: 5.4 })}
+        variant="liquid"
+        fuelColor="petrol"
+      />,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.dataset.tone).toBe('ok');
+    expect(root.dataset.fuel).toBe('petrol');
+    expect(screen.getByText('65%')).toBeTruthy();
+    expect(screen.getByText('13,000 L').className).toContain('text-ink-strong');
+    expect(screen.getByText('of 20,000 L · 65%')).toBeTruthy();
+    expect(root.textContent).toContain('5.4 days cover');
+    expect(container.querySelector('.pump-tank-wave-back')).toBeTruthy();
+    expect(container.querySelector('.pump-tank-wave-front')).toBeTruthy();
+    const fill = container.querySelector('.pump-tank-liquid-fill') as HTMLElement;
+    expect(fill.style.height).toBe('65%');
+    // Meter sits on a non-text visual layer, never wrapping visible text.
+    const meter = screen.getByRole('meter');
+    expect(meter.getAttribute('aria-valuenow')).toBe('65');
+    expect(meter.textContent).toBe('');
+  });
+
+  it('keeps fuel color on low/critical while showing status badge, tinted border, and tinted headline', () => {
+    const { container } = render(
+      <TankGauge
+        name="Tank 2"
+        level={level(3_000, { daysOfCover: 1.2 })}
+        variant="liquid"
+        fuelColor="diesel"
+      />,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.dataset.tone).toBe('critical');
+    expect(root.dataset.fuel).toBe('diesel');
+    expect(root.className).toContain('border-danger-fg/50');
+    expect(screen.getByText('Critical')).toBeTruthy();
+    expect(screen.getByText('3,000 L').className).toContain('text-danger-fg');
+    cleanup();
+
+    const { container: lowContainer } = render(
+      <TankGauge name="Tank 3" level={level(6_000)} variant="liquid" fuelColor="premium" />,
+    );
+    const lowRoot = lowContainer.firstElementChild as HTMLElement;
+    expect(lowRoot.dataset.tone).toBe('low');
+    expect(lowRoot.dataset.fuel).toBe('premium');
+    expect(lowRoot.className).toContain('border-warning-fg/50');
+    expect(screen.getByText('Low')).toBeTruthy();
+    expect(screen.getByText('6,000 L').className).toContain('text-warning-fg');
+  });
+
+  it('omits liquid fill and waves when empty (0%) and renders subtitle & footer slots', () => {
+    const { container } = render(
+      <TankGauge
+        name="MS"
+        subtitle="Tank 1"
+        footer={<span>Petrol · MS</span>}
+        level={level(0)}
+        variant="liquid"
+        fuelColor="cng"
+      />,
+    );
+    expect(container.querySelector('.pump-tank-liquid-fill')).toBeNull();
+    expect(screen.getByText('Tank 1')).toBeTruthy();
+    expect(screen.getByText('Petrol · MS')).toBeTruthy();
+  });
 });

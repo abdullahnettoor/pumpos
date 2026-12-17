@@ -78,9 +78,11 @@ describe('derivePendingDecant / shouldPlanPurchase', () => {
 
 describe('fuelSwatch', () => {
   it('colours a fuel by what it is, not its list position', () => {
-    expect(fuelSwatch('DEMO-MS-a753c7', 'Petrol', 1)).toBe('bg-brand');
-    expect(fuelSwatch('HSD', 'Diesel', 0)).toBe('bg-info-fg');
-    expect(fuelSwatch('XP95', 'Premium', 0)).toBe('bg-warning-fg');
-    expect(fuelSwatch('CNG', 'CNG', 1)).not.toBe(fuelSwatch('XP95', 'Premium', 0));
+    expect(fuelSwatch('DEMO-MS-a753c7', 'Petrol', 1)).toBe('bg-fuel-petrol');
+    expect(fuelSwatch('HSD', 'Diesel', 0)).toBe('bg-fuel-diesel');
+    expect(fuelSwatch('XP95', 'Premium', 0)).toBe('bg-fuel-premium');
+    expect(fuelSwatch('CNG', 'CNG', 1)).toBe('bg-fuel-cng');
+    expect(fuelSwatch('LPG', 'Auto LPG', 0)).toBe('bg-fuel-other-1');
+    expect(fuelSwatch('DEF', 'AdBlue', 1)).toBe('bg-fuel-other-2');
   });
 });

@@ -132,6 +132,8 @@ describe('FuelsCard', () => {
     expect(screen.getByText('/L')).toBeTruthy();
     expect(screen.queryByText('Plan purchase ›')).toBeNull();
     expect(screen.getByTestId('fuel-MS').dataset.alert).toBe('false');
+    expect(screen.getByTestId('fuel-MS').querySelector('[data-fuel="petrol"]')).toBeTruthy();
+    expect(screen.getByTestId('fuel-MS').querySelector('.bg-fuel-petrol')).toBeTruthy();
   });
 
   it('flags an unexplained jump with a red outline', () => {
