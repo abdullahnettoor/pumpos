@@ -79,7 +79,10 @@ export const Banner: React.FC<BannerProps> = ({
     <div
       role="status"
       className={cn(
-        'flex items-center justify-between gap-3 rounded-input border px-3.5 py-2.5 text-[13px] font-medium',
+        // Wraps rather than squeezes: the actions keep their size, so without
+        // wrapping they would crush a long title into a one-word-per-line
+        // column (the update notice's "PumpOS 1.10.0 is available").
+        'flex flex-wrap items-center justify-between gap-3 rounded-input border px-3.5 py-2.5 text-[13px] font-medium',
         TONE[severity],
       )}
       style={style}
@@ -91,7 +94,7 @@ export const Banner: React.FC<BannerProps> = ({
           {children}
         </span>
       </span>
-      <span className="flex shrink-0 items-center gap-2">
+      <span className="ml-auto flex shrink-0 items-center gap-2">
         {actions}
         {actionLabel && onAction && (
           <Button variant="secondary" size="sm" onClick={onAction}>
