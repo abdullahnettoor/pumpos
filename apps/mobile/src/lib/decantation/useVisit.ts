@@ -55,15 +55,23 @@ function firstMessage(e: unknown): string | undefined {
   return undefined;
 }
 
-function initialValues(timeZone: string, decantation?: DecantationView): DecantationFormValues {
+function initialValues(
+  timeZone: string,
+  decantation?: DecantationView,
+  presetTankId?: string,
+): DecantationFormValues {
   if (decantation) {
     const v = decantationToFormValues(decantation, timeZone);
     // Finishing: the end time defaults to now, an editable suggestion.
     return { ...v, unloadEnd: v.unloadEnd || nowTime(timeZone) };
   }
+  const base = emptyDecantationForm(resolveEntryDate({ timeZone }));
   return {
-    ...emptyDecantationForm(resolveEntryDate({ timeZone })),
+    ...base,
     unloadStart: nowTime(timeZone),
+    lines: presetTankId
+      ? base.lines.map((line, i) => (i === 0 ? { ...line, tankId: presetTankId } : line))
+      : base.lines,
   };
 }
 
@@ -76,7 +84,7 @@ export const nowTime = (timeZone: string): string =>
  * the same values → API body mapping, the same live flag and variance rules.
  * Flags and variance only preview; nothing here blocks a save.
  */
-export function useVisit(station: Station, decantation?: DecantationView) {
+export function useVisit(station: Station, decantation?: DecantationView, presetTankId?: string) {
   const timeZone = businessDateSettings(station.settings).timeZone;
   const settings = useMemo(() => resolveDecantationSettings(station.settings), [station.settings]);
 
@@ -113,7 +121,7 @@ export function useVisit(station: Station, decantation?: DecantationView) {
   }, [fuelProducts, purchaseQs]);
 
   const form = useZodForm<DecantationFormValues>(decantationFormSchema, {
-    defaultValues: initialValues(timeZone, decantation),
+    defaultValues: initialValues(timeZone, decantation, presetTankId),
   });
   const values = useWatch({ control: form.control }) as DecantationFormValues;
   const read = form.getValues;

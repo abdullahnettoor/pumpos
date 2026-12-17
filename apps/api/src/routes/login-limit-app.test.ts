@@ -161,14 +161,16 @@ async function call(method: string, path: string, body?: unknown) {
   return { status: res.status, body: (await res.json()) as Record<string, any> };
 }
 
+const STATION_ID = '00000000-0000-4000-8000-000000000099';
 const withLogin = {
   fullName: 'New Attendant',
   role: 'Attendant',
   phone: '9876543210',
+  stationIds: [STATION_ID],
   enableAppAccess: true,
   password: 'correct-horse',
 };
-const withoutLogin = { fullName: 'Record Only', role: 'Staff' };
+const withoutLogin = { fullName: 'Record Only', role: 'Staff', stationIds: [STATION_ID] };
 
 beforeEach(() => {
   Object.assign(state, {

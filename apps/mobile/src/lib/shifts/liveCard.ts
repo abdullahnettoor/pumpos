@@ -23,6 +23,8 @@ export interface LiveDu {
 
 export interface LiveShiftCard {
   name: string;
+  /** The open Shift's Business Date (`YYYY-MM-DD`), or null if absent. */
+  businessDate: string | null;
   businessDateLabel: string;
   /** "since 2:00 pm" (with the day when it opened earlier). */
   since: string;
@@ -67,6 +69,7 @@ export function deriveLiveShiftCard(
   const recon = (shift.reconciliation ?? {}) as Snapshot;
   return {
     name: shiftLabel(shift),
+    businessDate: shift.businessDate ? String(shift.businessDate) : null,
     businessDateLabel: shift.businessDate ? businessDateLabel(String(shift.businessDate)) : '',
     since: `since ${sinceLabel(String(shift.openedAt), now, timeZone)}`,
     elapsed: elapsedLabel(String(shift.openedAt), now),

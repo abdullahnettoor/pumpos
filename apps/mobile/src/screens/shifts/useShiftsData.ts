@@ -28,6 +28,7 @@ export function useShiftsData(station: Station) {
   return useMemo(() => {
     const summaries = (pages ?? []).flat() as ShiftSummaryRow[];
     return {
+      today,
       live: deriveLiveShiftCard(status, now, timeZone),
       // A day's total is only complete once its older shifts are loaded.
       history: settledDays(deriveShiftHistory(summaries, { timeZone, today }), hasNextPage),

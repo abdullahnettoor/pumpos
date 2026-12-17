@@ -88,7 +88,9 @@ export const MemberForm: React.FC<Props> = ({
     () => (roleLocked ? [initial.role] : assignableRoles(actor.role)),
     [roleLocked, initial.role, actor.role],
   );
-  const requireStation = !hasOrganizationWideStationAccess(actor);
+  // Require ≥ 1 station whenever stations exist; `memberFormSchema` applies this
+  // only when the target member's role is non-Owner (`!hasOrganizationWideStationAccess(v)`).
+  const requireStation = stations.length > 0;
   const schema = useMemo(
     () =>
       memberFormSchema({

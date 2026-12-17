@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { schema, type DbClient } from '@pump/db';
 import { conflictError, err, invariantViolation, ok } from '@pump/core';
 import type { OnboardingProvisioner, Result } from '@pump/core';
@@ -77,15 +77,31 @@ export class DrizzleOnboardingProvisioner implements OnboardingProvisioner {
         })
         .returning();
 
-      // Assign the person who onboarded the station to it. Owners bypass
-      // station scoping so this is a no-op for them, but a Manager (or any
-      // non-Owner actor, e.g. multisite onboarding) would otherwise create a
-      // station they cannot access. The station was just created in this
-      // transaction, so no prior assignment can exist.
-      if (actorId) {
+      // Assign the person who onboarded the station AND any existing active
+      // users in the organization who currently have 0 station assignments
+      // (e.g. team members added before the first station was onboarded).
+      // Users who already have ≥ 1 station are left untouched.
+      const unassignedUsers = await this.tx
+        .select({ id: schema.users.id })
+        .from(schema.users)
+        .leftJoin(
+          schema.userStationAssignments,
+          eq(schema.userStationAssignments.userId, schema.users.id),
+        )
+        .where(
+          and(
+            eq(schema.users.organizationId, organizationId),
+            eq(schema.users.status, 'ACTIVE'),
+            isNull(schema.userStationAssignments.stationId),
+          ),
+        );
+      const userIdsToAssign = new Set<string>(unassignedUsers.map((u) => u.id));
+      if (actorId) userIdsToAssign.add(actorId);
+      if (userIdsToAssign.size > 0) {
         await this.tx
           .insert(schema.userStationAssignments)
-          .values({ userId: actorId, stationId: newStation.id });
+          .values([...userIdsToAssign].map((userId) => ({ userId, stationId: newStation.id })))
+          .onConflictDoNothing();
       }
 
       const productIdMap = new Map<string, string>();

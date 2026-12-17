@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { cleanup, fireEvent, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import type { TankGauge } from '../../lib/home/figures.js';
 import { TankGauges } from './TankGauges.js';
 
@@ -10,6 +10,9 @@ const tank = (n: number): TankGauge => ({
   id: `t${n}`,
   title: `DEMO-HSD-${n}`,
   tankName: `Tank ${n}`,
+  productId: `p${n}`,
+  productName: 'Diesel',
+  productCode: `DEMO-HSD-${n}`,
   pct: 60,
   fill: 60,
   stock: '6,000 L',
@@ -46,7 +49,7 @@ describe('TankGauges grid', () => {
   });
 
   it('shows low-stock state and waiting on decantation together', () => {
-    const { getByText } = render(
+    const { getByText, queryByText } = render(
       <TankGauges
         tanks={[
           {
@@ -61,19 +64,30 @@ describe('TankGauges grid', () => {
       />,
     );
     expect(getByText('800 L', { exact: false }).className).toContain('text-bad');
-    expect(getByText('of 10,000 L')).toBeTruthy();
+    expect(queryByText('of 10,000 L')).toBeNull();
+    expect(queryByText('DEMO-HSD-1')).toBeNull();
+    expect(getByText('Tank 1')).toBeTruthy();
+    expect(getByText('Diesel')).toBeTruthy();
     expect(getByText('8%')).toBeTruthy();
     expect(getByText('Waiting on decantation')).toBeTruthy();
     expect(getByText('Critical')).toBeTruthy();
   });
 
   it('leads with the stock, plain unless the tank is low or critical (#609)', () => {
-    const { getByText } = render(<TankGauges tanks={[tank(1)]} />);
+    const { getByText, queryByText } = render(<TankGauges tanks={[tank(1)]} />);
     const head = getByText('6,000 L', { exact: false });
     expect(head.className).toContain('text-text-high');
     expect(head.className).not.toContain('text-good');
-    expect(getByText('of 10,000 L')).toBeTruthy();
+    expect(queryByText('of 10,000 L')).toBeNull();
     expect(getByText('60%')).toBeTruthy();
+  });
+
+  it('calls onSelect when a tank card is tapped', () => {
+    const onSelect = vi.fn();
+    const t = tank(1);
+    const { getByRole } = render(<TankGauges tanks={[t]} onSelect={onSelect} />);
+    fireEvent.click(getByRole('button', { name: /Tank 1/ }));
+    expect(onSelect).toHaveBeenCalledWith(t);
   });
 
   it('names the tone with the shared model words (desktop parity)', () => {
@@ -83,12 +97,12 @@ describe('TankGauges grid', () => {
 });
 
 describe('TankGauges text size (#611 review)', () => {
-  it('sets capacity, percent and cover at 12px, never 10px', () => {
+  it('sets percent and cover at 12px, never 10px', () => {
     const { container, getByText } = render(
       <TankGauges tanks={[{ ...tank(1), cover: '2.6 days' }]} />,
     );
     expect(container.innerHTML).not.toContain('text-[10px]');
-    expect(getByText('60%').parentElement!.className).toContain('text-xs');
+    expect(getByText('60%').className).toContain('text-xs');
     expect(getByText('2.6 days').className).toContain('text-xs');
   });
 });

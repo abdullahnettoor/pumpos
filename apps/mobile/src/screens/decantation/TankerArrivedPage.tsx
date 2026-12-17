@@ -19,8 +19,11 @@ import { DetailPage } from '../../ui/index.js';
  * time. It saves as a DRAFT so routine Tank Dips do not measure the tanks
  * mid-unload; "Finish unloading" completes it.
  */
-export const TankerArrivedPage: React.FC<{ station: Station }> = ({ station }) => {
-  const v = useVisit(station);
+export const TankerArrivedPage: React.FC<{ station: Station; presetTankId?: string }> = ({
+  station,
+  presetTankId,
+}) => {
+  const v = useVisit(station, undefined, presetTankId);
   const { save, error, submitted, saving } = useSaveVisit(v, station.id);
   const flagged = v.flags.flags.length > 0;
   const lines = v.values.lines;

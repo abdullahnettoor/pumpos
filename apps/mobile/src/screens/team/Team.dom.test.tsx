@@ -375,8 +375,9 @@ describe('adding a member', () => {
     fill('Full name', 'New Attendant');
     fireEvent.click(screen.getByRole('radio', { name: 'Attendant' }));
     fill('Phone', '98765 43211');
-    // The current station is pre-checked.
+    // All assignable stations are pre-checked by default.
     expect((screen.getByLabelText('Highway Fuels') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText('City Fuels') as HTMLInputElement).checked).toBe(true);
     const password = (screen.getByLabelText('Password') as HTMLInputElement).value;
     expect(password.length).toBeGreaterThanOrEqual(8);
     const invalidate = vi.spyOn(qc, 'invalidateQueries');
@@ -391,7 +392,7 @@ describe('adding a member', () => {
       role: 'Attendant',
       phone: '+919876543211',
       email: null,
-      stationIds: ['s1'],
+      stationIds: ['s1', 's2'],
       enableAppAccess: true,
       password,
     });
@@ -403,6 +404,25 @@ describe('adding a member', () => {
     // The new member is on the list at once.
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(await screen.findByRole('button', { name: /New Attendant/ })).toBeTruthy();
+  });
+
+  it('requires at least one station even when an Owner adds a non-Owner member', async () => {
+    mount();
+    await openAdd();
+    fill('Full name', 'No Station Staff');
+    fill('Phone', '98765 43299');
+    // Uncheck both pre-selected stations.
+    fireEvent.click(screen.getByLabelText('Highway Fuels'));
+    fireEvent.click(screen.getByLabelText('City Fuels'));
+    fireEvent.click(submitButton());
+    expect(await screen.findByText('Choose at least one station.')).toBeTruthy();
+    expect(create).not.toHaveBeenCalled();
+
+    // Switching target role to Owner does not require stations.
+    fireEvent.click(screen.getByRole('radio', { name: 'Owner' }));
+    fireEvent.click(submitButton());
+    expect(await screen.findByText('Member added')).toBeTruthy();
+    expect(create).toHaveBeenCalledTimes(1);
   });
 
   it('adds a record-only member without app access', async () => {

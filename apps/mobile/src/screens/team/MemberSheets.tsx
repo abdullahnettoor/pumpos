@@ -43,16 +43,11 @@ export const AddMemberSheet: React.FC<{
   actor: TeamActor;
   /** Stations the actor may assign. */
   stations: Station[];
-  /** The station the person is working in: pre-checked for the new member. */
+  /** @deprecated All assignable stations are now pre-selected by default. */
   currentStationId?: string | null;
-}> = ({ open, onClose, actor, stations, currentStationId }) => {
+}> = ({ open, onClose, actor, stations }) => {
   const { save, isSaving } = useAddMember();
-  const preselected =
-    currentStationId && stations.some((s) => s.id === currentStationId)
-      ? [currentStationId]
-      : stations.length === 1
-        ? [stations[0].id]
-        : [];
+  const preselected = stations.map((s) => s.id);
   return (
     <BottomSheet open={open} onClose={onClose} label="Add member">
       <MemberForm

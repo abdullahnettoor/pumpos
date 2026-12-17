@@ -23,6 +23,8 @@ export interface RecordDensitySheetProps {
   nozzles: readonly Named[];
   /** Product preselected when the sheet opens. */
   presetProductId: string;
+  /** Optional tank preselected when the sheet opens (sets sampledFrom = 'TANK'). */
+  presetTankId?: string;
   defaultEntryMethod: 'HYDROMETER' | 'DIRECT_15';
   method: DensityMethod;
   tolerance: number;
@@ -35,12 +37,13 @@ export interface RecordDensitySheetProps {
 const emptyValues = (
   productId: string,
   entryMethod: 'HYDROMETER' | 'DIRECT_15',
+  tankId?: string,
 ): RecordDensityFormValues => ({
   productId,
   kind: 'MORNING',
   entryMethod,
-  sampledFrom: 'NONE',
-  tankId: '',
+  sampledFrom: tankId ? 'TANK' : 'NONE',
+  tankId: tankId ?? '',
   nozzleId: '',
   observedDensity: '',
   observedTempC: '',
@@ -59,7 +62,7 @@ const RecordDensityForm: React.FC<RecordDensitySheetProps> = (props) => {
   const { onClose, stationId, products, tanks, nozzles, method, tolerance } = props;
   const { setValue, control, handleSubmit } = useForm<RecordDensityFormValues>({
     resolver: zodResolver(recordDensityFormSchema),
-    defaultValues: emptyValues(props.presetProductId, props.defaultEntryMethod),
+    defaultValues: emptyValues(props.presetProductId, props.defaultEntryMethod, props.presetTankId),
   });
   const [error, setError] = useState<string | null>(null);
   const v = useWatch({ control }) as RecordDensityFormValues;
@@ -101,7 +104,7 @@ const RecordDensityForm: React.FC<RecordDensitySheetProps> = (props) => {
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="hit-44 -mr-2 -mt-2 text-xl text-text-muted"
+            className="hit-44 -mr-2 -mt-2 grid h-9 w-9 place-items-center text-xl text-text-muted"
           >
             ×
           </button>
@@ -222,7 +225,7 @@ const RecordDensityForm: React.FC<RecordDensitySheetProps> = (props) => {
         <button
           type="submit"
           disabled={density15 == null || !v.productId || props.saving}
-          className="hit-44 rounded-xl bg-accent px-4 text-sm font-bold text-on-accent disabled:opacity-50"
+          className="hit-44 h-11 rounded-xl bg-accent px-4 text-sm font-bold text-on-accent disabled:opacity-50"
         >
           {props.saving ? 'Saving…' : 'Save reading'}
         </button>
@@ -240,7 +243,7 @@ const ChoiceButton: React.FC<{
     type="button"
     aria-pressed={selected}
     onClick={onClick}
-    className={`hit-44 rounded-xl border text-[13px] font-semibold ${selected ? 'border-accent bg-accent-soft text-accent' : 'border-line bg-card text-text-muted'}`}
+    className={`hit-44 h-10 rounded-xl border text-[13px] font-semibold ${selected ? 'border-accent bg-accent-soft text-accent' : 'border-line bg-card text-text-muted'}`}
   >
     {children}
   </button>
