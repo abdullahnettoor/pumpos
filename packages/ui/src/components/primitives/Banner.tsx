@@ -74,12 +74,14 @@ export const Banner: React.FC<BannerProps> = ({
   if (dismissed) return null;
 
   const showIcon = icon !== null;
+  const hasActions = Boolean(actions) || Boolean(actionLabel && onAction);
 
   return (
     <div
       role="status"
       className={cn(
-        'flex items-center justify-between gap-3 rounded-input border px-3.5 py-2.5 text-[13px] font-medium',
+        'rounded-input border px-3.5 py-2.5 text-[13px] font-medium',
+        hasActions ? 'flex flex-col gap-2' : 'flex items-center justify-between gap-3',
         TONE[severity],
       )}
       style={style}
@@ -91,7 +93,7 @@ export const Banner: React.FC<BannerProps> = ({
           {children}
         </span>
       </span>
-      <span className="flex shrink-0 items-center gap-2">
+      <span className={cn('flex items-center gap-2', hasActions ? 'self-end' : 'shrink-0')}>
         {actions}
         {actionLabel && onAction && (
           <Button variant="secondary" size="sm" onClick={onAction}>
