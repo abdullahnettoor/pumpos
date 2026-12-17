@@ -87,14 +87,22 @@ export function usePdfPreview<T>(
     // or whose preview unmounted; the queue then skips it.
     queryFn: ({ signal }) =>
       oneAtATime(signal, async () => {
-        const [{ renderPdf }, { rasterizePdf }, element] = await Promise.all([
-          import('../../../services/exportPdf.js'),
-          import('../../../services/reports/pdfRaster.js'),
-          build(debounced.value),
-        ]);
-        const bytes = await renderPdf(element);
-        if (signal.aborted) throw superseded();
-        return rasterizePdf(bytes, { width, maxPages, signal });
+        try {
+          const [{ renderPdf }, { rasterizePdf }, element] = await Promise.all([
+            import('../../../services/exportPdf.js'),
+            import('../../../services/reports/pdfRaster.js'),
+            build(debounced.value),
+          ]);
+          const bytes = await renderPdf(element);
+          if (signal.aborted) throw superseded();
+          return await rasterizePdf(bytes, { width, maxPages, signal });
+        } catch (error) {
+          const isAbort = error instanceof DOMException && error.name === 'AbortError';
+          if (!isAbort && !signal.aborted) {
+            console.error(`[PdfPreview:${kind}] failed to render preview`, error);
+          }
+          throw error;
+        }
       }),
     placeholderData: keepPreviousData,
     staleTime: Infinity,
