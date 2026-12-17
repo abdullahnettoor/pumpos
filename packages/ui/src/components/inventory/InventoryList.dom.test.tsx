@@ -240,8 +240,8 @@ describe('Inventory page (#536)', () => {
     expect(gauge.dataset.tone).toBe('critical');
     expect(within(t1).getByText('2,000 L').className).toContain('text-danger-fg');
     expect(within(t1).getByText('of 20,000 L · 10%')).toBeTruthy();
-    // The gauge's own (screen-reader) word and the state chip agree.
-    expect(within(t1).getAllByText('Critical').length).toBe(2);
+    // The liquid card header carries the Critical status chip once (no duplicate).
+    expect(within(t1).getAllByText('Critical')).toHaveLength(1);
     const t2 = screen.getByTestId('tank-t2');
     expect(within(t2).getByText('Over capacity')).toBeTruthy();
     expect(within(t2).getByText('Waiting on decantation')).toBeTruthy();

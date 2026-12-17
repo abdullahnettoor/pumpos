@@ -1,4 +1,5 @@
 import React from 'react';
+import type { FuelColorKey } from '@pump/shared';
 import {
   Button,
   DensityReading,
@@ -39,6 +40,8 @@ export interface FuelBlockProps {
   businessDate: string;
   /** Header swatch class (`fuelSwatch`). */
   swatch: string;
+  /** Shared fuel color token (`resolveFuelColorKey`) for the compact tube fills. */
+  fuelColor?: FuelColorKey;
   canRecord: boolean;
   canDecant: boolean;
   canPlan: boolean;
@@ -97,9 +100,15 @@ const DensityRow: React.FC<
 };
 
 /** Pending decantation shows in the block's own banner, so the gauge leaves it out. */
-const TankRow: React.FC<{ tank: FuelTank }> = ({ tank }) => (
+const TankRow: React.FC<{ tank: FuelTank; fuelColor?: FuelColorKey }> = ({ tank, fuelColor }) => (
   <li className={ROW} data-tone={tank.tone}>
-    <TankGauge name={tank.name} level={tank} coverFallback={coverFallback} showStatus={false} />
+    <TankGauge
+      name={tank.name}
+      level={tank}
+      fuelColor={fuelColor}
+      coverFallback={coverFallback}
+      showStatus={false}
+    />
   </li>
 );
 
@@ -157,7 +166,7 @@ export const FuelBlock: React.FC<FuelBlockProps> = (p) => {
       {p.tanks.status === 'ready' && (
         <ul>
           {p.tanks.value.map((t) => (
-            <TankRow key={t.id} tank={t} />
+            <TankRow key={t.id} tank={t} fuelColor={p.fuelColor} />
           ))}
         </ul>
       )}

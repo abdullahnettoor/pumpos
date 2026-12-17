@@ -86,6 +86,20 @@
   --text-on-info: #ffffff;
   --text-on-neutral: #ffffff;
 
+  /* Fuel color tokens (PumpOS-tuned Nozzle palette — #815) */
+  --fuel-petrol: #c06c22;
+  --fuel-petrol-rgb: 192, 108, 34;
+  --fuel-diesel: #2e5e88;
+  --fuel-diesel-rgb: 46, 94, 136;
+  --fuel-premium: #7a5cb0;
+  --fuel-premium-rgb: 122, 92, 176;
+  --fuel-cng: #1f6a53;
+  --fuel-cng-rgb: 31, 106, 83;
+  --fuel-other-1: #b5476e;
+  --fuel-other-1-rgb: 181, 71, 110;
+  --fuel-other-2: #4f8a2e;
+  --fuel-other-2-rgb: 79, 138, 46;
+
   /* Border Radiuses */
   --radius-card: 10px;
   --radius-input: 8px;
@@ -173,6 +187,20 @@
     --text-on-success: #06110c;
     --text-on-info: #06110c;
     --text-on-neutral: #06110c;
+
+    /* Fuel color tokens (dark — #815) */
+    --fuel-petrol: #e0954b;
+    --fuel-petrol-rgb: 224, 149, 75;
+    --fuel-diesel: #5ca4e6;
+    --fuel-diesel-rgb: 92, 164, 230;
+    --fuel-premium: #ab94e6;
+    --fuel-premium-rgb: 171, 148, 230;
+    --fuel-cng: #2fd18d;
+    --fuel-cng-rgb: 47, 209, 141;
+    --fuel-other-1: #e783a6;
+    --fuel-other-1-rgb: 231, 131, 166;
+    --fuel-other-2: #92c96b;
+    --fuel-other-2-rgb: 146, 201, 107;
 
     /* Elevation: a dark surface needs a deeper shadow to read as raised. */
     --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.5);
@@ -498,8 +526,94 @@ select:disabled {
   }
 }
 
+/* ==================== Liquid Tank Gauge (#815) ==================== */
+.pump-tank-liquid {
+  --tank-fuel-rgb: var(--fuel-cng-rgb);
+  --tank-fill-top: 0.14;
+  --tank-fill-bottom: 0.22;
+  --tank-wave-back: 0.14;
+  --tank-wave-front: 0.22;
+}
+@media not print {
+  :root.dark .pump-tank-liquid {
+    --tank-fill-top: 0.18;
+    --tank-fill-bottom: 0.28;
+    --tank-wave-back: 0.16;
+    --tank-wave-front: 0.24;
+  }
+}
+.pump-tank-liquid[data-fuel='petrol'] {
+  --tank-fuel-rgb: var(--fuel-petrol-rgb);
+}
+.pump-tank-liquid[data-fuel='diesel'] {
+  --tank-fuel-rgb: var(--fuel-diesel-rgb);
+}
+.pump-tank-liquid[data-fuel='premium'] {
+  --tank-fuel-rgb: var(--fuel-premium-rgb);
+}
+.pump-tank-liquid[data-fuel='cng'] {
+  --tank-fuel-rgb: var(--fuel-cng-rgb);
+}
+.pump-tank-liquid[data-fuel='other-1'] {
+  --tank-fuel-rgb: var(--fuel-other-1-rgb);
+}
+.pump-tank-liquid[data-fuel='other-2'] {
+  --tank-fuel-rgb: var(--fuel-other-2-rgb);
+}
+
+.pump-tank-liquid-fill {
+  background: linear-gradient(
+    to bottom,
+    rgba(var(--tank-fuel-rgb), var(--tank-fill-top)),
+    rgba(var(--tank-fuel-rgb), var(--tank-fill-bottom))
+  );
+}
+
+.pump-tank-wave-back,
+.pump-tank-wave-front {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% - 1px);
+  width: 200%;
+  height: 12px;
+  display: block;
+  will-change: transform;
+}
+
+.pump-tank-wave-back {
+  color: rgba(var(--tank-fuel-rgb), var(--tank-wave-back));
+  animation: tankWaveDriftReverse 11s linear infinite;
+}
+
+.pump-tank-wave-front {
+  color: rgba(var(--tank-fuel-rgb), var(--tank-wave-front));
+  animation: tankWaveDriftForward 7.5s linear infinite;
+}
+
+@keyframes tankWaveDriftForward {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes tankWaveDriftReverse {
+  from {
+    transform: translateX(-50%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-in {
+    animation: none;
+  }
+  .pump-tank-wave-back,
+  .pump-tank-wave-front {
     animation: none;
   }
 }

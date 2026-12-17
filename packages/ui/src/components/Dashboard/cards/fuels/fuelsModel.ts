@@ -1,6 +1,6 @@
-import { DAYS_OF_COVER_WINDOW, deriveTankLevel } from '@pump/shared';
+import { DAYS_OF_COVER_WINDOW, deriveTankLevel, resolveFuelColorKey } from '@pump/shared';
 import type { DecantationView, TankLevel, TankLevelSettings } from '@pump/shared';
-import type { DensityState } from '../../../../pump-ds/index.js';
+import { FUEL_BG_CLASS, type DensityState } from '../../../../pump-ds/index.js';
 
 /**
  * One tank in a fuel block: the shared tank-level model (#520) — tone from the
@@ -84,15 +84,10 @@ export const shouldPlanPurchase = (tanks: FuelTank[]) =>
   tanks.some((t) => t.tone === 'critical') && !tanks.some((t) => t.waitingOnDecantation);
 
 /**
- * Header swatch colour for a fuel, as in the prototype: Petrol (MS) brand,
- * Diesel (HSD) info, anything else (premium grades, CNG…) in a stable cycle.
- * Keyed on the product, not its list position, so a fuel keeps its colour
- * whatever order the API returns.
+ * Header swatch colour for a fuel (#815): resolves via the shared PumpOS-tuned
+ * Nozzle palette (`--fuel-*`), keyed on product code/name so a fuel keeps its
+ * colour whatever order the API returns.
  */
-const OTHER_SWATCHES = ['bg-warning-fg', 'bg-danger-fg', 'bg-ink-muted'] as const;
 export function fuelSwatch(code: string, name: string, index: number): string {
-  const key = `${code} ${name}`.toUpperCase();
-  if (/\b(MS|PETROL)\b/.test(key.replace(/[^A-Z0-9]+/g, ' '))) return 'bg-brand';
-  if (/\b(HSD|DIESEL)\b/.test(key.replace(/[^A-Z0-9]+/g, ' '))) return 'bg-info-fg';
-  return OTHER_SWATCHES[index % OTHER_SWATCHES.length];
+  return FUEL_BG_CLASS[resolveFuelColorKey(code, name, index)];
 }

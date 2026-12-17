@@ -3,7 +3,6 @@ import {
   can,
   resolveDecantationSettings,
   resolveTankLevelSettings,
-  TANK_TONE_LABEL,
   type RecordDensityReadingPayload,
   type Role,
   type Station,
@@ -13,6 +12,7 @@ import {
   formatQuantity,
   isoToLocalTime,
   principalFor,
+  TankGauge as LiquidTankGauge,
   toDecantationRow,
   useDecantations,
   useDensityTodaySummary,
@@ -26,7 +26,7 @@ import {
 import { DECANTATIONS_ROUTE } from '../../lib/attention/routes.js';
 import { businessDateLabel } from '../../lib/dates.js';
 import { useDecantationNames } from '../../lib/decantation/names.js';
-import { deriveTanks, type TankGauge } from '../../lib/home/figures.js';
+import { deriveTanks, tankDisplayLabel, type TankGauge } from '../../lib/home/figures.js';
 import { ShellContext, useStationTimeZone } from '../../shell/context.js';
 import { useNav } from '../../shell/nav.js';
 import {
@@ -46,7 +46,6 @@ import { TankerArrivedPage } from '../decantation/TankerArrivedPage.js';
 import { DensityPage } from '../density/DensityPage.js';
 import { formatTime } from '../density/format.js';
 import { RecordDensitySheet } from '../density/RecordDensitySheet.js';
-import { TANK_TEXT, TankTube, tankDisplayLabel } from '../home/tankVisual.js';
 
 const RECENT_DECANTATIONS = 5;
 
@@ -121,40 +120,24 @@ export const TankDetailPage: React.FC<TankDetailPageProps> = ({
 
   const title = tankDisplayLabel(tank);
   const productLabel = tank.productName || tank.title;
+  const productSubtitle =
+    tank.productCode && tank.productCode !== productLabel
+      ? `${productLabel} · ${tank.productCode}`
+      : productLabel;
 
   return (
     <DetailPage title={title} subtitle={station.name}>
       <div className="flex flex-col pb-4">
-        <section
-          aria-label="Tank summary"
-          data-level={tank.level}
-          className="mx-3 mt-1 flex items-stretch gap-3 rounded-2xl border border-line bg-card p-3.5"
-        >
-          <TankTube level={tank.level} fill={tank.fill} heightClassName="h-[84px]" />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <h2 className="m-0 truncate text-sm font-bold text-text-high">{title}</h2>
-              <span className="rounded-md border border-line bg-card-alt px-2 py-0.5 text-xs font-semibold text-text-muted">
-                {productLabel}
-                {tank.productCode && tank.productCode !== productLabel
-                  ? ` · ${tank.productCode}`
-                  : ''}
-              </span>
-            </div>
-            <p className={`num mt-2 text-2xl font-medium leading-none ${TANK_TEXT[tank.level]}`}>
-              {tank.pct === null ? '—' : tank.stock}
-              {TANK_TONE_LABEL[tank.level] && (
-                <span className="sr-only"> {TANK_TONE_LABEL[tank.level]}</span>
-              )}
-            </p>
-            {tank.detail && <p className="num mt-1.5 text-xs text-text-muted">{tank.detail}</p>}
-            {tank.cover && (
-              <p className="num mt-0.5 text-xs text-text-muted">Cover · {tank.cover}</p>
-            )}
-            {tank.waitingOnDecantation && (
-              <p className="mt-1.5 text-xs font-semibold text-warn-fg">Waiting on decantation</p>
-            )}
-          </div>
+        <section aria-label="Tank summary" data-level={tank.level} className="mx-3 mt-1">
+          <LiquidTankGauge
+            name={title}
+            level={tank.tankLevel}
+            variant="liquid"
+            size="lg"
+            fuelColor={tank.fuelColor}
+            unit={tank.unit}
+            subtitle={productSubtitle}
+          />
         </section>
 
         {canDensity && (

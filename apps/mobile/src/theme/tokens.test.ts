@@ -19,6 +19,20 @@ const light = declarations(/:root,\s*:root\.light/);
 const dark = declarations(/:root\.dark/);
 
 const CHART = ['chart-1', 'chart-2', 'chart-3', 'chart-4', 'chart-5', 'chart-6'];
+const FUEL = [
+  'fuel-petrol',
+  'fuel-petrol-rgb',
+  'fuel-diesel',
+  'fuel-diesel-rgb',
+  'fuel-premium',
+  'fuel-premium-rgb',
+  'fuel-cng',
+  'fuel-cng-rgb',
+  'fuel-other-1',
+  'fuel-other-1-rgb',
+  'fuel-other-2',
+  'fuel-other-2-rgb',
+].map((n) => `--${n}`);
 
 /** The semantic token contract later tickets build on (names are fixed by #389). */
 const REQUIRED = [
@@ -75,6 +89,7 @@ describe.each([
 ] as const)('%s token set', (name, t) => {
   it('defines every semantic token', () => {
     for (const token of REQUIRED) expect(t[token], `${name} ${token}`).toBeTruthy();
+    for (const token of FUEL) expect(t[token], `${name} ${token}`).toBeTruthy();
   });
 
   it('keeps the primary text legible (AA) on canvas and cards', () => {

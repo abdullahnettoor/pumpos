@@ -2,7 +2,13 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { DensityTodaySummary, Role, Station } from '@pump/shared';
+import {
+  DEFAULT_TANK_LEVEL_SETTINGS,
+  deriveTankLevel,
+  type DensityTodaySummary,
+  type Role,
+  type Station,
+} from '@pump/shared';
 import type { TankGauge } from '../../lib/home/figures.js';
 
 const mock = vi.hoisted(() => ({
@@ -75,6 +81,11 @@ const station = {
   },
 } as unknown as Station;
 
+const tankLevel = deriveTankLevel(
+  { capacity: 20_000, currentVolume: 12_400, daysOfCover: 12.4 },
+  DEFAULT_TANK_LEVEL_SETTINGS,
+);
+
 const tank: TankGauge = {
   id: 't1',
   title: 'MS',
@@ -89,6 +100,9 @@ const tank: TankGauge = {
   detail: 'of 20,000 L · 62%',
   cover: '12.4 days',
   waitingOnDecantation: false,
+  fuelColor: 'petrol',
+  unit: 'L',
+  tankLevel,
 };
 
 const navRef: { current: ReturnType<typeof useNav> | null } = { current: null };
@@ -195,11 +209,13 @@ afterEach(cleanup);
 
 describe('TankDetailPage', () => {
   it('shows full tank summary with capacity, product badge, density status and filtered decantations with formatted dates', () => {
-    mount('Owner');
+    const { container } = mount('Owner');
+    expect(container.querySelector('[data-fuel="petrol"]')).toBeTruthy();
+    expect(container.querySelector('.pump-tank-wave-front')).toBeTruthy();
     expect(screen.getByText('Petrol · MS')).toBeTruthy();
     expect(screen.getByText('12,400 L')).toBeTruthy();
     expect(screen.getByText('of 20,000 L · 62%')).toBeTruthy();
-    expect(screen.getByText('Cover · 12.4 days')).toBeTruthy();
+    expect(screen.getByLabelText('Tank summary').textContent).toContain('12.4 days cover');
     expect(screen.getByText('Recorded today')).toBeTruthy();
     expect(screen.getByText('750.3')).toBeTruthy();
     // Only decantations involving Tank 1 appear, formatted with businessDateLabel (never raw YYYY-MM-DD).

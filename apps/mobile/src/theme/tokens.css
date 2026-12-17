@@ -79,6 +79,20 @@
   --chart-5: #b5476e;
   --chart-6: #6b747d;
 
+  /* Fuel color tokens (PumpOS-tuned Nozzle palette — #815) */
+  --fuel-petrol: #c06c22;
+  --fuel-petrol-rgb: 192, 108, 34;
+  --fuel-diesel: #2e5e88;
+  --fuel-diesel-rgb: 46, 94, 136;
+  --fuel-premium: #7a5cb0;
+  --fuel-premium-rgb: 122, 92, 176;
+  --fuel-cng: #1f6a53;
+  --fuel-cng-rgb: 31, 106, 83;
+  --fuel-other-1: #b5476e;
+  --fuel-other-1-rgb: 181, 71, 110;
+  --fuel-other-2: #4f8a2e;
+  --fuel-other-2-rgb: 79, 138, 46;
+
   --good-soft: #e8f4ee; /* success-bg */
   --good-line: #c5e2d3;
   --bad-soft: #f8e3e0; /* danger-bg */
@@ -129,6 +143,20 @@
   --chart-4: #92c96b;
   --chart-5: #e783a6;
   --chart-6: #9aa7b0;
+
+  /* Fuel color tokens (dark — #815) */
+  --fuel-petrol: #e0954b;
+  --fuel-petrol-rgb: 224, 149, 75;
+  --fuel-diesel: #5ca4e6;
+  --fuel-diesel-rgb: 92, 164, 230;
+  --fuel-premium: #ab94e6;
+  --fuel-premium-rgb: 171, 148, 230;
+  --fuel-cng: #2fd18d;
+  --fuel-cng-rgb: 47, 209, 141;
+  --fuel-other-1: #e783a6;
+  --fuel-other-1-rgb: 231, 131, 166;
+  --fuel-other-2: #92c96b;
+  --fuel-other-2-rgb: 146, 201, 107;
 
   --good-soft: #10241b;
   --good-line: #1d4733;

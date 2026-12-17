@@ -24,7 +24,6 @@
     "pump-ds/meter/MeterRow.tsx": 1,
     "pump-ds/shell/TopBar.tsx": 1,
     "pump-ds/skeleton/Skeleton.tsx": 1,
-    "pump-ds/tank-gauge/TankGauge.tsx": 2,
     "quick-entry/QuickEntryHost.tsx": 2,
     "services/reports/attendantReportDoc.tsx": 7,
     "services/reports/decantationDoc.tsx": 1,
