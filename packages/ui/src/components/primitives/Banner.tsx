@@ -74,10 +74,6 @@ export const Banner: React.FC<BannerProps> = ({
   if (dismissed) return null;
 
   const showIcon = icon !== null;
-  // Actions get their own row under the message: the message keeps the full
-  // width and the buttons keep their size, instead of the two squeezing each
-  // other on one row (the 360px update notice crushed its title to a few
-  // characters per line). A dismissible-only banner keeps its × inline.
   const hasActions = Boolean(actions) || Boolean(actionLabel && onAction);
 
   return (
