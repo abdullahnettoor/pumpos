@@ -71,6 +71,9 @@ export interface TankGauge {
   /** Product code (MS, HSD), else the product name. */
   title: string;
   tankName: string;
+  productId: string;
+  productName: string;
+  productCode: string;
   /** Percent of capacity; above 100 for book stock over capacity; null without a capacity. */
   pct: number | null;
   /** Tube fill, 0–100. */
@@ -110,6 +113,9 @@ export function deriveTanks(
       id: String(t.id),
       title: String(t.productCode || t.productName || t.name),
       tankName: String(t.name ?? ''),
+      productId: String(t.productId ?? ''),
+      productName: String(t.productName || t.productCode || t.name || ''),
+      productCode: String(t.productCode ?? ''),
       pct: level.pct,
       fill: level.fill,
       level: level.tone,

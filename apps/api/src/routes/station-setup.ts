@@ -12,6 +12,7 @@ import {
   canWriteStationSetup,
   canEditMemberPermissions,
   CUSTOM_PERMISSIONS_CAPABILITY,
+  hasOrganizationWideStationAccess,
   isAuthorizedForStation,
   normalizeIndianMobile,
   OnboardingDraft,
@@ -717,6 +718,37 @@ async function loadTargetStationIds(db: DbClient, userId: string): Promise<strin
   return rows.map((r) => r.stationId);
 }
 
+/** Whether the organization has at least one active station to assign. */
+async function orgHasStations(db: DbExecutor, organizationId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: schema.stations.id })
+    .from(schema.stations)
+    .where(
+      and(eq(schema.stations.organizationId, organizationId), eq(schema.stations.isActive, true)),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
+/** True when a non-Owner has no stations in an organization that has active stations. */
+async function missingRequiredStations(
+  db: DbExecutor,
+  organizationId: string,
+  role: Role,
+  stationIds: readonly string[],
+): Promise<boolean> {
+  if (hasOrganizationWideStationAccess({ role }) || stationIds.length > 0) return false;
+  return orgHasStations(db, organizationId);
+}
+
+const MISSING_STATION_ERROR = {
+  success: false as const,
+  error: {
+    code: 'VALIDATION_ERROR',
+    message: 'Non-Owner team members must be assigned to at least one station',
+  },
+};
+
 stationSetupRouter.post(
   '/users',
   writePolicyGuard('POST /setup/users'),
@@ -732,7 +764,8 @@ stationSetupRouter.post(
     }
     const body = c.req.valid('json');
     const targetRole: Role = body.role ?? 'Staff';
-    if (!canActOnTarget(user, targetRole, body.stationIds ?? [])) {
+    const requestedStationIds = body.stationIds ?? [];
+    if (!canActOnTarget(user, targetRole, requestedStationIds)) {
       return c.json(
         {
           success: false,
@@ -746,6 +779,9 @@ stationSetupRouter.post(
     }
 
     const db = c.var.db;
+    if (await missingRequiredStations(db, user.organizationId, targetRole, requestedStationIds)) {
+      return c.json(MISSING_STATION_ERROR, 400);
+    }
     const wantsLogin = !!body.enableAppAccess;
 
     // Compute identity: an email identity uses the real email; a phone identity
@@ -870,11 +906,19 @@ stationSetupRouter.put(
     const currentStationIds = await loadTargetStationIds(c.var.db, id);
     const requestedStationIds: string[] = Array.isArray(body.stationIds) ? body.stationIds : [];
     const scope = [...new Set([...currentStationIds, ...requestedStationIds])];
-    if (!canActOnTarget(user, body.role ?? target.role, scope)) {
+    const nextRole: Role = body.role ?? target.role;
+    if (!canActOnTarget(user, nextRole, scope)) {
       return c.json(
         { success: false, error: { code: 'FORBIDDEN', message: 'Not allowed to edit this user' } },
         403,
       );
+    }
+    const nextStationIds = Array.isArray(body.stationIds) ? body.stationIds : currentStationIds;
+    if (
+      (Array.isArray(body.stationIds) || body.role !== undefined) &&
+      (await missingRequiredStations(c.var.db, user.organizationId, nextRole, nextStationIds))
+    ) {
+      return c.json(MISSING_STATION_ERROR, 400);
     }
     // The update, the Permission-change reset on a Role change, and their
     // events commit together. Setting a member with a login back to ACTIVE

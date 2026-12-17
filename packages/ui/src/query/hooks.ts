@@ -1208,7 +1208,7 @@ export function useShiftSummaries(stationId: string | null | undefined, options?
 type ShiftSummaryPageRow = { generatedAt?: string | null };
 
 /** Summaries per page of the closed-Shift history. */
-export const SHIFT_SUMMARY_PAGE_SIZE = 50;
+export const SHIFT_SUMMARY_PAGE_SIZE = 20;
 
 /**
  * Closed-Shift history, newest first, one cursor page at a time (the cursor is the

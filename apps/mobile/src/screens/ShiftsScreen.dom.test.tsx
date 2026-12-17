@@ -297,9 +297,14 @@ describe('Shifts tab: live Shift', () => {
 });
 
 describe('Shifts tab: history', () => {
-  it('groups closed Shifts by Shift Business Date, newest first, with each day total', () => {
+  it('shows today by default and collapses earlier days behind "Previous days"', () => {
     mount();
     const today = screen.getByRole('region', { name: 'Today · Fri, 9 Oct' });
+    expect(within(today).getAllByText('₹2,13,200')).toHaveLength(2); // day total + the row
+    // Yesterday is collapsed behind "Previous days" by default.
+    expect(screen.queryByRole('region', { name: 'Thu, 8 Oct' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous days' }));
+
     const yesterday = screen.getByRole('region', { name: 'Thu, 8 Oct' });
     expect(
       screen
@@ -307,7 +312,6 @@ describe('Shifts tab: history', () => {
         .map((r) => r.getAttribute('aria-label'))
         .filter((l) => l !== 'Live shift'),
     ).toEqual(['Today · Fri, 9 Oct', 'Thu, 8 Oct']);
-    expect(within(today).getAllByText('₹2,13,200')).toHaveLength(2); // day total + the row
     // Shift 2 opened on the 9th (3:30 am IST) but sits under the 8th, above Shift 1.
     expect(
       within(yesterday)
@@ -317,11 +321,25 @@ describe('Shifts tab: history', () => {
     expect(within(yesterday).getByText('₹4,65,540')).toBeTruthy();
   });
 
+  it('includes the live shift business day by default when it is an earlier unclosed day', () => {
+    feed.status = {
+      activeShift: {
+        ...(feed.status as { activeShift: Record<string, unknown> }).activeShift,
+        businessDate: '2026-10-08',
+      },
+    };
+    mount();
+    expect(screen.getByRole('region', { name: 'Today · Fri, 9 Oct' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Thu, 8 Oct' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Previous days' })).toBeNull();
+  });
+
   it('shows each row with its window, sales and variance badge', () => {
     mount();
     const today = screen.getByRole('region', { name: 'Today · Fri, 9 Oct' });
     expect(within(today).getByText('6:00 am – 1:52 pm')).toBeTruthy();
     expect(within(today).getByText('Attendants −₹340')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous days' }));
     const yesterday = screen.getByRole('region', { name: 'Thu, 8 Oct' });
     expect(within(yesterday).getByText('Balanced')).toBeTruthy();
     expect(within(yesterday).getByText('Office count +₹120')).toBeTruthy();
@@ -338,7 +356,7 @@ describe('Shifts tab: history', () => {
     expect(screen.getByText('No closed shifts yet.')).toBeTruthy();
   });
 
-  it('pages older days in', () => {
+  it('reveals 10 earlier days on "Previous days" and pages the rest with "Show older days"', () => {
     feed.summaries = Array.from({ length: 12 }, (_, i) =>
       row(
         `s${i}`,
@@ -350,6 +368,9 @@ describe('Shifts tab: history', () => {
       ),
     );
     mount();
+    expect(screen.queryByRole('region', { name: /20 Sep/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous days' }));
+    expect(screen.getByRole('region', { name: /20 Sep/ })).toBeTruthy();
     expect(screen.queryByRole('region', { name: /10 Sep/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show older days' }));
     expect(screen.getByRole('region', { name: /10 Sep/ })).toBeTruthy();
@@ -364,13 +385,14 @@ describe('Shifts tab: history beyond the first page', () => {
       return row(`d${i}`, d, 1, `${d}T02:00:00Z`, `${d}T10:00:00Z`, closedSnapshot());
     });
 
-  it('fetches further pages for "Show older days", never showing a half-loaded day', () => {
+  it('fetches further pages for "Previous days" / "Show older days", never showing a half-loaded day', () => {
     feed.summaries = dayRows(25);
     feed.pageSize = 8; // 8 of 25 days per fetch
     mount();
-    // The oldest loaded day (23 Sep) may be cut off by the page, so it is held back.
+    // Collapsed until the operator asks for previous days.
+    expect(screen.queryByRole('region', { name: /24 Sep/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous days' }));
     expect(screen.getByRole('region', { name: /24 Sep/ })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: /23 Sep/ })).toBeNull();
     for (let guard = 0; guard < 6; guard++) {
       const more = screen.queryByRole('button', { name: 'Show older days' });
       if (!more) break;

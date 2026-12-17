@@ -577,31 +577,40 @@ describe('Home: tanks, money, removed sections', () => {
     const { container } = renderHome();
     const level = (title: string) =>
       screen.getByText(title).closest('[data-level]')!.getAttribute('data-level');
-    expect(level('MS')).toBe('ok'); // 62%
-    expect(level('HSD')).toBe('critical'); // 18%
-    expect(level('XP95')).toBe('low'); // 35%
+    expect(level('Tank 1')).toBe('ok'); // 62%
+    expect(level('Tank 2')).toBe('critical'); // 18%
+    expect(level('Tank 3')).toBe('low'); // 35%
     expect(container.querySelectorAll('[data-level]')).toHaveLength(3);
-    // Stock leads, its capacity line under it (#609).
+    // Stock leads with percentage under it; capacity & product code live in Tank Detail.
     expect(screen.getByText('18%')).toBeTruthy();
     expect(screen.getByText('12,400 L', { exact: false })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Density ›' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Tanker arrived' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Decantations ›' })).toBeNull();
+  });
+
+  it('tapping a tank card pushes Tank Detail', () => {
+    renderHome();
+    fireEvent.click(screen.getByRole('button', { name: /Tank 1/ }));
+    expect(nav.depth).toBe(1);
   });
 
   it('colours tank gauges by the station tank levels (#520)', () => {
     renderHome(station({ ...IST, tankLevels: { criticalBelowPct: 20, lowBelowPct: 70 } }));
     const level = (title: string) =>
       screen.getByText(title).closest('[data-level]')!.getAttribute('data-level');
-    expect(level('MS')).toBe('low'); // 62%
-    expect(level('HSD')).toBe('critical'); // 18%
-    expect(level('XP95')).toBe('low'); // 35%
+    expect(level('Tank 1')).toBe('low'); // 62%
+    expect(level('Tank 2')).toBe('critical'); // 18%
+    expect(level('Tank 3')).toBe('low'); // 35%
   });
 
   it('shows days of cover on a gauge, and nothing for a tank without sales history', () => {
     renderHome();
     const gauge = (title: string) => screen.getByText(title).closest('[data-level]') as HTMLElement;
-    expect(within(gauge('HSD')).getByText('0.9 day')).toBeTruthy();
-    expect(within(gauge('MS')).getByText('12.4 days')).toBeTruthy();
-    // XP95 has no daysOfCover (new tank / no sales): no cover line at all.
-    expect(within(gauge('XP95')).queryByText(/day/)).toBeNull();
+    expect(within(gauge('Tank 2')).getByText('0.9 day')).toBeTruthy();
+    expect(within(gauge('Tank 1')).getByText('12.4 days')).toBeTruthy();
+    // Tank 3 (XP95) has no daysOfCover (new tank / no sales): no cover line at all.
+    expect(within(gauge('Tank 3')).queryByText(/day/)).toBeNull();
   });
 
   it('opens Money from Receivable and Payable', () => {

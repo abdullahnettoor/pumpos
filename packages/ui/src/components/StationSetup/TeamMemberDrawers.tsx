@@ -69,18 +69,11 @@ const userFormSchema = z.object({
 type UserFormValues = z.infer<typeof userFormSchema>;
 
 /**
- * The stations a new member starts assigned to (#299): the station the operator
- * is working in, or the only station when the organization has just one. The
- * operator can still uncheck it and save with none.
+ * The stations a new member starts assigned to: all assignable stations are
+ * pre-selected by default so the operator only unchecks stations to exclude.
  */
-export function defaultNewMemberStationIds(
-  stations: { id: string }[],
-  currentStationId?: string | null,
-): string[] {
-  if (currentStationId && stations.some((s) => s.id === currentStationId)) {
-    return [currentStationId];
-  }
-  return stations.length === 1 ? [stations[0].id] : [];
+export function defaultNewMemberStationIds(stations: { id: string }[]): string[] {
+  return stations.map((s) => s.id);
 }
 
 /**
@@ -164,7 +157,6 @@ export const MemberDrawer: React.FC<MemberDrawerProps> = ({
   isOpen,
   editingUser,
   credentials: shownCredentials = null,
-  currentStationId = null,
   onClose,
 }) => {
   const toast = useToast();
@@ -181,10 +173,9 @@ export const MemberDrawer: React.FC<MemberDrawerProps> = ({
   // submitted payload, which previously left new members with no station
   // assignments and could mis-detect the identity type.
   const [stationIds, setStationIds] = useState<string[]>(() =>
-    editingUser
-      ? (editingUser.stationIds ?? [])
-      : defaultNewMemberStationIds(stations, currentStationId),
+    editingUser ? (editingUser.stationIds ?? []) : defaultNewMemberStationIds(stations),
   );
+  const [stationError, setStationError] = useState<string | null>(null);
   const [identityType, setIdentityType] = useState<LoginIdentityType>(
     editingUser?.email ? 'Email' : 'Phone',
   );
@@ -222,6 +213,7 @@ export const MemberDrawer: React.FC<MemberDrawerProps> = ({
   const watchEnableAppAccess = watch('enableAppAccess');
   const watchRole = watch('role');
   const watchPassword = watch('password') || '';
+  const effectiveWatchRole: Role = watchEnableAppAccess ? watchRole : 'Staff';
 
   const onSubmit = async (values: UserFormValues) => {
     const wantsLogin = !!values.enableAppAccess;
@@ -253,6 +245,17 @@ export const MemberDrawer: React.FC<MemberDrawerProps> = ({
       }
     }
 
+    const effectiveRole: Role = wantsLogin ? values.role : 'Staff';
+    if (
+      !hasOrganizationWideStationAccess({ role: effectiveRole }) &&
+      stations.length > 0 &&
+      stationIds.length === 0
+    ) {
+      setStationError('Select at least one station.');
+      return;
+    }
+    setStationError(null);
+
     const payload: MemberPayload = {
       fullName: values.fullName,
       // For a phone identity we deliberately clear email so the server uses
@@ -261,8 +264,8 @@ export const MemberDrawer: React.FC<MemberDrawerProps> = ({
       // One stored spelling, +91XXXXXXXXXX; the server normalizes too (#300).
       phone: normalizeIndianMobile(values.phone) ?? null,
       status: values.status,
-      role: wantsLogin ? values.role : 'Staff',
-      stationIds,
+      role: effectiveRole,
+      stationIds: hasOrganizationWideStationAccess({ role: effectiveRole }) ? [] : stationIds,
     };
     if (!editingUser && wantsLogin) {
       payload.enableAppAccess = true;
@@ -352,10 +355,13 @@ export const MemberDrawer: React.FC<MemberDrawerProps> = ({
   const offerAppAccess =
     !!editingUser && editingUser.hasLogin === false && canGiveAppAccess(editingUser, stations);
 
-  const toggleStation = (stationId: string, checked: boolean) =>
-    setStationIds((prev) =>
-      checked ? [...prev, stationId] : prev.filter((id) => id !== stationId),
-    );
+  const toggleStation = (stationId: string, checked: boolean) => {
+    setStationIds((prev) => {
+      const next = checked ? [...prev, stationId] : prev.filter((id) => id !== stationId);
+      if (next.length > 0) setStationError(null);
+      return next;
+    });
+  };
 
   return (
     <Drawer
@@ -428,7 +434,7 @@ export const MemberDrawer: React.FC<MemberDrawerProps> = ({
               </Field>
             )}
 
-            {!hasOrganizationWideStationAccess({ role: watchRole }) && (
+            {!hasOrganizationWideStationAccess({ role: effectiveWatchRole }) && (
               <div
                 role="group"
                 aria-labelledby="team-assign-stations"
@@ -445,6 +451,11 @@ export const MemberDrawer: React.FC<MemberDrawerProps> = ({
                     onChange={(e) => toggleStation(s.id, e.target.checked)}
                   />
                 ))}
+                {stationError && (
+                  <p role="alert" className="field-error m-0">
+                    {stationError}
+                  </p>
+                )}
               </div>
             )}
 

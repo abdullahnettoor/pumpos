@@ -22,6 +22,8 @@ type Member = { id: string; role: string; status: string };
 const state = {
   members: [] as Member[],
   targetId: OTHER,
+  hasStations: true,
+  targetStationIds: ['s1'] as string[],
   userWrites: [] as Array<Record<string, any>>,
   adminCalls: [] as string[],
 };
@@ -53,7 +55,8 @@ function selectFrom(table: unknown): unknown[] {
       },
     ];
   }
-  if (table === schema.stations) return [{ value: 1, logins: 0 }];
+  if (table === schema.stations)
+    return state.hasStations ? [{ id: 's1', value: 1, logins: 0 }] : [];
   if (table === schema.users) {
     // findById takes the first row, so the target leads; the list sees all.
     const rows = [...state.members].sort(
@@ -70,7 +73,8 @@ function selectFrom(table: unknown): unknown[] {
       updatedAt: dateOf,
     }));
   }
-  if (table === schema.userStationAssignments) return [{ stationId: 's1', userId: state.targetId }];
+  if (table === schema.userStationAssignments)
+    return state.targetStationIds.map((stationId) => ({ stationId, userId: state.targetId }));
   return [];
 }
 
@@ -160,7 +164,14 @@ function setup(target: Member, others: Member[] = []) {
 }
 
 beforeEach(() => {
-  Object.assign(state, { members: [], targetId: OTHER, userWrites: [], adminCalls: [] });
+  Object.assign(state, {
+    members: [],
+    targetId: OTHER,
+    hasStations: true,
+    targetStationIds: ['s1'],
+    userWrites: [],
+    adminCalls: [],
+  });
 });
 
 describe('self-targeted changes (#443)', () => {
@@ -234,5 +245,56 @@ describe('other members are unaffected (#443)', () => {
     ).toBe(200);
     setup({ id: OTHER, role: 'Manager', status: 'INACTIVE' });
     expect((await call('POST', `/${OTHER}/reactivate`)).status).toBe(200);
+  });
+});
+
+describe('non-Owner station assignment requirement', () => {
+  it('rejects POST /setup/users with empty stationIds for non-Owner when org has stations', async () => {
+    setup({ id: OTHER, role: 'Staff', status: 'ACTIVE' });
+    const res = await call('POST', '', {
+      fullName: 'Ravi Kumar',
+      role: 'Staff',
+      stationIds: [],
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('allows POST /setup/users with empty stationIds for Owner or when org has no stations', async () => {
+    setup({ id: OTHER, role: 'Owner', status: 'ACTIVE' });
+    const ownerRes = await call('POST', '', {
+      fullName: 'Co Owner',
+      role: 'Owner',
+      stationIds: [],
+    });
+    expect(ownerRes.status).toBe(200);
+
+    state.hasStations = false;
+    const staffNoStationsRes = await call('POST', '', {
+      fullName: 'Early Staff',
+      role: 'Staff',
+      stationIds: [],
+    });
+    expect(staffNoStationsRes.status).toBe(200);
+  });
+
+  it('rejects PUT /setup/users/:id clearing stationIds for non-Owner when org has stations', async () => {
+    setup({ id: OTHER, role: 'Manager', status: 'ACTIVE' });
+    const res = await call('PUT', `/${OTHER}`, {
+      role: 'Manager',
+      stationIds: [],
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(state.userWrites).toEqual([]);
+  });
+
+  it('rejects PUT /setup/users/:id demoting a 0-station Owner to non-Owner without passing stationIds', async () => {
+    setup({ id: OTHER, role: 'Owner', status: 'ACTIVE' });
+    state.targetStationIds = [];
+    const res = await call('PUT', `/${OTHER}`, { role: 'Manager' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(state.userWrites).toEqual([]);
   });
 });

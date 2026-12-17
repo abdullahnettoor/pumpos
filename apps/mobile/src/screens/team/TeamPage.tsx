@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { useNav } from '../../shell/nav.js';
-import { useShell } from '../../shell/context.js';
 import {
   isInactive,
   memberStatus,
@@ -44,7 +43,6 @@ const MemberRow: React.FC<{
  * Manager is offered only what they may give (see `lib/team/permissions.ts`).
  */
 export const TeamPage: React.FC = () => {
-  const { station } = useShell();
   const { actor, members, stations, onShift, writeAccess, isLoading, isError, refetch } =
     useTeamData();
   const [adding, setAdding] = useState(false);
@@ -134,7 +132,6 @@ export const TeamPage: React.FC = () => {
           onClose={() => setAdding(false)}
           actor={actor}
           stations={assignableStations(actor, stations)}
-          currentStationId={station?.id}
         />
       )}
     </DetailPage>

@@ -241,4 +241,17 @@ describe('Density register', () => {
     fireEvent.change(filter, { target: { value: '' } });
     expect(screen.getByText('Diesel')).toBeTruthy();
   });
+
+  it('gives .hit-44 buttons explicit visible heights so they never collapse vertically', () => {
+    renderPage();
+    expect(screen.getByRole('button', { name: 'Record density' }).className).toMatch(/\bh-9\b/);
+    expect(screen.getByRole('button', { name: 'Add reading' }).className).toMatch(/\bh-9\b/);
+    fireEvent.click(screen.getByRole('button', { name: 'Record density' }));
+    const sheet = screen.getByRole('dialog', { name: 'Record density' });
+    expect(within(sheet).getByRole('button', { name: 'Save reading' }).className).toMatch(
+      /\bh-11\b/,
+    );
+    expect(within(sheet).getByRole('button', { name: 'Morning' }).className).toMatch(/\bh-10\b/);
+    expect(within(sheet).getByRole('button', { name: 'Ad-hoc' }).className).toMatch(/\bh-10\b/);
+  });
 });
