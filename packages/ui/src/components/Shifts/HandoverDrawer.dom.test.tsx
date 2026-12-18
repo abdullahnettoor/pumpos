@@ -721,4 +721,37 @@ describe('HandoverDrawer', () => {
     fireEvent.keyDown(tip, { key: 'Escape' });
     expect(screen.queryByRole('tooltip')).toBeNull();
   });
+
+  it('keeps focus on nozzle closing reading input while typing and backspacing', () => {
+    renderWithProviders(
+      <HandoverDrawer {...baseProps({ nozzles: [nozzle(NOZZLE_A), nozzle(NOZZLE_B)] })} />,
+    );
+    // Probe H3: input outside InteractiveTable
+    const cashInput = input('cashHandedOver');
+    cashInput.focus();
+    fireEvent.change(cashInput, { target: { value: '500' } });
+    expect(cashInput.isConnected).toBe(true);
+    expect(document.activeElement).toBe(cashInput);
+
+    // Probe H1 & H4: valid value inside InteractiveTable (invalid stays false)
+    const closingInput = input(`nozzleReadings.${NOZZLE_A}`);
+    closingInput.focus();
+    expect(document.activeElement).toBe(closingInput);
+
+    fireEvent.change(closingInput, { target: { value: '1005' } });
+    expect(closingInput.isConnected).toBe(true);
+    expect(document.activeElement).toBe(closingInput);
+
+    // Probe invalid value (backspace below opening)
+    fireEvent.change(closingInput, { target: { value: '100' } });
+    expect(closingInput.isConnected).toBe(true);
+    expect(document.activeElement).toBe(closingInput);
+
+    // Probe testing input inside InteractiveTable
+    const testingInput = input(`nozzleTesting.${NOZZLE_A}`);
+    testingInput.focus();
+    fireEvent.change(testingInput, { target: { value: '2' } });
+    expect(testingInput.isConnected).toBe(true);
+    expect(document.activeElement).toBe(testingInput);
+  });
 });

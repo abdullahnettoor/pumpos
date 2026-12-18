@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import type { ColumnDef } from '@tanstack/react-table';
+import type { CellContext, ColumnDef, HeaderContext, RowData } from '@tanstack/react-table';
 import { DataTable, type DataTableProps } from '../../components/primitives/DataTable.js';
 import {
   columnClass,
@@ -10,6 +10,15 @@ import {
   type TableColumn,
   type TotalRow,
 } from './columns.js';
+
+declare module '@tanstack/react-table' {
+  interface ColumnMeta<TData extends RowData, TValue> {
+    /** Source `TableColumn` read by the stable `TableCell` renderer. */
+    tableColumn?: TableColumn<TData>;
+    /** Pre-computed total cell read by the stable `TableFooter` renderer. */
+    tableFooter?: React.ReactNode;
+  }
+}
 
 export interface InteractiveTableProps<T> extends Omit<
   DataTableProps<T>,
@@ -23,6 +32,24 @@ export interface InteractiveTableProps<T> extends Omit<
   totalRow?: TotalRow;
 }
 
+/**
+ * Stable component references for TanStack Table's `flexRender`.
+ *
+ * `flexRender` mounts function `cell` / `footer` renderers via
+ * `React.createElement(fn, ctx)`. Creating a fresh closure per column inside
+ * `toColumnDefs` gives React a new component type whenever `columns`, `rows`,
+ * or `totalRow` changes — unmounting and remounting every cell (and dropping
+ * focus from any `<input>` inside a cell on every keystroke).
+ */
+function TableCell<T>({ cell, row }: CellContext<T, unknown>) {
+  const col = cell.column.columnDef.meta?.tableColumn;
+  return col ? renderCell(col, row.original, 'interactive') : null;
+}
+
+function TableFooter<T>({ header }: HeaderContext<T, unknown>) {
+  return header.column.columnDef.meta?.tableFooter ?? null;
+}
+
 function toColumnDefs<T>(
   columns: TableColumn<T>[],
   totals: React.ReactNode[] | null,
@@ -31,8 +58,8 @@ function toColumnDefs<T>(
     id: col.id,
     header: col.header,
     accessorFn: (row: T) => sortValue(col, row),
-    cell: ({ row }) => renderCell(col, row.original, 'interactive'),
-    footer: totals ? () => totals[i] : undefined,
+    cell: TableCell,
+    footer: totals ? TableFooter : undefined,
     enableSorting: col.sortable !== false,
     sortDescFirst: false,
     sortUndefined: 'last',
@@ -40,6 +67,8 @@ function toColumnDefs<T>(
       className: columnClass(col),
       headerClassName: headerClass(col),
       width: col.width,
+      tableColumn: col,
+      tableFooter: totals ? totals[i] : undefined,
     },
   }));
 }

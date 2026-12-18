@@ -533,3 +533,48 @@ describe('mono weight in totals and emphasis (#701)', () => {
     expect(money.className).not.toContain('font-semibold');
   });
 });
+
+describe('InteractiveTable cell stability', () => {
+  it('keeps input DOM nodes mounted and focused when rows, columns, and totals update on keystroke', () => {
+    type Row = { id: string; label: string; qty: number };
+    function EditableTable() {
+      const [qty, setQty] = React.useState('10');
+      const liveRows: Row[] = [{ id: 'r1', label: 'N-1', qty: Number(qty) || 0 }];
+      const liveColumns: TableColumn<Row>[] = [
+        { id: 'label', header: 'Label', kind: 'text', value: (r) => r.label },
+        {
+          id: 'qty',
+          header: 'Qty',
+          kind: 'qty',
+          value: (r) => r.qty,
+          cell: () => (
+            <input aria-label="N-1 qty" value={qty} onChange={(e) => setQty(e.target.value)} />
+          ),
+        },
+      ];
+      return (
+        <InteractiveTable
+          columns={liveColumns}
+          rows={liveRows}
+          rowKey={(r) => r.id}
+          totalRow={{ label: 'Total', derive: false, values: { qty: Number(qty) || 0 } }}
+        />
+      );
+    }
+
+    render(<EditableTable />);
+    const inputEl = screen.getByLabelText('N-1 qty') as HTMLInputElement;
+    inputEl.focus();
+    expect(document.activeElement).toBe(inputEl);
+
+    fireEvent.change(inputEl, { target: { value: '1' } });
+    expect(inputEl.isConnected).toBe(true);
+    expect(document.activeElement).toBe(inputEl);
+    expect(screen.getByRole('table').querySelector('tfoot')?.textContent).toContain('1.00');
+
+    fireEvent.change(inputEl, { target: { value: '125' } });
+    expect(inputEl.isConnected).toBe(true);
+    expect(document.activeElement).toBe(inputEl);
+    expect(screen.getByRole('table').querySelector('tfoot')?.textContent).toContain('125.00');
+  });
+});

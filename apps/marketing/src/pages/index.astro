@@ -12,16 +12,12 @@ import OfferCta from '../components/home/OfferCta.astro';
 import ShortageCalc from '../components/home/ShortageCalc.astro';
 import MobileCtaBar from '../components/home/MobileCtaBar.astro';
 import ScrollReveal from '../components/home/ScrollReveal.astro';
-import { faqs, plans } from '../data/home';
+import { buildFaqLd, buildSoftwareApplicationLd } from '../seo';
 import '../styles/home.css';
 
 // Structured data so search results can show the FAQ and the plan prices.
-const faqLd = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faqs.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) };
-const appLd = {
-  '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'PumpOS', applicationCategory: 'BusinessApplication', operatingSystem: 'Windows, macOS, Web',
-  description: 'Fuel station management for Indian pump owners: nozzle readings, attendant drawers, stock, credit and the day report.',
-  offers: plans.filter((p) => p.price.monthly !== null).map((p) => ({ '@type': 'Offer', name: p.name, price: p.price.monthly, priceCurrency: 'INR', description: 'Per station per month, excluding GST' })),
-};
+const faqLd = buildFaqLd();
+const appLd = buildSoftwareApplicationLd(Astro.site);
 ---
 <BaseLayout title="PumpOS | Find the shortage today, not next month" description="PumpOS reconciles nozzle readings, cash and dues at day closing. Fuel station management for Indian pump owners. Pilot stations get the first 3 months free on any plan." green>
   <Fragment slot="head"><script type="application/ld+json" set:html={JSON.stringify(faqLd)} /><script type="application/ld+json" set:html={JSON.stringify(appLd)} /></Fragment>
