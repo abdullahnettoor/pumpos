@@ -4,13 +4,15 @@ name: CI
 # branches. Nothing should reach `dev` (preview) or `main` (production) without
 # passing these.
 #
-# Mark `verify` as a REQUIRED status check:
-#   Settings -> Branches -> add a rule for `main` and for `dev`
+# Mark `ci` as the single REQUIRED status check on `dev` and `main`:
+#   Settings -> Branches -> rule for `main` and for `dev`
 #     [x] Require a pull request before merging
-#     [x] Require status checks to pass -> select "verify"
+#     [x] Require status checks to pass -> select "ci"
 #
-# Kept deliberately cheap (one ubuntu job) so it stays fast enough to run on
-# every push.
+# Path filtering skips untouched heavy jobs (like Postgres integration tests on
+# docs or UI-only PRs), while the `ci` rollup gate guarantees every job that ran
+# succeeded and every push to `dev`/`main` (plus `dev` -> `main` release PRs)
+# runs the full suite.
 
 on:
   pull_request:
@@ -19,13 +21,105 @@ on:
       - main
       - dev
 
+permissions:
+  contents: read
+  pull-requests: read
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  verify:
-    name: verify
+  changes:
+    name: Detect CI changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.resolve.outputs.code }}
+      api_or_db: ${{ steps.resolve.outputs.api_or_db }}
+      db: ${{ steps.resolve.outputs.db }}
+      marketing: ${{ steps.resolve.outputs.marketing }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+
+      - uses: dorny/paths-filter@v4
+        id: filter
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        with:
+          filters: |
+            code:
+              - 'packages/**'
+              - 'apps/api/**'
+              - 'apps/console/**'
+              - 'apps/desktop/**'
+              - 'apps/mobile/**'
+              - 'apps/platform/**'
+              - 'scripts/**'
+              - 'supabase/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'tsconfig*.json'
+              - 'vite.config.ts'
+              - 'vitest.scripts.config.ts'
+              - 'DESIGN.md'
+              - '.github/workflows/ci.yml'
+            api_or_db:
+              - 'apps/api/**'
+              - 'packages/core/**'
+              - 'packages/db/**'
+              - 'packages/shared/**'
+              - 'supabase/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'tsconfig*.json'
+              - 'vite.config.ts'
+              - '.github/workflows/ci.yml'
+            db:
+              - 'packages/db/**'
+              - 'supabase/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - '.github/workflows/ci.yml'
+            marketing:
+              - 'apps/marketing/**'
+              - '.github/workflows/ci.yml'
+
+      - name: Resolve effective triggers
+        id: resolve
+        run: |
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ github.base_ref }}" = "main" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "api_or_db=true" >> "$GITHUB_OUTPUT"
+            echo "db=true" >> "$GITHUB_OUTPUT"
+            echo "marketing=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=${{ steps.filter.outputs.code }}" >> "$GITHUB_OUTPUT"
+            echo "api_or_db=${{ steps.filter.outputs.api_or_db }}" >> "$GITHUB_OUTPUT"
+            echo "db=${{ steps.filter.outputs.db }}" >> "$GITHUB_OUTPUT"
+            echo "marketing=${{ steps.filter.outputs.marketing }}" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Cheap (~20s) and needs no build output, so it runs on every PR including
+  # docs and release notes.
+  format:
+    name: format
+    needs: changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Format (Oxfmt)
+        run: npm run format:check
+
+  # Typecheck + production Vite builds across all workspaces.
+  build:
+    name: build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -45,6 +139,28 @@ jobs:
       - name: Typecheck tests
         run: npm run typecheck:tests
 
+      # Catches breakage the typechecker misses (Vite resolution, bad imports
+      # in non-TS assets) before it reaches a deploy.
+      - name: Build
+        run: npm run build --workspaces --if-present
+
+  # UI unit/DOM tests + style-check ratchet (#517), split into its own runner
+  # because @pump/ui is the largest jsdom suite.
+  test-ui:
+    name: test (ui)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build packages
+        run: npx tsc -b
+
       # Style-check ratchet over packages/ui/src (#517): dead classes, undefined
       # CSS variables, raw colours, default-palette classes and mismatched
       # fill/text pairs. A file may not gain violations, and a fixed one must
@@ -53,19 +169,55 @@ jobs:
       - name: Style check (packages/ui)
         run: npm run test:classes -w @pump/ui
 
-      - name: Test
-        run: npm run test --workspaces --if-present -- --exclude '**/classGuard.test.ts'
+      - name: Test (@pump/ui)
+        run: npm run test -w @pump/ui -- --exclude '**/classGuard.test.ts'
+
+  test-apps:
+    name: test (apps)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build packages
+        run: npx tsc -b
+      - name: Test (apps)
+        run: >-
+          npm run test
+          -w apps-api
+          -w apps-console
+          -w apps-desktop
+          -w apps-mobile
+          -w apps-platform
+          --if-present
+
+  test-packages:
+    name: test (packages + scripts)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build packages
+        run: npx tsc -b
+      - name: Test (packages)
+        run: npm run test -w @pump/shared -w @pump/db -w @pump/core --if-present
 
       # `scripts/` is not a workspace, so the line above skips it. These are the
       # lint-ratchet guards; an untested guard that quietly stops working puts
       # the count back to meaning nothing, which is the whole point of #75/#78.
       - name: Test guard scripts
         run: npm run test:scripts
-
-      # Catches breakage the typechecker misses (Vite resolution, bad imports
-      # in non-TS assets) before it reaches a deploy.
-      - name: Build
-        run: npm run build --workspaces --if-present
 
   # Guarantees only a real database can make: partial unique indexes, CHECK
   # constraints, RLS denial for tenant roles, and `SELECT ... FOR UPDATE`
@@ -76,6 +228,8 @@ jobs:
   # and because a database failure should never read as a unit-test failure.
   integration:
     name: integration (postgres)
+    needs: changes
+    if: needs.changes.outputs.api_or_db == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -124,6 +278,8 @@ jobs:
   #                       RLS (the preview DB served every table to anon)
   migrations:
     name: migrations (single source)
+    needs: changes
+    if: needs.changes.outputs.db == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -181,10 +337,6 @@ jobs:
   # Separate job so a lint failure is instantly distinguishable from a broken
   # test, and so lint problems never mask a real regression.
   #
-  # Formatting is Oxfmt's (`fmt` block in vite.config.ts), and it is absolute:
-  # `format:check` fails on any unformatted file. Run `npm run format` to fix.
-  # The lint config carries no stylistic rules, so the two tools never disagree.
-  #
   # Linting is Oxlint's (`lint` block in vite.config.ts). Error-level rules fail
   # the build; warnings never do. Oxlint has no suppressions file, so known
   # exceptions are reviewed per-file overrides in that `lint` block.
@@ -194,6 +346,8 @@ jobs:
   #     one reviews them. That is what happened in #75.
   lint:
     name: lint
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -203,15 +357,11 @@ jobs:
           cache: npm
       - run: npm ci
 
-      # Cheap and needs no build output, so it runs first and fails fast.
-      - name: Format (Oxfmt)
-        run: npm run format:check
-
       # Type-aware rules need the declaration output of the workspace packages.
       - name: Build types
         run: npx tsc -b
 
-      # Runs the inline-disable check first; see the note above.
+      # Runs format check, guard scripts, and type-aware Oxlint.
       - name: Lint (Oxlint)
         run: npm run lint
 
@@ -220,36 +370,23 @@ jobs:
   # config (apps/marketing/vite.config.ts) for the same reason.
   marketing:
     name: marketing
+    needs: changes
+    if: needs.changes.outputs.marketing == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - uses: dorny/paths-filter@v4
-        id: changes
-        with:
-          base: ${{ github.event_name == 'push' && github.event.before || '' }}
-          filters: |
-            affected:
-              - 'apps/marketing/**'
-              - '.github/workflows/ci.yml'
-
       - uses: actions/setup-node@v7
-        if: steps.changes.outputs.affected == 'true'
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: apps/marketing/package-lock.json
       - run: npm ci
-        if: steps.changes.outputs.affected == 'true'
         working-directory: apps/marketing
       - run: npm run lint
-        if: steps.changes.outputs.affected == 'true'
         working-directory: apps/marketing
       - run: npm test
-        if: steps.changes.outputs.affected == 'true'
         working-directory: apps/marketing
       - run: npm run build
-        if: steps.changes.outputs.affected == 'true'
         working-directory: apps/marketing
         # Builds scheduled posts too, so their links are checked before they go live.
         env:
@@ -257,11 +394,39 @@ jobs:
       # After the build: tsc needs the astro:content types it generates.
       - name: Typecheck
         run: npm run typecheck
-        if: steps.changes.outputs.affected == 'true'
         working-directory: apps/marketing
       - run: npm run check:links
-        if: steps.changes.outputs.affected == 'true'
         working-directory: apps/marketing
-      - name: Not affected
-        if: steps.changes.outputs.affected != 'true'
-        run: echo "Marketing files did not change; required check passes without rebuilding."
+
+  # Single required status check for branch protection on `dev` and `main`.
+  # Passes only when every upstream job either succeeded or was legitimately
+  # skipped by `changes`.
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    if: always()
+    needs:
+      - changes
+      - format
+      - build
+      - test-ui
+      - test-apps
+      - test-packages
+      - lint
+      - integration
+      - migrations
+      - marketing
+    steps:
+      - name: Check CI results
+        env:
+          RESULTS: ${{ toJson(needs.*.result) }}
+        run: |
+          node -e '
+            const results = JSON.parse(process.env.RESULTS);
+            const bad = results.filter((r) => r !== "success" && r !== "skipped");
+            if (bad.length > 0) {
+              console.error("One or more CI jobs failed or were cancelled:", results);
+              process.exit(1);
+            }
+            console.log("All CI jobs passed or skipped:", results);
+          '
