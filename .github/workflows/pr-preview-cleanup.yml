@@ -3,16 +3,15 @@ name: PR preview cleanup
 # Tears down the per-PR preview Workers that pr-preview.yml deploys.
 #
 # Two triggers, because neither is enough alone:
-# - `pull_request_target: closed` removes a PR's previews as soon as it closes.
-#   It runs from the base branch's workflow, so unlike `pull_request` it still
-#   fires when the PR has merge conflicts. It never checks out PR code.
+# - `pull_request: closed` removes a PR's previews as soon as it closes or
+#   merges. (GitHub restricts `pull_request_target` on public repos by default.)
 # - A daily sweep deletes any pr-<n>-pumpos-* Worker whose PR is not open.
-#   That catches what no close event reaches: a stacked PR auto-closed because
-#   its base branch was deleted, a deploy that finished after the close, or a
-#   failed delete.
+#   That catches what no close event reaches: a PR closed with merge conflicts,
+#   a stacked PR auto-closed because its base branch was deleted, a deploy that
+#   finished after the close, or a failed delete.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
   schedule:
     - cron: '30 2 * * *'
@@ -31,9 +30,10 @@ jobs:
     name: Remove preview workers
     runs-on: ubuntu-latest
     steps:
-      # Base branch only (the default for pull_request_target): the script is
-      # trusted code, and nothing from the PR is checked out or executed.
+      # Always run the base branch's sweep script (and never fork PR code).
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.base_ref || github.ref }}
       - name: Delete preview Workers
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
