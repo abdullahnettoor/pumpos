@@ -25,7 +25,7 @@ name: PR preview
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
   # One deploy per PR at a time; a new push supersedes an in-flight preview.
@@ -39,6 +39,8 @@ permissions:
 jobs:
   changes:
     name: Detect preview changes
+    # Skip release PRs targeting main (already live on dev preview) and draft PRs.
+    if: github.base_ref != 'main' && !github.event.pull_request.draft
     runs-on: ubuntu-latest
     outputs:
       console: ${{ steps.filter.outputs.console }}
@@ -165,7 +167,12 @@ jobs:
   comment:
     name: Publish preview links
     needs: [changes, console, mobile, marketing]
-    if: always() && needs.changes.result == 'success'
+    if: >-
+      always() &&
+      needs.changes.result == 'success' &&
+      (needs.changes.outputs.console == 'true' ||
+       needs.changes.outputs.mobile == 'true' ||
+       needs.changes.outputs.marketing == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
