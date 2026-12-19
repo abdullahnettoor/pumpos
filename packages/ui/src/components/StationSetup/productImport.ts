@@ -274,10 +274,15 @@ export function parseProductCsv(
     } else if (mapped) {
       warnings.push(`productType "${raw.productType}" mapped to "${productType}"`);
     }
-    const category =
-      raw.category ||
-      (!known && !isReservedProductCategory(raw.productType) && raw.productType) ||
-      null;
+    let category = raw.category || null;
+    if (!category && !known && raw.productType && !isReservedProductCategory(raw.productType)) {
+      // CreateProduct limits categories to 100 characters. Never silently truncate a dealer label.
+      if (raw.productType.length > 100) {
+        warnings.push('category left blank because the label exceeds 100 characters');
+      } else {
+        category = raw.productType;
+      }
+    }
     if (productType !== 'FUEL' && isReservedProductCategory(category)) {
       errors.push(RESERVED_FUEL_CATEGORY_ERROR);
     }

@@ -2,6 +2,17 @@ import { expect, it } from 'vite-plus/test';
 import { RESERVED_FUEL_CATEGORY_ERROR } from '@pump/shared';
 import { normalizeProductType, parseProductCsv } from './productImport.js';
 
+it('warns instead of sending an oversized inferred category', () => {
+  const label = 'x'.repeat(100);
+  const { rows } = parseProductCsv(
+    `name,code,unit,productType\nWax,W,Nos,${label}\nPolish,P,Nos,${label}x`,
+    new Set(),
+  );
+  expect(rows[0].payload).toMatchObject({ category: label });
+  expect(rows[1]).toMatchObject({ errors: [], payload: { productType: 'OTHER', category: null } });
+  expect(rows[1].warnings.join(' ')).toContain('category left blank');
+});
+
 it.each(['code,unit', 'name,unit', 'name,code'])('rejects incomplete headers: %s', (header) => {
   expect(parseProductCsv(`${header}\nWax,W`, new Set())).toEqual({ error: 'columns', rows: [] });
 });

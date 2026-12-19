@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Drawer } from '../Drawer.js';
-import { Button, Chip, Icon, InteractiveTable, type TableColumn } from '../../pump-ds/index.js';
+import { Button, Icon, InteractiveTable, type TableColumn } from '../../pump-ds/index.js';
 import { useToast, withNextStep } from '../primitives/ToastProvider.js';
 import { useRunTask } from '../../utils/runTask.js';
 import { officeSubmitKeys, sendKeyed } from '../../office-records/submitKeys.js';
@@ -50,11 +50,7 @@ const PREVIEW_COLUMNS: TableColumn<ParsedRow>[] = [
     header: 'Type',
     kind: 'text',
     value: (r) => r.productType,
-    cell: (r) => (
-      <Chip tone="neutral" size="md">
-        {r.productType}
-      </Chip>
-    ),
+    cell: (r) => <code>{r.productType}</code>,
   },
   {
     id: 'status',
