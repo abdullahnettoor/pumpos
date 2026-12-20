@@ -342,7 +342,13 @@ describe.skipIf(!CONNECTION)('Insights sales reader against real Postgres', () =
 
   it('totals the previous period over its closed days only', async () => {
     const r = await read(STATION);
-    expect(r.previous).toEqual({ sales: 72000, closedDays: 1, otherSales: 2000 });
+    expect(r.previous).toEqual({
+      sales: 72000,
+      volume: 700,
+      closedDays: 1,
+      draftDays: 0,
+      otherSales: 2000,
+    });
   });
 
   it('includes both ends of the range and excludes the day just outside it', async () => {
@@ -431,9 +437,10 @@ describe.skipIf(!CONNECTION)('Insights sales reader against real Postgres', () =
       previousRange: null,
       days: [],
       previousDays: [],
-      previous: { sales: 0, closedDays: 0, otherSales: 0 },
+      previous: { sales: 0, volume: 0, closedDays: 0, draftDays: 0, otherSales: 0 },
       fuelVolumes: [],
       other: { total: 0, top: null },
+      productBreakdown: [],
       templates: [],
     });
   });
