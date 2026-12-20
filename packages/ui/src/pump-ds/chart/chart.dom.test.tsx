@@ -132,12 +132,16 @@ describe('ChartTooltipContent', () => {
         active
         label="01 Oct"
         format={(value) => `₹${value}`}
-        payload={[{ name: 'Debtors', value: 1200, color: 'var(--color-warning-fg)' }]}
+        payload={[
+          { name: 'Debtors', value: 1200, color: 'var(--color-warning-fg)' },
+          { name: 'Previous', value: 900, color: 'var(--color-ink-faint)' },
+        ]}
       />,
     );
     expect(getByText('Debtors')).toBeTruthy();
     expect(getByText('₹1200')).toBeTruthy();
     expect(container.querySelector('.bg-warning-fg')).toBeTruthy();
+    expect(container.querySelector('.bg-ink-faint')).toBeTruthy();
   });
 });
 
@@ -179,5 +183,40 @@ describe('TrendChart', () => {
 
   it('renders nothing without labels or series', () => {
     expect(render(<TrendChart labels={[]} series={[]} />).container.innerHTML).toBe('');
+  });
+
+  it('supports dashed muted comparison series in line and bar modes', async () => {
+    const { container, getByRole } = render(
+      <TrendChart
+        labels={['01 Oct', '02 Oct']}
+        series={[
+          { name: 'Current', values: [120, 180], tone: 'brand' },
+          { name: 'Comparison', values: [100, 150], tone: 'muted', dashed: true },
+        ]}
+        height={320}
+        aria-label="Sales comparison"
+      />,
+    );
+    await waitFor(() => {
+      const curves = container.querySelectorAll('.recharts-line-curve');
+      expect(curves.length).toBeGreaterThanOrEqual(2);
+      const dashedCurve = Array.from(curves).find(
+        (el) => el.getAttribute('stroke-dasharray') === '4 4',
+      );
+      expect(dashedCurve).toBeTruthy();
+      expect(dashedCurve?.getAttribute('stroke')).toBe('var(--color-ink-faint)');
+    });
+
+    fireEvent.click(getByRole('radio', { name: 'Bar' }));
+    await waitFor(() => {
+      const rects = container.querySelectorAll(
+        '.recharts-bar-rectangle path, .recharts-bar-rectangle rect',
+      );
+      expect(rects.length).toBeGreaterThanOrEqual(4);
+      const mutedRect = Array.from(rects).find(
+        (el) => el.getAttribute('fill') === 'var(--color-ink-faint)',
+      );
+      expect(mutedRect).toBeTruthy();
+    });
   });
 });

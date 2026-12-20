@@ -270,7 +270,7 @@ describe('MoneyCard (Sales so far + 14-day trend)', () => {
     const insightsBtn = screen.getByRole('button', { name: 'Insights ›' });
     expect(insightsBtn).toBeTruthy();
     fireEvent.click(insightsBtn);
-    expect(onNavigate).toHaveBeenCalledWith('/reports');
+    expect(onNavigate).toHaveBeenCalledWith('/insights');
 
     // The chart's geometry (sealed/draft/previous lines, best day) is unit-tested in moneyModel.
     const svg = screen.getByRole('img', { name: /sales trend/i });

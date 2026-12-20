@@ -3,7 +3,7 @@ import { err, ok, validationError } from '../../../kernel/index.js';
 import type { ExecutionContext, Result, UseCase } from '../../../kernel/index.js';
 import { composeAttendantVariance } from './compose.js';
 import type { InsightsAttendantVarianceReader } from './ports.js';
-import { insightsQuerySchema, type InsightsQueryCommand } from './query.js';
+import { insightsQuerySchema, toInsightsRangeQuery, type InsightsQueryCommand } from './query.js';
 
 export interface GetInsightsAttendantVarianceDeps {
   reader: InsightsAttendantVarianceReader;
@@ -36,11 +36,7 @@ export class GetInsightsAttendantVariance implements UseCase<
         }),
       );
     }
-    const rows = await this.deps.reader.read({
-      organizationId: ctx.organizationId,
-      stationId: p.data.stationId,
-      days: p.data.days,
-    });
+    const rows = await this.deps.reader.read(toInsightsRangeQuery(ctx.organizationId, p.data));
     return ok(composeAttendantVariance(rows));
   }
 }

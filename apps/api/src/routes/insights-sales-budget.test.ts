@@ -187,4 +187,91 @@ describe('GET /reports/insights/sales', () => {
     }
     expect(counter.executes).toBe(0);
   });
+
+  it('answers from ONE statement for both a 7-day and a 365-day from/to range', async () => {
+    const counts: number[] = [];
+    for (const query of [
+      `stationId=${STATION}&from=2026-03-04&to=2026-03-10`,
+      `stationId=${STATION}&from=2025-03-11&to=2026-03-10`,
+    ]) {
+      const { db, counter } = makeFakeDb(ROW);
+      const res = await makeApp(db).request(`/reports/insights/sales?${query}`);
+      expect(res.status).toBe(200);
+      expect(counter.selects).toBe(0);
+      counts.push(counter.executes);
+    }
+    expect(counts).toEqual([1, 1]);
+  });
+
+  it('passes explicit compareFrom/compareTo, productId, category and includeDrafts into the single statement', async () => {
+    const { db, statements, counter } = makeFakeDb({
+      ...ROW,
+      days: [
+        { date: '2026-03-04', sales: 1000, volume: 100, draft: false },
+        { date: '2026-03-05', sales: 3000, volume: 300, draft: true },
+      ],
+      product_breakdown: [
+        {
+          productId: 'prod-ms',
+          productCode: 'MS',
+          name: 'Petrol',
+          kind: 'fuel',
+          category: 'FUEL',
+          unit: 'L',
+          revenue: 4000,
+          previousRevenue: 2000,
+          quantity: 40,
+          previousQuantity: 20,
+        },
+      ],
+    });
+    const res = await makeApp(db).request(
+      `/reports/insights/sales?stationId=${STATION}&from=2026-03-04&to=2026-03-10&compareFrom=2025-03-04&compareTo=2025-03-10&includeDrafts=true&productId=prod-ms&category=fuel`,
+    );
+    expect(res.status).toBe(200);
+    expect(counter.executes).toBe(1);
+
+    const { sql: text, params } = new PgDialect().sqlToQuery(statements[0] as any);
+    expect(params).toContain('2026-03-04');
+    expect(params).toContain('2026-03-10');
+    expect(params).toContain('2025-03-04');
+    expect(params).toContain('2025-03-10');
+    expect(params).toContain('prod-ms');
+    expect(params).toContain('FUEL');
+    expect(text).toContain("bd.status IN ('CLOSED', 'OPEN')");
+
+    const body = (await res.json()) as any;
+    expect(body.data.draftDays).toBe(1);
+    expect(body.data.closedDays).toBe(1);
+    expect(body.data.totalVolume).toBe(400);
+    expect(body.data.productBreakdown).toHaveLength(1);
+    expect(body.data.categoryBreakdown).toEqual([
+      {
+        category: 'FUEL',
+        revenue: 4000,
+        previousRevenue: 2000,
+        share: 100,
+        changePct: 100,
+        quantity: 40,
+        previousQuantity: 20,
+      },
+    ]);
+    expect(body.data.dayOfWeek).toHaveLength(7);
+  });
+
+  it('refuses invalid from/to, compareFrom/compareTo, category or includeDrafts before querying', async () => {
+    const { db, counter } = makeFakeDb(ROW);
+    for (const qs of [
+      `stationId=${STATION}&from=2026-03-10&to=2026-03-01`,
+      `stationId=${STATION}&from=2026-03-01`,
+      `stationId=${STATION}&from=2025-01-01&to=2026-01-02`,
+      `stationId=${STATION}&from=2026-03-01&to=2026-03-07&compareFrom=2025-03-01`,
+      `stationId=${STATION}&from=2026-03-01&to=2026-03-07&category=bogus`,
+      `stationId=${STATION}&from=2026-03-01&to=2026-03-07&includeDrafts=maybe`,
+    ]) {
+      const res = await makeApp(db).request(`/reports/insights/sales?${qs}`);
+      expect(res.status).toBe(400);
+    }
+    expect(counter.executes).toBe(0);
+  });
 });

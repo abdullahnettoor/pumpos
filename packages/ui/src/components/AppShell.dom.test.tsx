@@ -230,6 +230,7 @@ describe('AppShell sidebar groups (#540)', () => {
         'Expenses',
         'Income',
         'Insight',
+        'Insights',
         'Reports',
         'Setup',
         'Station',
@@ -244,9 +245,11 @@ describe('AppShell sidebar groups (#540)', () => {
     expect(sidebar()).not.toContain('Organization');
   });
 
-  it('filters pages by role: Accountant sees Books and Reports but no Pricing or Setup', () => {
+  it('filters pages by role: Accountant sees Books, Insights and Reports but no Pricing or Setup', () => {
     shell({ userRole: 'Accountant' });
-    expect(sidebar()).toMatch(/Parties.*Customers.*Suppliers.*Books.*Accounts.*Insight.*Reports/);
+    expect(sidebar()).toMatch(
+      /Parties.*Customers.*Suppliers.*Books.*Accounts.*Insight.*Insights.*Reports/,
+    );
     expect(sidebar()).not.toContain('Pricing');
     expect(sidebar()).not.toContain('Setup');
   });
@@ -256,7 +259,15 @@ describe('AppShell sidebar groups (#540)', () => {
     expect(sidebar()).toMatch(
       /Operate.*Dashboard.*Shifts.*Parties.*Customers.*Books.*Expenses.*Income/,
     );
-    for (const hidden of ['Inventory', 'Suppliers', 'Accounts', 'Reports', 'Station', 'Insight']) {
+    for (const hidden of [
+      'Inventory',
+      'Suppliers',
+      'Accounts',
+      'Insights',
+      'Reports',
+      'Station',
+      'Insight',
+    ]) {
       expect(sidebar()).not.toContain(hidden);
     }
   });
