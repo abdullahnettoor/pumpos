@@ -347,3 +347,46 @@ describe('GET /reports/insights/credit-health', () => {
     }
   });
 });
+
+describe.each([
+  { name: 'attendant-variance', rows: ATTENDANTS },
+  { name: 'stock-loss', rows: TANKS },
+] as const)('GET /reports/insights/$name with from/to', ({ name, rows }) => {
+  it('reads with ONE statement for both a 7-day and a 365-day from/to range', async () => {
+    const counts: number[] = [];
+    for (const qs of [
+      `stationId=${STATION}&from=2026-03-04&to=2026-03-10`,
+      `stationId=${STATION}&from=2025-03-11&to=2026-03-10`,
+    ]) {
+      const { db, counter } = makeFakeDb(rows as unknown[]);
+      const res = await makeApp(db).request(`/reports/insights/${name}?${qs}`);
+      expect(res.status).toBe(200);
+      counts.push(counter.executes);
+    }
+    expect(counts).toEqual([1, 1]);
+  });
+
+  it('passes from/to and includeDrafts into the SQL statement', async () => {
+    const { db, statements } = makeFakeDb(rows as unknown[]);
+    const res = await makeApp(db).request(
+      `/reports/insights/${name}?stationId=${STATION}&from=2026-03-04&to=2026-03-10&includeDrafts=true`,
+    );
+    expect(res.status).toBe(200);
+    const { sql: text, params } = new PgDialect().sqlToQuery(statements[0] as any);
+    expect(params).toContain('2026-03-04');
+    expect(params).toContain('2026-03-10');
+    expect(text).toContain("bd.status IN ('CLOSED', 'OPEN')");
+  });
+
+  it('refuses invalid from/to ranges before executing SQL', async () => {
+    const { db, counter } = makeFakeDb(rows as unknown[]);
+    for (const qs of [
+      `stationId=${STATION}&from=2026-03-10&to=2026-03-01`,
+      `stationId=${STATION}&from=2026-03-01`,
+      `stationId=${STATION}&from=2025-01-01&to=2026-01-02`,
+    ]) {
+      expect((await makeApp(db).request(`/reports/insights/${name}?${qs}`)).status).toBe(400);
+    }
+    expect(counter.executes).toBe(0);
+  });
+});

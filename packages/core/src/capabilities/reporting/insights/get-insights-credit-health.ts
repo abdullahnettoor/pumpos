@@ -3,7 +3,7 @@ import { err, ok, validationError } from '../../../kernel/index.js';
 import type { ExecutionContext, Result, UseCase } from '../../../kernel/index.js';
 import { composeCreditHealth } from './compose.js';
 import type { InsightsCreditHealthReader } from './ports.js';
-import { insightsQuerySchema, type InsightsQueryCommand } from './query.js';
+import { insightsQuerySchema, toInsightsRangeQuery, type InsightsQueryCommand } from './query.js';
 
 export interface GetInsightsCreditHealthDeps {
   reader: InsightsCreditHealthReader;
@@ -31,11 +31,7 @@ export class GetInsightsCreditHealth implements UseCase<
         validationError('Invalid GetInsightsCreditHealth query', { issues: p.error.flatten() }),
       );
     }
-    const source = await this.deps.reader.read({
-      organizationId: ctx.organizationId,
-      stationId: p.data.stationId,
-      days: p.data.days,
-    });
+    const source = await this.deps.reader.read(toInsightsRangeQuery(ctx.organizationId, p.data));
     return ok(composeCreditHealth(source));
   }
 }

@@ -1,29 +1,61 @@
-import type { InsightsDateRange, SalesInsightsDays } from '@pump/shared';
+import type { InsightsDateRange, ProductType, SalesInsightsDays } from '@pump/shared';
 
 /**
  * Insights (sales block) — source data ports.
  *
  * The reader aggregates SEALED data in the database (DSSR snapshots of closed
- * Business Days, Shift Summaries of their Shifts) and hands core a small,
- * bounded source: one row per closed day of the range, a handful of product and
- * template rows, and period totals. Core turns it into the contract; it never
- * sees a snapshot's JSON or a whole history.
+ * Business Days, Shift Summaries of their Shifts; optionally open/draft days
+ * when `includeDrafts` is true) and hands core a small, bounded source: one row
+ * per included day of the range, a handful of product and template rows, and
+ * period totals. Core turns it into the contract; it never sees a snapshot's
+ * JSON or a whole history.
  */
 
-/** What every Insights reader takes: the tenant, the Station and the range length. */
+/** What every Insights reader takes: the tenant, the Station and the window. */
 export interface InsightsRangeQuery {
   organizationId: string;
   stationId: string;
-  days: SalesInsightsDays;
+  /** Preset window length anchored to the newest closed Business Day (legacy mode). */
+  days?: SalesInsightsDays;
+  /** Explicit inclusive start Business Date (`YYYY-MM-DD`). */
+  from?: string;
+  /** Explicit inclusive end Business Date (`YYYY-MM-DD`). */
+  to?: string;
+  /** Explicit comparison period start (`YYYY-MM-DD`). */
+  compareFrom?: string;
+  /** Explicit comparison period end (`YYYY-MM-DD`). */
+  compareTo?: string;
+  /** Include non-closed (open/draft) Business Days that have snapshots. Defaults to false. */
+  includeDrafts?: boolean;
+  /** Optional product filter (sales block). */
+  productId?: string;
+  /** Optional category (`ProductType`) filter (sales block). */
+  category?: ProductType;
 }
 
-/** One CLOSED Business Day of the current period. */
+/** One included Business Day of the current or previous period. */
 export interface InsightsClosedDayRow {
   date: string;
   /** Fuel sales value + product sales value of the day's DSSR snapshot. */
   sales: number;
   /** Net fuel volume of the day's DSSR snapshot. */
   volume: number;
+  /** True when the day is an open/draft Business Day included via `includeDrafts=true`. */
+  draft?: boolean;
+}
+
+/** Per-product revenue and quantity across current and comparison periods. */
+export interface InsightsProductBreakdownSourceRow {
+  productId: string | null;
+  productCode: string;
+  name: string;
+  kind: 'fuel' | 'merchandise';
+  category?: string | null;
+  unit: string;
+  revenue: number;
+  previousRevenue: number;
+  quantity: number;
+  previousQuantity: number;
 }
 
 /** Net fuel volume of one grade in one measurement unit ('L', 'kg', ...). */
@@ -54,7 +86,13 @@ export interface InsightsSalesSource {
   days: InsightsClosedDayRow[];
   /** Closed days of the previous period, oldest first (feeds `previousTrend`). */
   previousDays: InsightsClosedDayRow[];
-  previous: { sales: number; closedDays: number; otherSales: number };
+  previous: {
+    sales: number;
+    closedDays: number;
+    otherSales: number;
+    volume?: number;
+    draftDays?: number;
+  };
   /** Net volume per fuel grade and unit over the current period; core separates litres from the rest. */
   fuelVolumes: InsightsFuelVolumeRow[];
   other: {
@@ -63,6 +101,8 @@ export interface InsightsSalesSource {
     top: { name: string; quantity: number; revenue: number } | null;
   };
   templates: InsightsTemplateRow[];
+  /** Per-product revenue and quantity across current and comparison periods. */
+  productBreakdown?: InsightsProductBreakdownSourceRow[];
 }
 
 export interface InsightsSalesReader {

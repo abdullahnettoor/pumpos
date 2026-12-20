@@ -1,20 +1,28 @@
 import {
   INSIGHTS_MIN_COMPARABLE_DAYS,
+  INSIGHTS_WEEKDAYS,
   isStockVarianceWithinTolerance,
+  productCategoryOf,
   resolveProductVarianceTolerance,
   round2,
   shiftBusinessDate,
   STOCK_VARIANCE_TOLERANCE_PCT,
+  weekdayOfBusinessDate,
 } from '@pump/shared';
 import type {
   InsightsAttendantVariance,
+  InsightsCategoryBreakdownLine,
   InsightsCreditHealth,
+  InsightsDayOfWeekLine,
+  InsightsProductBreakdownLine,
   InsightsSales,
   InsightsStockLoss,
   InsightsTrendDay,
+  ProductType,
 } from '@pump/shared';
 import type {
   InsightsAttendantVarianceRow,
+  InsightsClosedDayRow,
   InsightsCreditHealthSource,
   InsightsSalesSource,
   InsightsStockLossRow,
@@ -76,6 +84,137 @@ function templateAverages(row: InsightsTemplateRow) {
   };
 }
 
+function toTrendDay(date: string, day: InsightsClosedDayRow | undefined): InsightsTrendDay {
+  if (!day) return { date, sales: 0, volume: 0, closed: false };
+  if (day.draft) return { date, sales: day.sales, volume: day.volume, closed: false, draft: true };
+  return { date, sales: day.sales, volume: day.volume, closed: true };
+}
+
+function buildProductAndCategoryBreakdowns(
+  rows: NonNullable<InsightsSalesSource['productBreakdown']>,
+): {
+  productBreakdown: InsightsProductBreakdownLine[];
+  categoryBreakdown: InsightsCategoryBreakdownLine[];
+} {
+  const totalRevenue = rows.reduce((sum, r) => sum + r.revenue, 0);
+  const categoryTotals = new Map<
+    ProductType,
+    { revenue: number; previousRevenue: number; quantity: number; previousQuantity: number }
+  >();
+
+  const productBreakdown: InsightsProductBreakdownLine[] = rows
+    .map((r) => {
+      const category: ProductType =
+        productCategoryOf(r.category) ?? (r.kind === 'fuel' ? 'FUEL' : 'OTHER');
+      const revenue = round2(r.revenue);
+      const previousRevenue = round2(r.previousRevenue);
+      const quantity = round2(r.quantity);
+      const previousQuantity = round2(r.previousQuantity);
+
+      const bucket = categoryTotals.get(category) ?? {
+        revenue: 0,
+        previousRevenue: 0,
+        quantity: 0,
+        previousQuantity: 0,
+      };
+      bucket.revenue += r.revenue;
+      bucket.previousRevenue += r.previousRevenue;
+      bucket.quantity += r.quantity;
+      bucket.previousQuantity += r.previousQuantity;
+      categoryTotals.set(category, bucket);
+
+      return {
+        productId: r.productId,
+        productCode: r.productCode,
+        name: r.name,
+        category,
+        unit: r.unit,
+        revenue,
+        previousRevenue,
+        revenueShare: totalRevenue > 0 ? round1((r.revenue / totalRevenue) * 100) : 0,
+        revenueChangePct: percentChange(revenue, previousRevenue),
+        quantity,
+        previousQuantity,
+        quantityChangePct: percentChange(quantity, previousQuantity),
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.revenue - a.revenue ||
+        b.previousRevenue - a.previousRevenue ||
+        a.name.localeCompare(b.name),
+    );
+
+  const categoryBreakdown: InsightsCategoryBreakdownLine[] = [...categoryTotals.entries()]
+    .map(([category, t]) => {
+      const revenue = round2(t.revenue);
+      const previousRevenue = round2(t.previousRevenue);
+      return {
+        category,
+        revenue,
+        previousRevenue,
+        share: totalRevenue > 0 ? round1((t.revenue / totalRevenue) * 100) : 0,
+        changePct: percentChange(revenue, previousRevenue),
+        quantity: round2(t.quantity),
+        previousQuantity: round2(t.previousQuantity),
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.revenue - a.revenue ||
+        b.previousRevenue - a.previousRevenue ||
+        a.category.localeCompare(b.category),
+    );
+
+  return { productBreakdown, categoryBreakdown };
+}
+
+function buildDayOfWeek(
+  days: InsightsClosedDayRow[],
+  previousDays: InsightsClosedDayRow[],
+): InsightsDayOfWeekLine[] {
+  const aggregate = (rows: InsightsClosedDayRow[]) => {
+    const map = new Map<number, { sales: number; volume: number; count: number }>();
+    for (const d of rows) {
+      const dow = weekdayOfBusinessDate(d.date);
+      const bucket = map.get(dow) ?? { sales: 0, volume: 0, count: 0 };
+      bucket.sales += d.sales;
+      bucket.volume += d.volume;
+      bucket.count += 1;
+      map.set(dow, bucket);
+    }
+    return map;
+  };
+
+  const currentByDow = aggregate(days);
+  const previousByDow = aggregate(previousDays);
+
+  return INSIGHTS_WEEKDAYS.map(({ weekday, label }) => {
+    const cur = currentByDow.get(weekday) ?? { sales: 0, volume: 0, count: 0 };
+    const prev = previousByDow.get(weekday) ?? { sales: 0, volume: 0, count: 0 };
+    const avgSales = cur.count > 0 ? round2(cur.sales / cur.count) : 0;
+    const avgVolume = cur.count > 0 ? round2(cur.volume / cur.count) : 0;
+    const previousAvgSales = prev.count > 0 ? round2(prev.sales / prev.count) : 0;
+    const previousAvgVolume = prev.count > 0 ? round2(prev.volume / prev.count) : 0;
+    const changePct =
+      cur.count > 0 && prev.count > 0
+        ? percentChange(cur.sales / cur.count, prev.sales / prev.count)
+        : null;
+
+    return {
+      weekday,
+      label,
+      avgSales,
+      avgVolume,
+      previousAvgSales,
+      previousAvgVolume,
+      days: cur.count,
+      previousDays: prev.count,
+      changePct,
+    };
+  });
+}
+
 /**
  * Compose the Insights sales block from the reader's sealed-data aggregates.
  * Pure: every figure the tab shows is derived here, none in the UI.
@@ -85,7 +224,14 @@ export function composeInsightsSales(source: InsightsSalesSource): InsightsSales
 
   const total = round2(days.reduce((sum, d) => sum + d.sales, 0));
   const previousTotal = round2(previous.sales);
-  const closedDays = days.length;
+  const totalVolume = round2(days.reduce((sum, d) => sum + d.volume, 0));
+  const previousTotalVolume = round2(
+    previous.volume ?? source.previousDays.reduce((sum, d) => sum + d.volume, 0),
+  );
+  const closedDays = days.filter((d) => !d.draft).length;
+  const draftDays = days.filter((d) => d.draft).length;
+  const includedDays = days.length;
+  const previousIncludedDays = previous.closedDays + (previous.draftDays ?? 0);
 
   let best: InsightsSales['best'] = null;
   for (const d of days) {
@@ -94,22 +240,14 @@ export function composeInsightsSales(source: InsightsSalesSource): InsightsSales
 
   const byDate = new Map(days.map((d) => [d.date, d]));
   const trend: InsightsTrendDay[] = range
-    ? eachDate(range.from, range.to).map((date) => {
-        const day = byDate.get(date);
-        return day
-          ? { date, sales: day.sales, volume: day.volume, closed: true }
-          : { date, sales: 0, volume: 0, closed: false };
-      })
+    ? eachDate(range.from, range.to).map((date) => toTrendDay(date, byDate.get(date)))
     : [];
 
   const previousByDate = new Map(source.previousDays.map((d) => [d.date, d]));
   const previousTrend: InsightsTrendDay[] = source.previousRange
-    ? eachDate(source.previousRange.from, source.previousRange.to).map((date) => {
-        const day = previousByDate.get(date);
-        return day
-          ? { date, sales: day.sales, volume: day.volume, closed: true }
-          : { date, sales: 0, volume: 0, closed: false };
-      })
+    ? eachDate(source.previousRange.from, source.previousRange.to).map((date) =>
+        toTrendDay(date, previousByDate.get(date)),
+      )
     : [];
 
   const litreRows = source.fuelVolumes.filter((p) => isLitre(p.unit));
@@ -129,20 +267,30 @@ export function composeInsightsSales(source: InsightsSalesSource): InsightsSales
 
   const otherTotal = round2(source.other.total);
   const otherPrevious = round2(previous.otherSales);
+  const { productBreakdown, categoryBreakdown } = buildProductAndCategoryBreakdowns(
+    source.productBreakdown ?? [],
+  );
 
   return {
     range,
     previousRange: source.previousRange,
     closedDays,
     previousClosedDays: previous.closedDays,
+    draftDays,
     total,
     previousTotal,
-    changePct: periodChange(
-      { total, closedDays },
-      { total: previousTotal, closedDays: previous.closedDays },
+    totalVolume,
+    previousTotalVolume,
+    volumeChangePct: periodChange(
+      { total: totalVolume, closedDays: includedDays },
+      { total: previousTotalVolume, closedDays: previousIncludedDays },
     ),
-    average: closedDays > 0 ? round2(total / closedDays) : 0,
-    previousAverage: previous.closedDays > 0 ? round2(previousTotal / previous.closedDays) : 0,
+    changePct: periodChange(
+      { total, closedDays: includedDays },
+      { total: previousTotal, closedDays: previousIncludedDays },
+    ),
+    average: includedDays > 0 ? round2(total / includedDays) : 0,
+    previousAverage: previousIncludedDays > 0 ? round2(previousTotal / previousIncludedDays) : 0,
     best,
     trend,
     previousTrend,
@@ -152,12 +300,15 @@ export function composeInsightsSales(source: InsightsSalesSource): InsightsSales
       total: otherTotal,
       previousTotal: otherPrevious,
       changePct: periodChange(
-        { total: otherTotal, closedDays },
-        { total: otherPrevious, closedDays: previous.closedDays },
+        { total: otherTotal, closedDays: includedDays },
+        { total: otherPrevious, closedDays: previousIncludedDays },
       ),
       top: source.other.top,
     },
     shiftTemplates: source.templates.map(templateAverages),
+    productBreakdown,
+    categoryBreakdown,
+    dayOfWeek: buildDayOfWeek(days, source.previousDays),
   };
 }
 

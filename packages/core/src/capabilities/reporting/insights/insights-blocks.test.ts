@@ -298,4 +298,47 @@ describe('the Insights part 2 use cases', () => {
     }
     expect(reads).toBe(0);
   });
+
+  it('accept from/to ranges and includeDrafts for attendant-variance and stock-loss', async () => {
+    const seen: InsightsRangeQuery[] = [];
+    const record = async (q: InsightsRangeQuery) => {
+      seen.push(q);
+      return [];
+    };
+    const a = await new GetInsightsAttendantVariance({ reader: { read: record } }).execute(
+      { stationId: 'st-1', from: '2026-03-01', to: '2026-03-10', includeDrafts: true },
+      ctx,
+    );
+    const s = await new GetInsightsStockLoss({ reader: { read: record } }).execute(
+      {
+        stationId: 'st-1',
+        from: '2026-03-01',
+        to: '2026-03-10',
+        compareFrom: '2025-03-01',
+        compareTo: '2025-03-10',
+      },
+      ctx,
+    );
+    expect(a.success).toBe(true);
+    expect(s.success).toBe(true);
+    expect(seen).toEqual([
+      {
+        organizationId: 'org-1',
+        stationId: 'st-1',
+        from: '2026-03-01',
+        to: '2026-03-10',
+        compareFrom: '2026-02-19',
+        compareTo: '2026-02-28',
+        includeDrafts: true,
+      },
+      {
+        organizationId: 'org-1',
+        stationId: 'st-1',
+        from: '2026-03-01',
+        to: '2026-03-10',
+        compareFrom: '2025-03-01',
+        compareTo: '2025-03-10',
+      },
+    ]);
+  });
 });

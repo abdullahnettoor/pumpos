@@ -150,14 +150,48 @@ reportsRouter.get('/decantations', async (c) => {
   return sendResult(c, result);
 });
 
+function parseInsightsQuery(
+  c: { req: { query: (key: string) => string | undefined } },
+  stationId: string,
+  opts: { withFilters?: boolean } = {},
+) {
+  const daysParam = c.req.query('days');
+  const includeDraftsParam = c.req.query('includeDrafts');
+  const includeDrafts =
+    includeDraftsParam === 'true' || includeDraftsParam === '1'
+      ? true
+      : includeDraftsParam === 'false' || includeDraftsParam === '0'
+        ? false
+        : includeDraftsParam === undefined
+          ? undefined
+          : (includeDraftsParam as unknown as boolean);
+
+  return {
+    stationId,
+    days: daysParam !== undefined ? Number(daysParam) : undefined,
+    from: c.req.query('from') || undefined,
+    to: c.req.query('to') || undefined,
+    compareFrom: c.req.query('compareFrom') || undefined,
+    compareTo: c.req.query('compareTo') || undefined,
+    includeDrafts,
+    ...(opts.withFilters
+      ? {
+          productId: c.req.query('productId') || undefined,
+          category: c.req.query('category') || undefined,
+        }
+      : {}),
+  };
+}
+
 /**
- * GET /api/reports/insights/sales?stationId=&days=7|30|90
+ * GET /api/reports/insights/sales?stationId=&days=7|14|30|90
+ *   or ?stationId=&from=&to=&compareFrom=&compareTo=&includeDrafts=&productId=&category=
  *
- * The mobile Insights tab's sales block: trend, product mix and Shift
- * performance over the last `days` CLOSED Business Days vs the previous equal
- * period. Read-only, sealed data only (closed-day DSSR snapshots + Shift
- * Summaries), aggregated in one SQL statement — see the reader. Open to the
- * roles that can view Reports.
+ * The Insights sales block: trend, product/category breakdown, day-of-week
+ * averages and Shift performance over either the last `days` CLOSED Business
+ * Days or an explicit `from`/`to` range. Read-only, sealed data only by
+ * default (draft days included and marked when `includeDrafts=true`),
+ * aggregated in one SQL statement — see the reader.
  */
 reportsRouter.get('/insights/sales', async (c) => {
   const user = c.var.user;
@@ -165,12 +199,12 @@ reportsRouter.get('/insights/sales', async (c) => {
   if (scope instanceof Response) return scope;
   const { stationId } = scope;
 
-  // The range length is the use case's to validate (7 | 30 | 90); a missing or
-  // non-numeric value reaches it as NaN and is refused there.
-  const days = Number(c.req.query('days'));
   const result = await new GetInsightsSales({
     reader: new DrizzleInsightsSalesReader(c.var.db),
-  }).execute({ stationId, days }, buildContext(user, { stationId }));
+  }).execute(
+    parseInsightsQuery(c, stationId, { withFilters: true }),
+    buildContext(user, { stationId }),
+  );
 
   return sendResult(c, result);
 });
@@ -392,6 +426,7 @@ reportsRouter.get('/receivables/:customerId', async (c) => {
 
 /**
  * GET /api/reports/insights/attendant-variance?stationId=&days=7|30|90
+ *   or ?stationId=&from=&to=&compareFrom=&compareTo=&includeDrafts=
  *
  * Cash variance by Attendant (the attendant level of the two-level drawer
  * variance, ADR 0005) from the Drawers of closed Shift Summaries. Gated on the
@@ -407,16 +442,16 @@ reportsRouter.get('/insights/attendant-variance', async (c) => {
   if (scope instanceof Response) return scope;
   const { stationId } = scope;
 
-  const days = Number(c.req.query('days'));
   const result = await new GetInsightsAttendantVariance({
     reader: new DrizzleInsightsAttendantVarianceReader(c.var.db),
-  }).execute({ stationId, days }, buildContext(user, { stationId }));
+  }).execute(parseInsightsQuery(c, stationId), buildContext(user, { stationId }));
 
   return sendResult(c, result);
 });
 
 /**
  * GET /api/reports/insights/stock-loss?stationId=&days=7|30|90
+ *   or ?stationId=&from=&to=&compareFrom=&compareTo=&includeDrafts=
  *
  * Tank Dip variance against book stock per tank over the range's closed days:
  * litres, share of litres sold, rupees at cost basis, within / outside tolerance.
@@ -429,10 +464,9 @@ reportsRouter.get('/insights/stock-loss', async (c) => {
   const clock = await loadStationClock(c.var.db, user.organizationId, stationId);
   if (!clock) return stationNotFound(c);
 
-  const days = Number(c.req.query('days'));
   const result = await new GetInsightsStockLoss({
     reader: new DrizzleInsightsStockLossReader(c.var.db),
-  }).execute({ stationId, days }, buildContext(user, { stationId, ...clock }));
+  }).execute(parseInsightsQuery(c, stationId), buildContext(user, { stationId, ...clock }));
 
   return sendResult(
     c,

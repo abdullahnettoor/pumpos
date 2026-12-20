@@ -64,8 +64,8 @@ export class DrizzleInsightsAttendantVarianceReader implements InsightsAttendant
     const st = q.stationId;
 
     const rows = await this.db.execute(sql`
-      WITH ${insightsRangeCtes(org, st, q.days)},
-      ${insightsClosedDaysCte(org, st)},
+      WITH ${insightsRangeCtes(org, st, q)},
+      ${insightsClosedDaysCte(org, st, Boolean(q.includeDrafts))},
       drawers AS (
         SELECT s.id AS shift_id, ${uuidOrNull('d."attendantId"')} AS attendant_id,
                d."attendantName" AS snapshot_name, d.variance
@@ -148,8 +148,8 @@ export class DrizzleInsightsStockLossReader implements InsightsStockLossReader {
     const st = q.stationId;
 
     const rows = await this.db.execute(sql`
-      WITH ${insightsRangeCtes(org, st, q.days)},
-      ${insightsClosedDaysCte(org, st)},
+      WITH ${insightsRangeCtes(org, st, q)},
+      ${insightsClosedDaysCte(org, st, Boolean(q.includeDrafts))},
       tank_names AS (
         SELECT t.name, (array_agg(t.id))[1] AS id
         FROM tanks t
@@ -244,12 +244,13 @@ export class DrizzleInsightsCreditHealthReader implements InsightsCreditHealthRe
     const st = q.stationId;
 
     const result = await this.db.execute(sql`
-      WITH ${insightsRangeCtes(org, st, q.days)},
+      WITH ${insightsRangeCtes(org, st, q)},
       ${insightsSealedDaysCte(
         org,
         st,
         sql`${dssrCreditTotal('ds.snapshot_data')} AS credit,
                ${dssrDaySales('ds.snapshot_data')} AS sales`,
+        Boolean(q.includeDrafts),
       )},
       collected AS (
         SELECT COALESCE(SUM(c.amount), 0) AS total
