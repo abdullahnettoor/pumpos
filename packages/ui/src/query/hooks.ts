@@ -84,6 +84,7 @@ import type {
   InsightsAttendantVariance,
   InsightsCreditHealth,
   InsightsRangeDays,
+  InsightsRangeFilter,
   SalesInsightsDays,
   InsightsSales,
   CustomerReceivableSummary,
@@ -464,6 +465,19 @@ export const queryKeys = {
       filters?.productId ?? '',
     ] as const,
   insightsSales: (stationId: string, days: number) => ['insights-sales', stationId, days] as const,
+  insightsSalesRange: (stationId: string, filter: InsightsRangeFilter) =>
+    [
+      'insights-sales',
+      'range',
+      stationId,
+      filter.from ?? '',
+      filter.to ?? '',
+      filter.compareFrom ?? '',
+      filter.compareTo ?? '',
+      filter.productId ?? '',
+      filter.category ?? '',
+      filter.includeDrafts ? 'drafts' : 'closed',
+    ] as const,
   insightsAttendantVariance: (stationId: string, days: number) =>
     ['insights-attendant-variance', stationId, days] as const,
   insightsStockLoss: (stationId: string, days: number) =>
@@ -2179,6 +2193,27 @@ export function useInsightsSales(
     queryFn: () => shiftService.getInsightsSales(stationId!, days),
     enabled: !!stationId,
     ...TIER.operational,
+    ...options,
+  });
+}
+
+/**
+ * Insights sales block for an arbitrary Business Date range with comparison
+ * period, optional product/category filter, and optional open (draft) days.
+ * Semi tier (10m staleTime, keyed by range/comparison/filter/drafts), cleared
+ * by `useInvalidateOperational` via the shared `'insights-sales'` prefix.
+ * Not persisted (not in PERSIST_PREFIXES).
+ */
+export function useInsightsSalesRange(
+  stationId: string | null | undefined,
+  filter: InsightsRangeFilter,
+  options?: Options<InsightsSales>,
+) {
+  return useQuery({
+    queryKey: queryKeys.insightsSalesRange(stationId ?? '', filter),
+    queryFn: () => shiftService.getInsightsSalesRange(stationId!, filter),
+    enabled: !!stationId && !!filter.from && !!filter.to,
+    ...TIER.semi,
     ...options,
   });
 }

@@ -14,12 +14,14 @@ import { ChartTooltip, ChartTooltipContent } from './ChartTooltip.js';
 import { ChartTypeSwitch } from './ChartTypeSwitch.js';
 import { estimateYAxisWidth, useChartType, type ChartTypeControlProps } from './useChartType.js';
 
-export type TrendTone = 'brand' | 'warning' | 'danger' | 'info' | 'success';
+export type TrendTone = 'brand' | 'warning' | 'danger' | 'info' | 'success' | 'muted';
 
 export interface TrendSeries {
   name: string;
   values: number[];
   tone: TrendTone;
+  /** Render the line series dashed (for comparison periods). */
+  dashed?: boolean;
 }
 
 export interface TrendChartProps extends ChartTypeControlProps {
@@ -37,6 +39,7 @@ const STROKE: Record<TrendTone, string> = {
   danger: 'var(--color-danger-fg)',
   info: 'var(--color-info-fg)',
   success: 'var(--color-success-fg)',
+  muted: 'var(--color-ink-faint)',
 };
 
 export const TrendChart: React.FC<TrendChartProps> = ({
@@ -114,6 +117,8 @@ export const TrendChart: React.FC<TrendChartProps> = ({
                   dataKey={item.name}
                   name={item.name}
                   fill={STROKE[item.tone]}
+                  fillOpacity={item.tone === 'muted' ? 0.55 : 1}
+                  isAnimationActive={false}
                   radius={[2, 2, 0, 0]}
                 />
               ) : (
@@ -123,7 +128,9 @@ export const TrendChart: React.FC<TrendChartProps> = ({
                   dataKey={item.name}
                   name={item.name}
                   stroke={STROKE[item.tone]}
-                  strokeWidth={2}
+                  strokeWidth={item.dashed ? 1.5 : 2}
+                  strokeDasharray={item.dashed ? '4 4' : undefined}
+                  isAnimationActive={false}
                   dot={false}
                   activeDot={{ r: 4 }}
                 />

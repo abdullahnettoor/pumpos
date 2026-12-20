@@ -60,6 +60,7 @@ import {
   InsightsAttendantVariance,
   InsightsCreditHealth,
   InsightsRangeDays,
+  InsightsRangeFilter,
   SalesInsightsDays,
   InsightsSales,
   CustomerReceivableSummary,
@@ -1345,6 +1346,25 @@ export class CloudShiftService {
    */
   async getInsightsSales(stationId: string, days: SalesInsightsDays): Promise<InsightsSales> {
     const query = new URLSearchParams({ stationId, days: String(days) });
+    return request<InsightsSales>(`/reports/insights/sales?${query.toString()}`);
+  }
+
+  /**
+   * Insights sales block for an arbitrary Business Date range with comparison
+   * period, optional product/category filter, and optional open (draft) days.
+   */
+  async getInsightsSalesRange(
+    stationId: string,
+    filter: InsightsRangeFilter,
+  ): Promise<InsightsSales> {
+    const query = new URLSearchParams({ stationId });
+    if (filter.from) query.set('from', filter.from);
+    if (filter.to) query.set('to', filter.to);
+    if (filter.compareFrom) query.set('compareFrom', filter.compareFrom);
+    if (filter.compareTo) query.set('compareTo', filter.compareTo);
+    if (filter.productId) query.set('productId', filter.productId);
+    if (filter.category) query.set('category', filter.category);
+    if (filter.includeDrafts) query.set('includeDrafts', 'true');
     return request<InsightsSales>(`/reports/insights/sales?${query.toString()}`);
   }
 

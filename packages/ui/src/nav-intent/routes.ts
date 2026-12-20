@@ -29,6 +29,7 @@ export const ROUTES = {
   accounts: '/accounts',
   expenses: '/expenses',
   income: '/income',
+  insights: '/insights',
   reports: '/reports',
   station: '/setup/station',
   organization: '/organization',
@@ -522,7 +523,7 @@ export interface NavPage {
 
 /**
  * The operational sidebar, in order. Labels are the page titles (sentence
- * case). Insights is planned (Insights milestone) and stays out until built.
+ * case).
  */
 export const NAV_PAGES: readonly NavPage[] = [
   {
@@ -575,6 +576,12 @@ export const NAV_PAGES: readonly NavPage[] = [
   },
   { label: 'Income', path: ROUTES.income, permission: 'pages.income', icon: CONCEPT_ICON.income },
   {
+    label: 'Insights',
+    path: ROUTES.insights,
+    permission: 'pages.reports',
+    icon: CONCEPT_ICON.insights,
+  },
+  {
     label: 'Reports',
     path: ROUTES.reports,
     permission: 'pages.reports',
@@ -610,7 +617,7 @@ export const NAV_GROUPS: readonly { heading: string; paths: readonly string[] }[
   },
   { heading: 'Parties', paths: [ROUTES.customers, ROUTES.suppliers] },
   { heading: 'Books', paths: [ROUTES.accounts, ROUTES.expenses, ROUTES.income] },
-  { heading: 'Insight', paths: [ROUTES.reports] },
+  { heading: 'Insight', paths: [ROUTES.insights, ROUTES.reports] },
   { heading: 'Setup', paths: [ROUTES.station, ROUTES.organization] },
 ];
 

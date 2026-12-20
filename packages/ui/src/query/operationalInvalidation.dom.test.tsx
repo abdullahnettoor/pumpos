@@ -124,4 +124,17 @@ describe('useInvalidateOperational', () => {
       '2026-12-31',
     ]);
   });
+
+  it('refreshes range-based Insights sales queries under the insights-sales prefix', () => {
+    const keys = invalidatedKeysAfterOperationalWrite();
+    const rangeKey = queryKeys.insightsSalesRange('station-1', {
+      from: '2026-10-01',
+      to: '2026-10-30',
+      compareFrom: '2026-09-01',
+      compareTo: '2026-09-30',
+    });
+    expect(rangeKey[0]).toBe('insights-sales');
+    expect(rangeKey[1]).toBe('range');
+    expect(keys).toContain(rangeKey[0]);
+  });
 });

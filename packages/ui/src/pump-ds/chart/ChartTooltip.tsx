@@ -45,9 +45,13 @@ export function ChartTooltipContent({
                       ? 'h-2 w-2 rounded-chip bg-info-fg'
                       : item.color?.includes('warning')
                         ? 'h-2 w-2 rounded-chip bg-warning-fg'
-                        : item.color?.includes('ink')
-                          ? 'h-2 w-2 rounded-chip bg-ink-default'
-                          : 'h-2 w-2 rounded-chip bg-brand'
+                        : item.color?.includes('--color-ink-faint')
+                          ? 'h-2 w-2 rounded-chip bg-ink-faint'
+                          : item.color?.includes('--color-border-strong')
+                            ? 'h-2 w-2 rounded-chip bg-border-strong'
+                            : item.color?.includes('ink')
+                              ? 'h-2 w-2 rounded-chip bg-ink-default'
+                              : 'h-2 w-2 rounded-chip bg-brand'
               }
             />
             {item.name}

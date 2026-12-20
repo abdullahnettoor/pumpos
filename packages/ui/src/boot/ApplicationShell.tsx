@@ -12,6 +12,7 @@ import { PurchasesList } from '../components/PurchasesList.js';
 import { CustomersList } from '../components/CustomersList.js';
 import { InventoryList } from '../components/InventoryList.js';
 import { AccountsPanel } from '../components/finance/AccountsPanel.js';
+import { InsightsPage } from '../components/Insights/InsightsPage.js';
 import { ReportsOverview } from '../components/ReportsOverview.js';
 import { DesignSystem } from '../components/DesignSystem.js';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -322,6 +323,8 @@ export function ApplicationShell(
         );
       case '/customers':
         return <CustomersList selectedStation={selectedStation} userRole={userRole} />;
+      case ROUTES.insights:
+        return <InsightsPage selectedStation={selectedStation} userRole={userRole} />;
       case '/reports':
         return (
           <ReportsOverview

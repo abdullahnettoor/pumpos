@@ -10,6 +10,7 @@ import {
   shiftBusinessDate,
 } from '@pump/shared';
 import { principalFor } from '../../../access/effectivePrincipal.js';
+import { ROUTES } from '../../../nav-intent/routes.js';
 import { formatBusinessDate, formatCompactMoney, formatMoney } from '../../../utils/format.js';
 import { buildTrendChart, deriveCashInHand } from './money/moneyModel.js';
 import { Button } from '../../../pump-ds/index.js';
@@ -185,7 +186,7 @@ export const MoneyCard: React.FC = () => {
                   )}
                   <button
                     type="button"
-                    onClick={() => onNavigate('/reports')}
+                    onClick={() => onNavigate(ROUTES.insights)}
                     className="ml-auto text-brand hover:underline font-medium"
                   >
                     Insights ›
