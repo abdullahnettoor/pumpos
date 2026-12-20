@@ -12,6 +12,8 @@ import type {
 
 const hooks = vi.hoisted(() => ({
   useInsightsSalesRange: vi.fn(),
+  useInsightsMarginRange: vi.fn(),
+  useInsightsExpensesRange: vi.fn(),
   useInsightsAttendantVarianceRange: vi.fn(),
   useInsightsStockLossRange: vi.fn(),
   useInsightsCreditHealthRange: vi.fn(),
@@ -230,6 +232,8 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-10-30T10:00:00.000Z'));
   resetEffectivePrincipal();
   hooks.useInsightsSalesRange.mockReturnValue(ok(SAMPLE_SALES));
+  hooks.useInsightsMarginRange.mockReturnValue(ok(undefined));
+  hooks.useInsightsExpensesRange.mockReturnValue(ok(undefined));
   hooks.useInsightsAttendantVarianceRange.mockReturnValue(ok(SAMPLE_ATTENDANTS));
   hooks.useInsightsStockLossRange.mockReturnValue(ok(SAMPLE_STOCK_LOSS));
   hooks.useInsightsCreditHealthRange.mockReturnValue(ok(SAMPLE_CREDIT));
