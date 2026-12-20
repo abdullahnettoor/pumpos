@@ -17,6 +17,8 @@ import { PageFrame } from '../page-frame/index.js';
 import { InsightsToolbar, type ProductOption } from './InsightsToolbar.js';
 import { SalesVolumeBlock } from './SalesVolumeBlock.js';
 import { DayOfWeekBlock } from './DayOfWeekBlock.js';
+import { MarginBlock } from './MarginBlock.js';
+import { ExpensesBlock } from './ExpensesBlock.js';
 import {
   resolveActiveCompareRange,
   resolveActiveInsightsRange,
@@ -38,6 +40,7 @@ export interface InsightsPageProps {
  */
 export const InsightsPage: React.FC<InsightsPageProps> = ({ selectedStation, userRole }) => {
   const canView = can(principalFor(userRole), 'pages.reports');
+  const canViewMargin = can(principalFor(userRole), 'finance.viewMargin');
   const stationId = selectedStation?.id ?? null;
 
   const referenceDate = useMemo(
@@ -78,6 +81,17 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({ selectedStation, use
       ...(includeDrafts ? { includeDrafts: true } : {}),
     }),
     [range, compareRange, filter, includeDrafts],
+  );
+
+  const rangeOnlyFilter = useMemo<InsightsRangeFilter>(
+    () => ({
+      from: range.from,
+      to: range.to,
+      compareFrom: compareRange.from,
+      compareTo: compareRange.to,
+      ...(includeDrafts ? { includeDrafts: true } : {}),
+    }),
+    [range, compareRange, includeDrafts],
   );
 
   const queryEnabled = canView && !!stationId;
@@ -159,7 +173,21 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({ selectedStation, use
 
         {/* Slot for #833: Variance & Loss + Credit & Receivables Aging blocks */}
 
-        {/* Slot for #834: Margin (Owner-only) & Expenses blocks */}
+        {canViewMargin && (
+          <MarginBlock
+            stationId={stationId}
+            filter={rangeOnlyFilter}
+            userRole={userRole}
+            enabled={queryEnabled}
+          />
+        )}
+
+        <ExpensesBlock
+          stationId={stationId}
+          filter={rangeOnlyFilter}
+          userRole={userRole}
+          enabled={queryEnabled}
+        />
       </div>
     </PageFrame>
   );

@@ -6,6 +6,8 @@ import type { InsightsSales, Station } from '@pump/shared';
 
 const hooks = vi.hoisted(() => ({
   useInsightsSalesRange: vi.fn(),
+  useInsightsMarginRange: vi.fn(),
+  useInsightsExpensesRange: vi.fn(),
   useProducts: vi.fn(),
 }));
 vi.mock('../../query/hooks.js', () => hooks);
@@ -272,6 +274,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-10-30T10:00:00.000Z'));
   hooks.useInsightsSalesRange.mockReturnValue(ok(SAMPLE_SALES));
+  hooks.useInsightsMarginRange.mockReturnValue(ok(undefined));
+  hooks.useInsightsExpensesRange.mockReturnValue(ok(undefined));
   hooks.useProducts.mockReturnValue(ok(SAMPLE_PRODUCTS));
 });
 

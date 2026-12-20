@@ -137,4 +137,22 @@ describe('useInvalidateOperational', () => {
     expect(rangeKey[1]).toBe('range');
     expect(keys).toContain(rangeKey[0]);
   });
+
+  it('refreshes range-based Insights margin and expenses queries (#834)', () => {
+    const keys = invalidatedKeysAfterOperationalWrite();
+    const filter = {
+      from: '2026-10-01',
+      to: '2026-10-30',
+      compareFrom: '2026-09-01',
+      compareTo: '2026-09-30',
+    };
+    const marginKey = queryKeys.insightsMarginRange('station-1', filter);
+    const expensesKey = queryKeys.insightsExpensesRange('station-1', filter);
+    expect(marginKey[0]).toBe('insights-margin');
+    expect(marginKey[1]).toBe('range');
+    expect(expensesKey[0]).toBe('insights-expenses');
+    expect(expensesKey[1]).toBe('range');
+    expect(keys).toContain(marginKey[0]);
+    expect(keys).toContain(expensesKey[0]);
+  });
 });

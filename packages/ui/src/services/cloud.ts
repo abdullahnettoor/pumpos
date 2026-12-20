@@ -59,6 +59,8 @@ import {
   BusinessDayList,
   InsightsAttendantVariance,
   InsightsCreditHealth,
+  InsightsExpenses,
+  InsightsMargin,
   InsightsRangeDays,
   InsightsRangeFilter,
   SalesInsightsDays,
@@ -1366,6 +1368,40 @@ export class CloudShiftService {
     if (filter.category) query.set('category', filter.category);
     if (filter.includeDrafts) query.set('includeDrafts', 'true');
     return request<InsightsSales>(`/reports/insights/sales?${query.toString()}`);
+  }
+
+  /**
+   * Owner-only gross margin Insights block (`finance.viewMargin`) for an
+   * arbitrary Business Date range with comparison period and optional drafts.
+   */
+  async getInsightsMarginRange(
+    stationId: string,
+    filter: InsightsRangeFilter,
+  ): Promise<InsightsMargin> {
+    const query = new URLSearchParams({ stationId });
+    if (filter.from) query.set('from', filter.from);
+    if (filter.to) query.set('to', filter.to);
+    if (filter.compareFrom) query.set('compareFrom', filter.compareFrom);
+    if (filter.compareTo) query.set('compareTo', filter.compareTo);
+    if (filter.includeDrafts) query.set('includeDrafts', 'true');
+    return request<InsightsMargin>(`/reports/insights/margin?${query.toString()}`);
+  }
+
+  /**
+   * Expenses Insights block (by category over Entry Date + expense ratio vs
+   * closed-day sales) for an arbitrary date range with comparison period.
+   */
+  async getInsightsExpensesRange(
+    stationId: string,
+    filter: InsightsRangeFilter,
+  ): Promise<InsightsExpenses> {
+    const query = new URLSearchParams({ stationId });
+    if (filter.from) query.set('from', filter.from);
+    if (filter.to) query.set('to', filter.to);
+    if (filter.compareFrom) query.set('compareFrom', filter.compareFrom);
+    if (filter.compareTo) query.set('compareTo', filter.compareTo);
+    if (filter.includeDrafts) query.set('includeDrafts', 'true');
+    return request<InsightsExpenses>(`/reports/insights/expenses?${query.toString()}`);
   }
 
   /** What customers owe: total, aging split and a row per customer that owes. */

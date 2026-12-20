@@ -83,6 +83,8 @@ import type {
   BusinessDayList,
   InsightsAttendantVariance,
   InsightsCreditHealth,
+  InsightsExpenses,
+  InsightsMargin,
   InsightsRangeDays,
   InsightsRangeFilter,
   SalesInsightsDays,
@@ -476,6 +478,28 @@ export const queryKeys = {
       filter.compareTo ?? '',
       filter.productId ?? '',
       filter.category ?? '',
+      filter.includeDrafts ? 'drafts' : 'closed',
+    ] as const,
+  insightsMarginRange: (stationId: string, filter: InsightsRangeFilter) =>
+    [
+      'insights-margin',
+      'range',
+      stationId,
+      filter.from ?? '',
+      filter.to ?? '',
+      filter.compareFrom ?? '',
+      filter.compareTo ?? '',
+      filter.includeDrafts ? 'drafts' : 'closed',
+    ] as const,
+  insightsExpensesRange: (stationId: string, filter: InsightsRangeFilter) =>
+    [
+      'insights-expenses',
+      'range',
+      stationId,
+      filter.from ?? '',
+      filter.to ?? '',
+      filter.compareFrom ?? '',
+      filter.compareTo ?? '',
       filter.includeDrafts ? 'drafts' : 'closed',
     ] as const,
   insightsAttendantVariance: (stationId: string, days: number) =>
@@ -2219,6 +2243,46 @@ export function useInsightsSalesRange(
 }
 
 /**
+ * Owner-only gross margin Insights block (`finance.viewMargin`). Semi tier
+ * (10m staleTime, keyed by range/comparison/drafts), cleared by
+ * `useInvalidateOperational` via the `'insights-margin'` prefix.
+ * Not persisted (not in PERSIST_PREFIXES).
+ */
+export function useInsightsMarginRange(
+  stationId: string | null | undefined,
+  filter: InsightsRangeFilter,
+  options?: Options<InsightsMargin>,
+) {
+  return useQuery({
+    queryKey: queryKeys.insightsMarginRange(stationId ?? '', filter),
+    queryFn: () => shiftService.getInsightsMarginRange(stationId!, filter),
+    ...TIER.semi,
+    ...options,
+    enabled: !!stationId && !!filter.from && !!filter.to && (options?.enabled ?? true),
+  });
+}
+
+/**
+ * Expenses Insights block (by category over Entry Date + expense ratio vs
+ * closed-day sales). Semi tier (10m staleTime, keyed by range/comparison/drafts),
+ * cleared by `useInvalidateOperational` via the `'insights-expenses'` prefix.
+ * Not persisted (not in PERSIST_PREFIXES).
+ */
+export function useInsightsExpensesRange(
+  stationId: string | null | undefined,
+  filter: InsightsRangeFilter,
+  options?: Options<InsightsExpenses>,
+) {
+  return useQuery({
+    queryKey: queryKeys.insightsExpensesRange(stationId ?? '', filter),
+    queryFn: () => shiftService.getInsightsExpensesRange(stationId!, filter),
+    ...TIER.semi,
+    ...options,
+    enabled: !!stationId && !!filter.from && !!filter.to && (options?.enabled ?? true),
+  });
+}
+
+/**
  * What customers owe (total, aging split, a row per customer that owes). One
  * statement over every ledger. Plain operational tier (it refetches on window
  * focus, like the statements beside it); a credit sale or collection invalidates
@@ -2413,6 +2477,9 @@ export function useInvalidateOperational() {
       inv(['insights-attendant-variance']),
       inv(['insights-stock-loss']),
       inv(['insights-credit-health']),
+      // ...and the part 3 blocks (#834): margin and expenses by category / ratio.
+      inv(['insights-margin']),
+      inv(['insights-expenses']),
       // Business Day cockpit + P&L read the live DSSR preview — refresh it too.
       inv(['dssr']),
       inv(['dssr-preview']),
