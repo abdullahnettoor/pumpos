@@ -117,6 +117,93 @@ const CREDIT = [
     current: { creditGiven: 50000, sales: 400000, closedDays: 5 },
     previous: { creditGiven: 40000, closedDays: 5 },
     collected: 30000,
+    previous_collected: 25000,
+    daily_credit: [{ date: '2026-03-04', creditGiven: 50000 }],
+    daily_collected: [{ date: '2026-03-10', collected: 30000 }],
+    aging_over_time: [
+      {
+        asOf: '2026-03-04',
+        total: 50000,
+        bucket0To30: 50000,
+        bucket31To60: 0,
+        bucket61To90: 0,
+        bucket90Plus: 0,
+      },
+      {
+        asOf: '2026-03-10',
+        total: 20000,
+        bucket0To30: 20000,
+        bucket31To60: 0,
+        bucket61To90: 0,
+        bucket90Plus: 0,
+      },
+    ],
+  },
+];
+
+const MARGIN = [
+  {
+    bounds: {
+      to: '2026-03-10',
+      from: '2026-03-04',
+      previousTo: '2026-03-03',
+      previousFrom: '2026-02-25',
+    },
+    days: [
+      { date: '2026-03-04', revenue: 10000, cogs: 8500, grossMargin: 1500, draft: false },
+      { date: '2026-03-05', revenue: 20000, cogs: 17000, grossMargin: 3000, draft: false },
+      { date: '2026-03-06', revenue: 15000, cogs: 12000, grossMargin: 3000, draft: false },
+    ],
+    previous_days: [
+      { date: '2026-02-25', revenue: 10000, cogs: 9000, grossMargin: 1000, draft: false },
+      { date: '2026-02-26', revenue: 10000, cogs: 8000, grossMargin: 2000, draft: false },
+      { date: '2026-02-27', revenue: 10000, cogs: 8000, grossMargin: 2000, draft: false },
+    ],
+    previous: { revenue: 30000, cogs: 25000, grossMargin: 5000, closedDays: 3, draftDays: 0 },
+    by_product: [
+      {
+        productId: 'p-ms',
+        productCode: 'MS',
+        name: 'Petrol',
+        kind: 'fuel',
+        category: 'FUEL',
+        revenue: 45000,
+        cogs: 37500,
+        grossMargin: 7500,
+        previousGrossMargin: 5000,
+      },
+    ],
+  },
+];
+
+const EXPENSES = [
+  {
+    bounds: {
+      to: '2026-03-10',
+      from: '2026-03-04',
+      previousTo: '2026-03-03',
+      previousFrom: '2026-02-25',
+    },
+    current: { sales: 100000, closedDays: 5 },
+    previous: { sales: 80000, closedDays: 5 },
+    daily: [{ date: '2026-03-04', total: 3000, byCategory: { 'cat-gen': 2000, 'cat-tea': 1000 } }],
+    previous_daily: [{ date: '2026-02-25', total: 2000 }],
+    by_category: [
+      {
+        categoryId: 'cat-gen',
+        categoryName: 'Generator Diesel',
+        kind: 'DIRECT',
+        total: 2000,
+        previousTotal: 1500,
+      },
+      {
+        categoryId: 'cat-tea',
+        categoryName: 'Staff Tea & Snacks',
+        kind: 'INDIRECT',
+        total: 1000,
+        previousTotal: 500,
+      },
+    ],
   },
 ];
 
@@ -124,6 +211,8 @@ const ROUTES = [
   { name: 'attendant-variance', rows: ATTENDANTS },
   { name: 'stock-loss', rows: TANKS },
   { name: 'credit-health', rows: CREDIT },
+  { name: 'margin', rows: MARGIN },
+  { name: 'expenses', rows: EXPENSES },
 ] as const;
 
 describe.each(ROUTES)('GET /reports/insights/$name', ({ name, rows }) => {
@@ -305,13 +394,43 @@ describe('GET /reports/insights/credit-health', () => {
     const body = (await (await makeApp(db).request(url)).json()) as any;
     expect(body.data).toEqual({
       range: { from: '2026-03-04', to: '2026-03-10' },
+      previousRange: { from: '2026-02-25', to: '2026-03-03' },
       creditGiven: 50000,
       collected: 30000,
+      previousCollected: 25000,
+      collectedChangePct: 20,
       receivablesChange: 20000,
       creditShareOfSales: 12.5,
       closedDays: 5,
       previousCreditGiven: 40000,
       creditGivenChangePct: 25,
+      trend: [
+        { date: '2026-03-04', creditGiven: 50000, collected: 0 },
+        { date: '2026-03-05', creditGiven: 0, collected: 0 },
+        { date: '2026-03-06', creditGiven: 0, collected: 0 },
+        { date: '2026-03-07', creditGiven: 0, collected: 0 },
+        { date: '2026-03-08', creditGiven: 0, collected: 0 },
+        { date: '2026-03-09', creditGiven: 0, collected: 0 },
+        { date: '2026-03-10', creditGiven: 0, collected: 30000 },
+      ],
+      agingOverTime: [
+        {
+          asOf: '2026-03-04',
+          total: 50000,
+          bucket0To30: 50000,
+          bucket31To60: 0,
+          bucket61To90: 0,
+          bucket90Plus: 0,
+        },
+        {
+          asOf: '2026-03-10',
+          total: 20000,
+          bucket0To30: 20000,
+          bucket31To60: 0,
+          bucket61To90: 0,
+          bucket90Plus: 0,
+        },
+      ],
     });
   });
 
@@ -322,20 +441,38 @@ describe('GET /reports/insights/credit-health', () => {
     expect(text).toContain("ds.snapshot_data -> 'credit' ->> 'total'");
     expect(text).toContain('c.entry_date BETWEEN');
     expect(text).toContain("bd.status = 'CLOSED'");
+    expect(text).toContain('aging_over_time');
+    expect(text).toContain('generate_series');
     // Collections are Office Records: never reached through a Business Day or a Shift.
     expect(text).not.toMatch(/collections[^,]*business_day/);
   });
 
   it('answers zeros for a station with no closed day', async () => {
-    const { db } = makeFakeDb([{ bounds: null, current: null, previous: null, collected: 0 }]);
+    const { db } = makeFakeDb([
+      {
+        bounds: null,
+        current: null,
+        previous: null,
+        collected: 0,
+        previous_collected: 0,
+        daily_credit: [],
+        daily_collected: [],
+        aging_over_time: [],
+      },
+    ]);
     const body = (await (await makeApp(db).request(url)).json()) as any;
     expect(body.data).toMatchObject({
       range: null,
+      previousRange: null,
       creditGiven: 0,
       collected: 0,
+      previousCollected: 0,
+      collectedChangePct: null,
       receivablesChange: 0,
       creditShareOfSales: null,
       creditGivenChangePct: null,
+      trend: [],
+      agingOverTime: [],
     });
   });
 
@@ -348,9 +485,89 @@ describe('GET /reports/insights/credit-health', () => {
   });
 });
 
+describe('GET /reports/insights/margin', () => {
+  const url = `/reports/insights/margin?stationId=${STATION}&days=7`;
+
+  it('returns 200 for Owner and 403 for Manager, Accountant, Staff and Attendant', async () => {
+    const { db: ownerDb, counter: ownerCounter } = makeFakeDb(MARGIN);
+    const ownerRes = await makeApp(ownerDb, 'Owner').request(url);
+    expect(ownerRes.status).toBe(200);
+    expect(ownerCounter.executes).toBe(1);
+
+    for (const role of ['Manager', 'Accountant', 'Staff', 'Attendant']) {
+      const { db, counter } = makeFakeDb(MARGIN);
+      const res = await makeApp(db, role).request(url);
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as any).error.code).toBe('FORBIDDEN');
+      expect(counter.executes).toBe(0);
+    }
+  });
+
+  it('reads pnl.byProduct from sealed DSSR snapshots and maps the contract', async () => {
+    const { db, statements } = makeFakeDb(MARGIN);
+    const body = (await (await makeApp(db, 'Owner').request(url)).json()) as any;
+    const { sql: text } = new PgDialect().sqlToQuery(statements[0] as any);
+    expect(text).toContain("ds.snapshot_data -> 'pnl' -> 'byProduct'");
+    expect(text).toContain('dssr_snapshots');
+    expect(text).toContain("bd.status = 'CLOSED'");
+    expect(body.data).toMatchObject({
+      range: { from: '2026-03-04', to: '2026-03-10' },
+      previousRange: { from: '2026-02-25', to: '2026-03-03' },
+      totalRevenue: 45000,
+      totalCogs: 37500,
+      grossMargin: 7500,
+      marginPct: 16.7,
+      previousGrossMargin: 5000,
+      previousMarginPct: 16.7,
+      marginChangePct: 50,
+    });
+    expect(body.data.byProduct).toHaveLength(1);
+    expect(body.data.trend).toHaveLength(7);
+    expect(body.data.previousTrend).toHaveLength(7);
+  });
+});
+
+describe('GET /reports/insights/expenses', () => {
+  const url = `/reports/insights/expenses?stationId=${STATION}&days=7`;
+
+  it('filters voided expenses by entry_date and joins closed-day sales for expense ratio', async () => {
+    const { db, statements } = makeFakeDb(EXPENSES);
+    const body = (await (await makeApp(db, 'Accountant').request(url)).json()) as any;
+    const { sql: text } = new PgDialect().sqlToQuery(statements[0] as any);
+    expect(text).toContain("e.status <> 'VOIDED'");
+    expect(text).toContain('e.entry_date BETWEEN');
+    expect(text).toContain('expense_categories');
+    expect(text).toContain("bd.status = 'CLOSED'");
+    expect(body.data).toMatchObject({
+      totalExpenses: 3000,
+      previousTotalExpenses: 2000,
+      changePct: 50,
+      totalSales: 100000,
+      previousTotalSales: 80000,
+      expenseRatio: 3,
+      previousExpenseRatio: 2.5,
+      expenseRatioDelta: 0.5,
+    });
+    expect(body.data.byCategory).toHaveLength(2);
+    expect(body.data.trend).toHaveLength(7);
+    expect(body.data.previousTrend).toHaveLength(7);
+  });
+
+  it('refuses roles that cannot view reports', async () => {
+    for (const role of ['Staff', 'Attendant']) {
+      const { db, counter } = makeFakeDb(EXPENSES);
+      expect((await makeApp(db, role).request(url)).status).toBe(403);
+      expect(counter.executes).toBe(0);
+    }
+  });
+});
+
 describe.each([
   { name: 'attendant-variance', rows: ATTENDANTS },
   { name: 'stock-loss', rows: TANKS },
+  { name: 'credit-health', rows: CREDIT },
+  { name: 'margin', rows: MARGIN },
+  { name: 'expenses', rows: EXPENSES },
 ] as const)('GET /reports/insights/$name with from/to', ({ name, rows }) => {
   it('reads with ONE statement for both a 7-day and a 365-day from/to range', async () => {
     const counts: number[] = [];

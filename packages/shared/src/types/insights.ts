@@ -8,6 +8,7 @@
  */
 
 import type { ProductType } from './core.js';
+import type { CategoryKind } from '../utils/head-nature.js';
 import {
   businessDateDiffDays,
   isValidBusinessDate,
@@ -396,16 +397,45 @@ export interface InsightsStockLoss {
 }
 
 /**
+ * One calendar day of credit given vs collected. Credit Sales sit on Business
+ * Date (closed days, or draft days when `includeDrafts=true`); Collections sit
+ * on Entry Date.
+ */
+export interface InsightsCreditTrendPoint {
+  date: string;
+  creditGiven: number;
+  collected: number;
+}
+
+/**
+ * Receivable aging checkpoint as of a calendar date (FIFO settlement of open
+ * debits aged from their Business Date to `asOf`).
+ */
+export interface InsightsAgingPoint {
+  asOf: string;
+  total: number;
+  bucket0To30: number;
+  bucket31To60: number;
+  bucket61To90: number;
+  bucket90Plus: number;
+}
+
+/**
  * Credit health over the range. Credit Sales are placed by Business Date
  * (closed days of the range) and Collections by Entry Date, so the two share a
  * calendar window but not an anchor.
  */
 export interface InsightsCreditHealth {
   range: InsightsDateRange | null;
+  previousRange: InsightsDateRange | null;
   /** Credit Sales (receivables created) on closed Business Days of the range. */
   creditGiven: number;
   /** Collections whose Entry Date falls in the range. */
   collected: number;
+  /** Collections whose Entry Date falls in the comparison range. */
+  previousCollected: number;
+  /** Percent change in total collections vs the comparison range; null when base is 0. */
+  collectedChangePct: number | null;
   /**
    * `creditGiven − collected`. Customer balance adjustments are not in it, so
    * this is not the movement of the receivables book; label it as the difference.
@@ -420,4 +450,118 @@ export interface InsightsCreditHealth {
    * BOTH periods have at least `INSIGHTS_MIN_COMPARABLE_DAYS` closed days.
    */
   creditGivenChangePct: number | null;
+  /** Daily credit given (Business Date) vs collected (Entry Date) over `range`. */
+  trend: InsightsCreditTrendPoint[];
+  /** Periodic receivable aging checkpoints across `range` (up to 12 points ending at `range.to`). */
+  agingOverTime: InsightsAgingPoint[];
+}
+
+// ---------------------------------------------------------------------------
+// Insights part 3 (#831): Margin (Owner-only) & Expenses by category / ratio.
+// ---------------------------------------------------------------------------
+
+/** One calendar day of gross margin from sealed DSSR P&L snapshots. */
+export interface InsightsMarginTrendDay {
+  date: string;
+  revenue: number;
+  cogs: number;
+  grossMargin: number;
+  /** `grossMargin / revenue * 100` (one decimal); null when revenue is 0. */
+  marginPct: number | null;
+  /** False when there is no closed Business Day on this date. */
+  closed: boolean;
+  /** True when this date is an open/draft Business Day included via `includeDrafts=true`. */
+  draft?: boolean;
+}
+
+/** One product's gross margin across current and comparison periods. */
+export interface InsightsMarginProductLine {
+  productId: string | null;
+  productCode: string;
+  name: string;
+  category: ProductType;
+  revenue: number;
+  cogs: number;
+  grossMargin: number;
+  /** `grossMargin / revenue * 100` (one decimal); null when revenue is 0. */
+  marginPct: number | null;
+  previousGrossMargin: number;
+  changePct: number | null;
+  /** Share of total positive gross margin (0-100, one decimal). */
+  share: number;
+}
+
+/** Owner-only gross margin Insights block (`GET /api/reports/insights/margin`). */
+export interface InsightsMargin {
+  range: InsightsDateRange | null;
+  previousRange: InsightsDateRange | null;
+  closedDays: number;
+  previousClosedDays: number;
+  draftDays: number;
+  totalRevenue: number;
+  totalCogs: number;
+  grossMargin: number;
+  /** `grossMargin / totalRevenue * 100` (one decimal); null when revenue is 0. */
+  marginPct: number | null;
+  previousGrossMargin: number;
+  /** Previous period margin percent (one decimal); null when previous revenue is 0. */
+  previousMarginPct: number | null;
+  /**
+   * Per-closed-day average gross margin % change vs comparison period; null
+   * unless BOTH periods have at least `INSIGHTS_MIN_COMPARABLE_DAYS` closed days.
+   */
+  marginChangePct: number | null;
+  trend: InsightsMarginTrendDay[];
+  previousTrend: InsightsMarginTrendDay[];
+  byProduct: InsightsMarginProductLine[];
+}
+
+/** One calendar day of non-voided expenses (by Entry Date), split by category id. */
+export interface InsightsExpenseTrendPoint {
+  date: string;
+  total: number;
+  byCategory: Record<string, number>;
+}
+
+/** One calendar day of comparison-period expenses (by Entry Date). */
+export interface InsightsExpensePreviousTrendPoint {
+  date: string;
+  total: number;
+}
+
+/** One expense category across current and comparison periods. */
+export interface InsightsExpenseCategoryLine {
+  categoryId: string | null;
+  categoryName: string;
+  kind: CategoryKind;
+  total: number;
+  previousTotal: number;
+  /** Share of current period total expenses (0-100, one decimal). */
+  share: number;
+  changePct: number | null;
+}
+
+/**
+ * Expenses Insights block (`GET /api/reports/insights/expenses`).
+ * Expenses are Office Records placed by Entry Date; sales for the expense
+ * ratio come from closed Business Days (or draft days when `includeDrafts=true`).
+ */
+export interface InsightsExpenses {
+  range: InsightsDateRange | null;
+  previousRange: InsightsDateRange | null;
+  closedDays: number;
+  previousClosedDays: number;
+  totalExpenses: number;
+  previousTotalExpenses: number;
+  changePct: number | null;
+  totalSales: number;
+  previousTotalSales: number;
+  /** `totalExpenses / totalSales * 100` (one decimal); null when totalSales is 0. */
+  expenseRatio: number | null;
+  previousExpenseRatio: number | null;
+  /** Signed percentage-point change: `expenseRatio − previousExpenseRatio`. */
+  expenseRatioDelta: number | null;
+  trend: InsightsExpenseTrendPoint[];
+  previousTrend: InsightsExpensePreviousTrendPoint[];
+  byCategory: InsightsExpenseCategoryLine[];
 }
