@@ -1446,6 +1446,20 @@ export class CloudShiftService {
     );
   }
 
+  /** Cash variance by Attendant for an arbitrary Business Date range (#833, requires `reports.attendant`). */
+  async getInsightsAttendantVarianceRange(
+    stationId: string,
+    filter: InsightsRangeFilter,
+  ): Promise<InsightsAttendantVariance[]> {
+    const query = new URLSearchParams({ stationId });
+    if (filter.from) query.set('from', filter.from);
+    if (filter.to) query.set('to', filter.to);
+    if (filter.includeDrafts) query.set('includeDrafts', 'true');
+    return request<InsightsAttendantVariance[]>(
+      `/reports/insights/attendant-variance?${query.toString()}`,
+    );
+  }
+
   /** Tank Dip variance per tank over the same range (#402). */
   async getInsightsStockLoss(
     stationId: string,
@@ -1455,12 +1469,38 @@ export class CloudShiftService {
     return request<InsightsStockLoss[]>(`/reports/insights/stock-loss?${query.toString()}`);
   }
 
+  /** Tank Dip variance per tank for an arbitrary Business Date range (#833). */
+  async getInsightsStockLossRange(
+    stationId: string,
+    filter: InsightsRangeFilter,
+  ): Promise<InsightsStockLoss[]> {
+    const query = new URLSearchParams({ stationId });
+    if (filter.from) query.set('from', filter.from);
+    if (filter.to) query.set('to', filter.to);
+    if (filter.includeDrafts) query.set('includeDrafts', 'true');
+    return request<InsightsStockLoss[]>(`/reports/insights/stock-loss?${query.toString()}`);
+  }
+
   /** Credit Sales given vs Collections received over the same range (#402). */
   async getInsightsCreditHealth(
     stationId: string,
     days: InsightsRangeDays,
   ): Promise<InsightsCreditHealth> {
     const query = new URLSearchParams({ stationId, days: String(days) });
+    return request<InsightsCreditHealth>(`/reports/insights/credit-health?${query.toString()}`);
+  }
+
+  /** Credit Sales given vs Collections received and aging over time for an arbitrary range (#833). */
+  async getInsightsCreditHealthRange(
+    stationId: string,
+    filter: InsightsRangeFilter,
+  ): Promise<InsightsCreditHealth> {
+    const query = new URLSearchParams({ stationId });
+    if (filter.from) query.set('from', filter.from);
+    if (filter.to) query.set('to', filter.to);
+    if (filter.compareFrom) query.set('compareFrom', filter.compareFrom);
+    if (filter.compareTo) query.set('compareTo', filter.compareTo);
+    if (filter.includeDrafts) query.set('includeDrafts', 'true');
     return request<InsightsCreditHealth>(`/reports/insights/credit-health?${query.toString()}`);
   }
 }

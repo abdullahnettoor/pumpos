@@ -8,6 +8,9 @@ const hooks = vi.hoisted(() => ({
   useInsightsSalesRange: vi.fn(),
   useInsightsMarginRange: vi.fn(),
   useInsightsExpensesRange: vi.fn(),
+  useInsightsAttendantVarianceRange: vi.fn(),
+  useInsightsStockLossRange: vi.fn(),
+  useInsightsCreditHealthRange: vi.fn(),
   useProducts: vi.fn(),
 }));
 vi.mock('../../query/hooks.js', () => hooks);
@@ -276,6 +279,25 @@ beforeEach(() => {
   hooks.useInsightsSalesRange.mockReturnValue(ok(SAMPLE_SALES));
   hooks.useInsightsMarginRange.mockReturnValue(ok(undefined));
   hooks.useInsightsExpensesRange.mockReturnValue(ok(undefined));
+  hooks.useInsightsAttendantVarianceRange.mockReturnValue(ok([]));
+  hooks.useInsightsStockLossRange.mockReturnValue(ok([]));
+  hooks.useInsightsCreditHealthRange.mockReturnValue(
+    ok({
+      range: { from: '2026-10-01', to: '2026-10-30' },
+      previousRange: { from: '2026-09-01', to: '2026-09-30' },
+      creditGiven: 0,
+      collected: 0,
+      previousCollected: 0,
+      collectedChangePct: null,
+      receivablesChange: 0,
+      creditShareOfSales: null,
+      closedDays: 0,
+      previousCreditGiven: 0,
+      creditGivenChangePct: null,
+      trend: [],
+      agingOverTime: [],
+    }),
+  );
   hooks.useProducts.mockReturnValue(ok(SAMPLE_PRODUCTS));
 });
 

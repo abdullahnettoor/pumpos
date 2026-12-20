@@ -11,7 +11,13 @@ import {
 } from '@pump/shared';
 import { principalFor } from '../../access/effectivePrincipal.js';
 import { ROUTES } from '../../nav-intent/routes.js';
-import { useInsightsSalesRange, useProducts } from '../../query/hooks.js';
+import {
+  useInsightsAttendantVarianceRange,
+  useInsightsCreditHealthRange,
+  useInsightsSalesRange,
+  useInsightsStockLossRange,
+  useProducts,
+} from '../../query/hooks.js';
 import { EmptyState, Panel } from '../../pump-ds/index.js';
 import { PageFrame } from '../page-frame/index.js';
 import { InsightsToolbar, type ProductOption } from './InsightsToolbar.js';
@@ -19,6 +25,8 @@ import { SalesVolumeBlock } from './SalesVolumeBlock.js';
 import { DayOfWeekBlock } from './DayOfWeekBlock.js';
 import { MarginBlock } from './MarginBlock.js';
 import { ExpensesBlock } from './ExpensesBlock.js';
+import { VarianceLossBlock } from './VarianceLossBlock.js';
+import { CreditBlock } from './CreditBlock.js';
 import {
   resolveActiveCompareRange,
   resolveActiveInsightsRange,
@@ -39,8 +47,10 @@ export interface InsightsPageProps {
  * Non-permitted roles see an access notice and no queries are fired.
  */
 export const InsightsPage: React.FC<InsightsPageProps> = ({ selectedStation, userRole }) => {
-  const canView = can(principalFor(userRole), 'pages.reports');
-  const canViewMargin = can(principalFor(userRole), 'finance.viewMargin');
+  const principal = principalFor(userRole);
+  const canView = can(principal, 'pages.reports');
+  const canViewMargin = canView && can(principal, 'finance.viewMargin');
+  const canViewAttendant = canView && can(principal, 'reports.attendant');
   const stationId = selectedStation?.id ?? null;
 
   const referenceDate = useMemo(
@@ -83,6 +93,17 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({ selectedStation, use
     [range, compareRange, filter, includeDrafts],
   );
 
+  // Station-wide blocks ignore product/category filters so changing mix filters
+  // does not needlessly split cache keys or refetch variance/loss/credit/margin/expenses data.
+  const dateOnlyFilter = useMemo<InsightsRangeFilter>(
+    () => ({
+      from: range.from,
+      to: range.to,
+      ...(includeDrafts ? { includeDrafts: true } : {}),
+    }),
+    [range, includeDrafts],
+  );
+
   const rangeOnlyFilter = useMemo<InsightsRangeFilter>(
     () => ({
       from: range.from,
@@ -100,6 +121,18 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({ selectedStation, use
   // its independent DataSection state & Retry control.
   const salesQuery = useInsightsSalesRange(stationId, queryFilter, { enabled: queryEnabled });
   const dayOfWeekQuery = useInsightsSalesRange(stationId, queryFilter, { enabled: queryEnabled });
+  const shiftTemplateQuery = useInsightsSalesRange(stationId, queryFilter, {
+    enabled: queryEnabled,
+  });
+  const attendantQuery = useInsightsAttendantVarianceRange(stationId, dateOnlyFilter, {
+    enabled: canViewAttendant && !!stationId,
+  });
+  const stockLossQuery = useInsightsStockLossRange(stationId, dateOnlyFilter, {
+    enabled: queryEnabled,
+  });
+  const creditQuery = useInsightsCreditHealthRange(stationId, rangeOnlyFilter, {
+    enabled: queryEnabled,
+  });
   const productsQuery = useProducts({ enabled: queryEnabled });
 
   const productOptions = useMemo<ProductOption[]>(() => {
@@ -171,7 +204,14 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({ selectedStation, use
 
         <DayOfWeekBlock query={dayOfWeekQuery} filter={filter} />
 
-        {/* Slot for #833: Variance & Loss + Credit & Receivables Aging blocks */}
+        <VarianceLossBlock
+          shiftTemplateQuery={shiftTemplateQuery}
+          attendantQuery={attendantQuery}
+          stockLossQuery={stockLossQuery}
+          canViewAttendant={canViewAttendant}
+        />
+
+        <CreditBlock query={creditQuery} />
 
         {canViewMargin && (
           <MarginBlock
