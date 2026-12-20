@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   HEAD_NATURE_LABEL,
   can,
@@ -17,18 +17,18 @@ import {
   KpiTile,
   Panel,
   SectionHeader,
-  type DeltaDirection,
+  SegmentedControl,
+  StatusChip,
   type TableColumn,
 } from '../../pump-ds/index.js';
-import { TrendChart, type TrendSeries } from '../../pump-ds/chart/index.js';
+import { TrendChart, type TrendSeries, type TrendTone } from '../../pump-ds/chart/index.js';
 import {
   formatCompactMoney,
   formatDayMonth,
   formatMoney,
-  formatNumber,
   formatPercent,
 } from '../../utils/format.js';
-import { deltaFromPct } from './insightsUtils.js';
+import { buildAlignedTrendChart, deltaFromPct, deltaFromPp } from './insightsUtils.js';
 
 export type ExpensesBlockRole = 'Owner' | 'Manager' | 'Accountant' | 'Staff' | 'Attendant';
 
@@ -39,40 +39,36 @@ export interface ExpensesBlockProps {
   enabled?: boolean;
 }
 
-function deltaFromPp(
-  pp: number | null | undefined,
-): { value: string; direction: DeltaDirection } | undefined {
-  if (pp == null || !Number.isFinite(pp)) return undefined;
-  const direction: DeltaDirection = Math.abs(pp) < 0.05 ? 'flat' : pp > 0 ? 'up' : 'down';
-  return {
-    value: `${formatNumber(pp, { decimals: 1, plus: direction === 'up' })} pp`,
-    direction,
-  };
-}
+type ExpenseTrendMode = 'category' | 'total';
 
-function buildExpensesTrendChart(data: InsightsExpenses): {
+const TREND_MODE_OPTIONS = [
+  { value: 'category', label: 'By category' },
+  { value: 'total', label: 'Total vs comparison' },
+] as const;
+
+const EXPENSE_CATEGORY_TONES: readonly TrendTone[] = [
+  'brand',
+  'info',
+  'warning',
+  'success',
+  'danger',
+];
+
+function buildExpensesByCategoryTrendChart(data: InsightsExpenses): {
   labels: string[];
   series: TrendSeries[];
 } {
-  const len = Math.max(data.trend.length, data.previousTrend.length);
-  const labels: string[] = [];
-  const current: number[] = [];
-  const previous: number[] = [];
-
-  for (let i = 0; i < len; i++) {
-    const cur = data.trend[i];
-    const prev = data.previousTrend[i];
-    labels.push(cur ? formatDayMonth(cur.date) : `Day ${i + 1}`);
-    current.push(cur?.total ?? 0);
-    previous.push(prev?.total ?? 0);
-  }
-
+  const topCategories = data.byCategory.slice(0, 5);
   return {
-    labels,
-    series: [
-      { name: 'Current period', values: current, tone: 'brand' },
-      { name: 'Comparison period', values: previous, tone: 'muted', dashed: true },
-    ],
+    labels: data.trend.map((d) => formatDayMonth(d.date)),
+    series: topCategories.map((cat, idx) => {
+      const catKey = cat.categoryId ?? cat.categoryName;
+      return {
+        name: cat.categoryName,
+        values: data.trend.map((d) => d.byCategory[catKey] ?? 0),
+        tone: EXPENSE_CATEGORY_TONES[idx % EXPENSE_CATEGORY_TONES.length],
+      };
+    }),
   };
 }
 
@@ -109,12 +105,16 @@ export const ExpensesBlock: React.FC<ExpensesBlockProps> = ({
   userRole,
   enabled = true,
 }) => {
+  const [trendMode, setTrendMode] = useState<ExpenseTrendMode>('category');
   const canViewReports = userRole ? can(principalFor(userRole), 'reports.view') : true;
   const query = useInsightsExpensesRange(stationId, filter, {
     enabled: enabled && canViewReports && !!stationId,
   });
 
   const data = query.data;
+  const hasCategories = !!data && data.byCategory.length > 0;
+  const activeTrendMode: ExpenseTrendMode =
+    trendMode === 'category' && hasCategories ? 'category' : 'total';
 
   const isEmpty =
     !!data &&
@@ -123,10 +123,18 @@ export const ExpensesBlock: React.FC<ExpensesBlockProps> = ({
     data.byCategory.length === 0 &&
     data.trend.every((d) => d.total === 0);
 
-  const trendChart = useMemo(
-    () => (data ? buildExpensesTrendChart(data) : { labels: [], series: [] }),
-    [data],
-  );
+  const trendChart = useMemo(() => {
+    if (!data) return { labels: [], series: [] };
+    if (activeTrendMode === 'category') {
+      return buildExpensesByCategoryTrendChart(data);
+    }
+    return buildAlignedTrendChart(
+      data.trend,
+      data.previousTrend,
+      (cur) => cur.total,
+      (prev) => prev.total,
+    );
+  }, [data, activeTrendMode]);
 
   const categoryChart = useMemo(
     () => (data ? buildCategoryChart(data.byCategory) : { labels: [], series: [] }),
@@ -205,12 +213,27 @@ export const ExpensesBlock: React.FC<ExpensesBlockProps> = ({
       >
         {data && (
           <div className="flex flex-col gap-3">
+            {data.draftDays > 0 && (
+              <div
+                className="flex flex-wrap items-center gap-2 rounded-card border border-border-soft bg-warning-bg px-3 py-2 text-[12px] text-warning-fg"
+                role="status"
+                data-testid="expenses-draft-notice"
+              >
+                <StatusChip status="day-draft" size="xs" />
+                <span>
+                  Sales basis includes {data.draftDays} open (draft) business{' '}
+                  {data.draftDays === 1 ? 'day' : 'days'} — expense ratio may change until closed.
+                </span>
+              </div>
+            )}
+
             <div
               className="rounded-card border border-border-soft bg-surface-alt px-3 py-2 text-[12px] text-ink-muted"
               data-testid="expenses-anchor-note"
             >
-              Expenses are anchored by Entry Date (office records). The expense ratio divides by
-              closed-day sales anchored by Business Date.
+              Expenses are anchored by Entry Date (office records). The expense ratio divides by{' '}
+              {data.draftDays > 0 ? 'sales (incl. open days)' : 'closed-day sales'} anchored by
+              Business Date.
             </div>
 
             <KpiStrip columns={3} data-testid="insights-expenses-kpis">
@@ -227,17 +250,33 @@ export const ExpensesBlock: React.FC<ExpensesBlockProps> = ({
                 hint={data.expenseRatioDelta != null ? 'vs comparison' : 'expenses ÷ sales'}
               />
               <KpiTile
-                label="Closed-day sales basis"
+                label={
+                  data.draftDays > 0 ? 'Sales basis (incl. open days)' : 'Closed-day sales basis'
+                }
                 value={formatMoney(data.totalSales, { decimals: 0 })}
                 hint={
-                  data.closedDays > 0
-                    ? `${data.closedDays} closed ${data.closedDays === 1 ? 'day' : 'days'}`
-                    : 'No closed days'
+                  data.draftDays > 0
+                    ? `${data.closedDays} closed · ${data.draftDays} draft`
+                    : data.closedDays > 0
+                      ? `${data.closedDays} closed ${data.closedDays === 1 ? 'day' : 'days'}`
+                      : 'No closed days'
                 }
               />
             </KpiStrip>
 
-            <Panel title="Expenses over time">
+            <Panel
+              title="Expenses over time"
+              action={
+                hasCategories ? (
+                  <SegmentedControl
+                    aria-label="Expenses trend view"
+                    options={TREND_MODE_OPTIONS}
+                    value={activeTrendMode}
+                    onChange={setTrendMode}
+                  />
+                ) : undefined
+              }
+            >
               {trendChart.labels.length > 0 ? (
                 <TrendChart
                   labels={trendChart.labels}

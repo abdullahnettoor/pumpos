@@ -25,6 +25,7 @@ import {
   formatMoney,
   formatPercent,
   formatQuantity,
+  formatSignedMoney,
 } from '../../utils/format.js';
 import {
   buildDailyTrendChart,
@@ -225,7 +226,18 @@ export const SalesVolumeBlock: React.FC<SalesVolumeBlockProps> = ({
   );
 
   const formatMetric =
-    metric === 'sales' ? formatCompactMoney : (n: number) => `${Math.round(n)} L`;
+    metric === 'sales'
+      ? formatCompactMoney
+      : (n: number) => formatQuantity(n, 'L', { decimals: 0 });
+
+  const salesDiff =
+    data && (data.changePct != null || data.previousTotal > 0)
+      ? data.total - data.previousTotal
+      : null;
+  const volumeDiff =
+    data && (data.volumeChangePct != null || data.previousTotalVolume > 0)
+      ? data.totalVolume - data.previousTotalVolume
+      : null;
 
   const selectedProductRowId = filter.productId ?? null;
   const selectedCategoryRowId = filter.category ?? null;
@@ -280,13 +292,21 @@ export const SalesVolumeBlock: React.FC<SalesVolumeBlockProps> = ({
                 label="Total sales"
                 value={formatMoney(data.total, { decimals: 0 })}
                 delta={deltaFromPct(data.changePct)}
-                hint={data.changePct != null ? 'daily avg vs comparison' : undefined}
+                hint={
+                  salesDiff != null
+                    ? `${formatSignedMoney(salesDiff, { decimals: 0, plus: true })} vs comparison`
+                    : undefined
+                }
               />
               <KpiTile
                 label="Total volume"
                 value={formatQuantity(data.totalVolume, 'L')}
                 delta={deltaFromPct(data.volumeChangePct)}
-                hint={data.volumeChangePct != null ? 'daily avg vs comparison' : undefined}
+                hint={
+                  volumeDiff != null
+                    ? `${formatQuantity(volumeDiff, 'L', { plus: true, decimals: 0 })} vs comparison`
+                    : undefined
+                }
               />
               <KpiTile
                 label="Daily average"

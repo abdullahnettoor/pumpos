@@ -957,6 +957,26 @@ export interface FuelPrice {
   effectiveFrom: string | null;
 }
 
+/** Append shared Insights date-range filter parameters to a URL query. */
+function appendInsightsRangeParams(
+  query: URLSearchParams,
+  filter: InsightsRangeFilter,
+  opts: { includeComparison?: boolean; includeProductFilters?: boolean } = {},
+): URLSearchParams {
+  if (filter.from) query.set('from', filter.from);
+  if (filter.to) query.set('to', filter.to);
+  if (opts.includeComparison) {
+    if (filter.compareFrom) query.set('compareFrom', filter.compareFrom);
+    if (filter.compareTo) query.set('compareTo', filter.compareTo);
+  }
+  if (opts.includeProductFilters) {
+    if (filter.productId) query.set('productId', filter.productId);
+    if (filter.category) query.set('category', filter.category);
+  }
+  if (filter.includeDrafts) query.set('includeDrafts', 'true');
+  return query;
+}
+
 export class CloudShiftService {
   async getShiftStatus(stationId: string, lite: boolean = false): Promise<any> {
     return request<any>(`/shifts/status?stationId=${stationId}${lite ? '&lite=true' : ''}`);
@@ -1359,14 +1379,10 @@ export class CloudShiftService {
     stationId: string,
     filter: InsightsRangeFilter,
   ): Promise<InsightsSales> {
-    const query = new URLSearchParams({ stationId });
-    if (filter.from) query.set('from', filter.from);
-    if (filter.to) query.set('to', filter.to);
-    if (filter.compareFrom) query.set('compareFrom', filter.compareFrom);
-    if (filter.compareTo) query.set('compareTo', filter.compareTo);
-    if (filter.productId) query.set('productId', filter.productId);
-    if (filter.category) query.set('category', filter.category);
-    if (filter.includeDrafts) query.set('includeDrafts', 'true');
+    const query = appendInsightsRangeParams(new URLSearchParams({ stationId }), filter, {
+      includeComparison: true,
+      includeProductFilters: true,
+    });
     return request<InsightsSales>(`/reports/insights/sales?${query.toString()}`);
   }
 
@@ -1378,12 +1394,9 @@ export class CloudShiftService {
     stationId: string,
     filter: InsightsRangeFilter,
   ): Promise<InsightsMargin> {
-    const query = new URLSearchParams({ stationId });
-    if (filter.from) query.set('from', filter.from);
-    if (filter.to) query.set('to', filter.to);
-    if (filter.compareFrom) query.set('compareFrom', filter.compareFrom);
-    if (filter.compareTo) query.set('compareTo', filter.compareTo);
-    if (filter.includeDrafts) query.set('includeDrafts', 'true');
+    const query = appendInsightsRangeParams(new URLSearchParams({ stationId }), filter, {
+      includeComparison: true,
+    });
     return request<InsightsMargin>(`/reports/insights/margin?${query.toString()}`);
   }
 
@@ -1395,12 +1408,9 @@ export class CloudShiftService {
     stationId: string,
     filter: InsightsRangeFilter,
   ): Promise<InsightsExpenses> {
-    const query = new URLSearchParams({ stationId });
-    if (filter.from) query.set('from', filter.from);
-    if (filter.to) query.set('to', filter.to);
-    if (filter.compareFrom) query.set('compareFrom', filter.compareFrom);
-    if (filter.compareTo) query.set('compareTo', filter.compareTo);
-    if (filter.includeDrafts) query.set('includeDrafts', 'true');
+    const query = appendInsightsRangeParams(new URLSearchParams({ stationId }), filter, {
+      includeComparison: true,
+    });
     return request<InsightsExpenses>(`/reports/insights/expenses?${query.toString()}`);
   }
 
@@ -1451,10 +1461,7 @@ export class CloudShiftService {
     stationId: string,
     filter: InsightsRangeFilter,
   ): Promise<InsightsAttendantVariance[]> {
-    const query = new URLSearchParams({ stationId });
-    if (filter.from) query.set('from', filter.from);
-    if (filter.to) query.set('to', filter.to);
-    if (filter.includeDrafts) query.set('includeDrafts', 'true');
+    const query = appendInsightsRangeParams(new URLSearchParams({ stationId }), filter);
     return request<InsightsAttendantVariance[]>(
       `/reports/insights/attendant-variance?${query.toString()}`,
     );
@@ -1474,10 +1481,7 @@ export class CloudShiftService {
     stationId: string,
     filter: InsightsRangeFilter,
   ): Promise<InsightsStockLoss[]> {
-    const query = new URLSearchParams({ stationId });
-    if (filter.from) query.set('from', filter.from);
-    if (filter.to) query.set('to', filter.to);
-    if (filter.includeDrafts) query.set('includeDrafts', 'true');
+    const query = appendInsightsRangeParams(new URLSearchParams({ stationId }), filter);
     return request<InsightsStockLoss[]>(`/reports/insights/stock-loss?${query.toString()}`);
   }
 
@@ -1495,12 +1499,9 @@ export class CloudShiftService {
     stationId: string,
     filter: InsightsRangeFilter,
   ): Promise<InsightsCreditHealth> {
-    const query = new URLSearchParams({ stationId });
-    if (filter.from) query.set('from', filter.from);
-    if (filter.to) query.set('to', filter.to);
-    if (filter.compareFrom) query.set('compareFrom', filter.compareFrom);
-    if (filter.compareTo) query.set('compareTo', filter.compareTo);
-    if (filter.includeDrafts) query.set('includeDrafts', 'true');
+    const query = appendInsightsRangeParams(new URLSearchParams({ stationId }), filter, {
+      includeComparison: true,
+    });
     return request<InsightsCreditHealth>(`/reports/insights/credit-health?${query.toString()}`);
   }
 }

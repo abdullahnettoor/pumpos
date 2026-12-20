@@ -1,10 +1,5 @@
 import React, { useMemo } from 'react';
-import {
-  can,
-  type InsightsMargin,
-  type InsightsMarginProductLine,
-  type InsightsRangeFilter,
-} from '@pump/shared';
+import { can, type InsightsMarginProductLine, type InsightsRangeFilter } from '@pump/shared';
 import { principalFor } from '../../access/effectivePrincipal.js';
 import { useInsightsMarginRange } from '../../query/hooks.js';
 import {
@@ -17,18 +12,16 @@ import {
   Panel,
   SectionHeader,
   StatusChip,
-  type DeltaDirection,
   type TableColumn,
 } from '../../pump-ds/index.js';
-import { TrendChart, type TrendSeries } from '../../pump-ds/chart/index.js';
+import { TrendChart } from '../../pump-ds/chart/index.js';
+import { formatCompactMoney, formatMoney, formatPercent } from '../../utils/format.js';
 import {
-  formatCompactMoney,
-  formatDayMonth,
-  formatMoney,
-  formatNumber,
-  formatPercent,
-} from '../../utils/format.js';
-import { categoryLabel, deltaFromPct } from './insightsUtils.js';
+  buildAlignedTrendChart,
+  categoryLabel,
+  deltaFromPct,
+  deltaFromPp,
+} from './insightsUtils.js';
 
 export type MarginBlockRole = 'Owner' | 'Manager' | 'Accountant' | 'Staff' | 'Attendant';
 
@@ -37,41 +30,6 @@ export interface MarginBlockProps {
   filter: InsightsRangeFilter;
   userRole: MarginBlockRole;
   enabled?: boolean;
-}
-
-function deltaFromPp(
-  pp: number | null | undefined,
-): { value: string; direction: DeltaDirection } | undefined {
-  if (pp == null || !Number.isFinite(pp)) return undefined;
-  const direction: DeltaDirection = Math.abs(pp) < 0.05 ? 'flat' : pp > 0 ? 'up' : 'down';
-  return {
-    value: `${formatNumber(pp, { decimals: 1, plus: direction === 'up' })} pp`,
-    direction,
-  };
-}
-
-function buildMarginTrendChart(data: InsightsMargin): { labels: string[]; series: TrendSeries[] } {
-  const len = Math.max(data.trend.length, data.previousTrend.length);
-  const labels: string[] = [];
-  const current: number[] = [];
-  const previous: number[] = [];
-
-  for (let i = 0; i < len; i++) {
-    const cur = data.trend[i];
-    const prev = data.previousTrend[i];
-    const baseLabel = cur ? formatDayMonth(cur.date) : `Day ${i + 1}`;
-    labels.push(cur?.draft ? `${baseLabel} *` : baseLabel);
-    current.push(cur?.grossMargin ?? 0);
-    previous.push(prev?.grossMargin ?? 0);
-  }
-
-  return {
-    labels,
-    series: [
-      { name: 'Current period', values: current, tone: 'brand' },
-      { name: 'Comparison period', values: previous, tone: 'muted', dashed: true },
-    ],
-  };
 }
 
 /**
@@ -102,14 +60,19 @@ export const MarginBlock: React.FC<MarginBlockProps> = ({
     data.byProduct.length === 0;
 
   const trendChart = useMemo(
-    () => (data ? buildMarginTrendChart(data) : { labels: [], series: [] }),
+    () =>
+      data
+        ? buildAlignedTrendChart(
+            data.trend,
+            data.previousTrend,
+            (cur) => cur.grossMargin,
+            (prev) => prev.grossMargin,
+          )
+        : { labels: [], series: [] },
     [data],
   );
 
-  const marginPpDelta =
-    data && data.marginPct != null && data.previousMarginPct != null
-      ? data.marginPct - data.previousMarginPct
-      : null;
+  const marginPpDelta = data?.marginPctDelta ?? null;
 
   const columns = useMemo<TableColumn<InsightsMarginProductLine>[]>(
     () => [

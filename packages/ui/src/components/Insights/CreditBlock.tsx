@@ -8,6 +8,7 @@ import {
   KpiTile,
   Panel,
   SectionHeader,
+  StatusChip,
   type SectionQuery,
   type TableColumn,
 } from '../../pump-ds/index.js';
@@ -40,6 +41,7 @@ export const CreditBlock: React.FC<CreditBlockProps> = ({ query }) => {
   const isEmpty =
     !!data &&
     data.closedDays === 0 &&
+    data.draftDays === 0 &&
     data.creditGiven === 0 &&
     data.collected === 0 &&
     data.agingOverTime.every((point) => point.total === 0);
@@ -173,6 +175,21 @@ export const CreditBlock: React.FC<CreditBlockProps> = ({ query }) => {
       >
         {data && (
           <div className="flex flex-col gap-3">
+            {data.draftDays > 0 && (
+              <div
+                className="flex flex-wrap items-center gap-2 rounded-card border border-border-soft bg-warning-bg px-3 py-2 text-[12px] text-warning-fg"
+                role="status"
+                data-testid="credit-draft-notice"
+              >
+                <StatusChip status="day-draft" size="xs" />
+                <span>
+                  Includes {data.draftDays} open (draft) business{' '}
+                  {data.draftDays === 1 ? 'day' : 'days'} — credit given and aging figures may
+                  change until closed.
+                </span>
+              </div>
+            )}
+
             <KpiStrip columns={4} data-testid="insights-credit-kpis">
               <KpiTile
                 label="Credit given"

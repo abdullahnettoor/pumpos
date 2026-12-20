@@ -10,7 +10,7 @@ export interface InsightsRangeSqlOptions {
   includeDrafts?: boolean;
 }
 
-function businessDayStatusPredicate(includeDrafts?: boolean): SQL {
+export function businessDayStatusPredicate(includeDrafts?: boolean): SQL {
   return includeDrafts ? sql`bd.status IN ('CLOSED', 'OPEN')` : sql`bd.status = 'CLOSED'`;
 }
 

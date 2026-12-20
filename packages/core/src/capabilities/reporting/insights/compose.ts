@@ -418,6 +418,10 @@ export function composeCreditHealth(source: InsightsCreditHealthSource): Insight
     };
   });
 
+  const draftDays = source.draftDays ?? 0;
+  const includedDays = source.closedDays + draftDays;
+  const previousIncludedDays = source.previous.closedDays + (source.previous.draftDays ?? 0);
+
   return {
     range: source.range,
     previousRange: source.previousRange,
@@ -428,10 +432,11 @@ export function composeCreditHealth(source: InsightsCreditHealthSource): Insight
     receivablesChange: round2(creditGiven - collected),
     creditShareOfSales: source.sales > 0 ? round1((creditGiven / source.sales) * 100) : null,
     closedDays: source.closedDays,
+    draftDays,
     previousCreditGiven: round2(source.previous.creditGiven),
     creditGivenChangePct: periodChange(
-      { total: creditGiven, closedDays: source.closedDays },
-      { total: source.previous.creditGiven, closedDays: source.previous.closedDays },
+      { total: creditGiven, closedDays: includedDays },
+      { total: source.previous.creditGiven, closedDays: previousIncludedDays },
     ),
     trend,
     agingOverTime,
@@ -518,6 +523,12 @@ export function composeInsightsMargin(source: InsightsMarginSource): InsightsMar
         a.name.localeCompare(b.name),
     );
 
+  const marginPct = totalRevenue > 0 ? round1((grossMargin / totalRevenue) * 100) : null;
+  const previousMarginPct =
+    previousRevenue > 0 ? round1((previousGrossMargin / previousRevenue) * 100) : null;
+  const marginPctDelta =
+    marginPct !== null && previousMarginPct !== null ? round1(marginPct - previousMarginPct) : null;
+
   return {
     range,
     previousRange,
@@ -527,10 +538,10 @@ export function composeInsightsMargin(source: InsightsMarginSource): InsightsMar
     totalRevenue,
     totalCogs,
     grossMargin,
-    marginPct: totalRevenue > 0 ? round1((grossMargin / totalRevenue) * 100) : null,
+    marginPct,
     previousGrossMargin,
-    previousMarginPct:
-      previousRevenue > 0 ? round1((previousGrossMargin / previousRevenue) * 100) : null,
+    previousMarginPct,
+    marginPctDelta,
     marginChangePct: periodChange(
       { total: grossMargin, closedDays: includedDays },
       { total: previousGrossMargin, closedDays: previousIncludedDays },
@@ -613,6 +624,7 @@ export function composeInsightsExpenses(source: InsightsExpensesSource): Insight
     previousRange,
     closedDays: source.closedDays,
     previousClosedDays: source.previousClosedDays,
+    draftDays: source.draftDays ?? 0,
     totalExpenses,
     previousTotalExpenses,
     changePct: percentChange(totalExpenses, previousTotalExpenses),

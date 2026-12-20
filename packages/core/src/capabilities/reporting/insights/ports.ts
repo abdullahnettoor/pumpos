@@ -185,12 +185,13 @@ export interface InsightsCreditHealthSource {
   range: InsightsDateRange | null;
   previousRange: InsightsDateRange | null;
   closedDays: number;
+  draftDays?: number;
   /** Credit Sales (Business Date) and fuel + product sales of the closed days. */
   creditGiven: number;
   sales: number;
   /** Collections whose Entry Date falls in the range. */
   collected: number;
-  previous: { creditGiven: number; collected: number; closedDays: number };
+  previous: { creditGiven: number; collected: number; closedDays: number; draftDays?: number };
   dailyCredit: InsightsCreditHealthDailyCreditRow[];
   dailyCollected: InsightsCreditHealthDailyCollectedRow[];
   agingOverTime: InsightsCreditHealthAgingRow[];
@@ -273,6 +274,8 @@ export interface InsightsExpensesSource {
   previousRange: InsightsDateRange | null;
   closedDays: number;
   previousClosedDays: number;
+  draftDays?: number;
+  previousDraftDays?: number;
   /** Fuel + product sales on closed Business Days (or draft days when `includeDrafts=true`). */
   totalSales: number;
   previousTotalSales: number;

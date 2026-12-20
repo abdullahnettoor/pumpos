@@ -222,6 +222,11 @@ describe('composeCreditHealth', () => {
         credit({ previous: { creditGiven: 40000, collected: 25000, closedDays: 2 } }),
       ).creditGivenChangePct,
     ).toBeNull();
+    // 2 closed days + 1 draft day = 3 included days -> comparable (50k/3 vs 40k/5 = +108.3%).
+    const withDraft = composeCreditHealth(credit({ closedDays: 2, draftDays: 1 }));
+    expect(withDraft.closedDays).toBe(2);
+    expect(withDraft.draftDays).toBe(1);
+    expect(withDraft.creditGivenChangePct).toBe(108.3);
   });
 
   it('includes previousRange, collection delta, daily trend and aging checkpoints', () => {
@@ -284,6 +289,8 @@ describe('composeCreditHealth', () => {
       collectedChangePct: null,
       receivablesChange: 0,
       creditShareOfSales: null,
+      closedDays: 0,
+      draftDays: 0,
       creditGivenChangePct: null,
       trend: [],
       agingOverTime: [],

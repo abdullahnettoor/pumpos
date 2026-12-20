@@ -444,6 +444,8 @@ export interface InsightsCreditHealth {
   /** Credit Sales as a percent of fuel + product sales (one decimal); null with no sales. */
   creditShareOfSales: number | null;
   closedDays: number;
+  /** Open/draft Business Days included when `includeDrafts=true`; 0 when closed-only. */
+  draftDays: number;
   previousCreditGiven: number;
   /**
    * Per-closed-day average of `creditGiven` vs the previous period; null unless
@@ -506,6 +508,8 @@ export interface InsightsMargin {
   previousGrossMargin: number;
   /** Previous period margin percent (one decimal); null when previous revenue is 0. */
   previousMarginPct: number | null;
+  /** Signed percentage-point change: `marginPct − previousMarginPct`. */
+  marginPctDelta: number | null;
   /**
    * Per-closed-day average gross margin % change vs comparison period; null
    * unless BOTH periods have at least `INSIGHTS_MIN_COMPARABLE_DAYS` closed days.
@@ -551,6 +555,8 @@ export interface InsightsExpenses {
   previousRange: InsightsDateRange | null;
   closedDays: number;
   previousClosedDays: number;
+  /** Open/draft Business Days included in the sales basis when `includeDrafts=true`; 0 when closed-only. */
+  draftDays: number;
   totalExpenses: number;
   previousTotalExpenses: number;
   changePct: number | null;

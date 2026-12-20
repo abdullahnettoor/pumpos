@@ -37,6 +37,7 @@ import {
   uuidOrNull,
 } from '../dssr-snapshot-sql.js';
 import {
+  businessDayStatusPredicate,
   insightsClosedDaysCte,
   insightsRangeCtes,
   insightsSealedDaysCte,
@@ -255,6 +256,8 @@ export class DrizzleInsightsCreditHealthReader implements InsightsCreditHealthRe
   async read(q: InsightsRangeQuery): Promise<InsightsCreditHealthSource> {
     const org = q.organizationId;
     const st = q.stationId;
+    const includeDrafts = Boolean(q.includeDrafts);
+    const statusPredicate = businessDayStatusPredicate(includeDrafts);
 
     const result = await this.db.execute(sql`
       WITH ${insightsRangeCtes(org, st, q)},
@@ -263,7 +266,7 @@ export class DrizzleInsightsCreditHealthReader implements InsightsCreditHealthRe
         st,
         sql`${dssrCreditTotal('ds.snapshot_data')} AS credit,
                ${dssrDaySales('ds.snapshot_data')} AS sales`,
-        Boolean(q.includeDrafts),
+        includeDrafts,
       )},
       collected_daily AS (
         SELECT c.entry_date AS date, SUM(c.amount) AS total
@@ -302,6 +305,7 @@ export class DrizzleInsightsCreditHealthReader implements InsightsCreditHealthRe
         JOIN business_days bd
           ON bd.organization_id = ${org} AND bd.station_id = ${st}
          AND bd.business_date <= b."to"
+         AND ${statusPredicate}
         JOIN customer_transactions ct ON ct.business_day_id = bd.id
         JOIN customers cu ON cu.id = ct.customer_id AND cu.organization_id = ${org}
         WHERE ${onCustomerLedger('ct')} AND ct.amount > 0
@@ -320,6 +324,7 @@ export class DrizzleInsightsCreditHealthReader implements InsightsCreditHealthRe
         JOIN business_days bd
           ON bd.organization_id = ${org} AND bd.station_id = ${st}
          AND bd.business_date <= b."to"
+         AND ${statusPredicate}
         JOIN customer_transactions ct ON ct.business_day_id = bd.id
         JOIN customers cu ON cu.id = ct.customer_id AND cu.organization_id = ${org}
         WHERE ${onCustomerLedger('ct')} AND ct.amount < 0
@@ -362,14 +367,16 @@ export class DrizzleInsightsCreditHealthReader implements InsightsCreditHealthRe
         COALESCE((SELECT json_build_object(
           'creditGiven', COALESCE(SUM(credit), 0),
           'sales', COALESCE(SUM(sales), 0),
-          'closedDays', COUNT(*))
+          'closedDays', COUNT(*) FILTER (WHERE NOT draft),
+          'draftDays', COUNT(*) FILTER (WHERE draft))
           FROM sealed_days WHERE current_period),
-          '{"creditGiven":0,"sales":0,"closedDays":0}'::json) AS current,
+          '{"creditGiven":0,"sales":0,"closedDays":0,"draftDays":0}'::json) AS current,
         COALESCE((SELECT json_build_object(
           'creditGiven', COALESCE(SUM(credit), 0),
-          'closedDays', COUNT(*))
+          'closedDays', COUNT(*) FILTER (WHERE NOT draft),
+          'draftDays', COUNT(*) FILTER (WHERE draft))
           FROM sealed_days WHERE NOT current_period),
-          '{"creditGiven":0,"closedDays":0}'::json) AS previous,
+          '{"creditGiven":0,"closedDays":0,"draftDays":0}'::json) AS previous,
         COALESCE((SELECT SUM(total) FROM collected_daily), 0) AS collected,
         COALESCE((SELECT total FROM previous_collected), 0) AS previous_collected,
         COALESCE((SELECT json_agg(json_build_object('date', date, 'creditGiven', credit) ORDER BY date)
@@ -386,6 +393,7 @@ export class DrizzleInsightsCreditHealthReader implements InsightsCreditHealthRe
       range: bounds ? { from: bounds.from, to: bounds.to } : null,
       previousRange: bounds ? { from: bounds.previousFrom, to: bounds.previousTo } : null,
       closedDays: num(row.current?.closedDays),
+      draftDays: num(row.current?.draftDays),
       creditGiven: num(row.current?.creditGiven),
       sales: num(row.current?.sales),
       collected: num(row.collected),
@@ -393,6 +401,7 @@ export class DrizzleInsightsCreditHealthReader implements InsightsCreditHealthRe
         creditGiven: num(row.previous?.creditGiven),
         collected: num(row.previous_collected),
         closedDays: num(row.previous?.closedDays),
+        draftDays: num(row.previous?.draftDays),
       },
       dailyCredit: ((row.daily_credit ?? []) as any[]).map(
         (d): InsightsCreditHealthDailyCreditRow => ({
@@ -619,14 +628,16 @@ export class DrizzleInsightsExpensesReader implements InsightsExpensesReader {
         (SELECT row_to_json(bounds) FROM bounds) AS bounds,
         COALESCE((SELECT json_build_object(
           'sales', COALESCE(SUM(sales), 0),
-          'closedDays', COUNT(*) FILTER (WHERE NOT draft))
+          'closedDays', COUNT(*) FILTER (WHERE NOT draft),
+          'draftDays', COUNT(*) FILTER (WHERE draft))
           FROM sealed_days WHERE current_period),
-          '{"sales":0,"closedDays":0}'::json) AS current,
+          '{"sales":0,"closedDays":0,"draftDays":0}'::json) AS current,
         COALESCE((SELECT json_build_object(
           'sales', COALESCE(SUM(sales), 0),
-          'closedDays', COUNT(*) FILTER (WHERE NOT draft))
+          'closedDays', COUNT(*) FILTER (WHERE NOT draft),
+          'draftDays', COUNT(*) FILTER (WHERE draft))
           FROM sealed_days WHERE NOT current_period),
-          '{"sales":0,"closedDays":0}'::json) AS previous,
+          '{"sales":0,"closedDays":0,"draftDays":0}'::json) AS previous,
         COALESCE((SELECT json_agg(row_to_json(daily_totals) ORDER BY date)
           FROM daily_totals), '[]'::json) AS daily,
         COALESCE((SELECT json_agg(row_to_json(previous_daily) ORDER BY date)
@@ -643,6 +654,8 @@ export class DrizzleInsightsExpensesReader implements InsightsExpensesReader {
       previousRange: bounds ? { from: bounds.previousFrom, to: bounds.previousTo } : null,
       closedDays: num(row.current?.closedDays),
       previousClosedDays: num(row.previous?.closedDays),
+      draftDays: num(row.current?.draftDays),
+      previousDraftDays: num(row.previous?.draftDays),
       totalSales: num(row.current?.sales),
       previousTotalSales: num(row.previous?.sales),
       daily: ((row.daily ?? []) as any[]).map((d): InsightsExpenseDailyRow => {

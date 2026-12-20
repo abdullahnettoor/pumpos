@@ -2265,9 +2265,9 @@ export function useInsightsSalesRange(
   return useQuery({
     queryKey: queryKeys.insightsSalesRange(stationId ?? '', filter),
     queryFn: () => shiftService.getInsightsSalesRange(stationId!, filter),
-    enabled: !!stationId && !!filter.from && !!filter.to,
     ...TIER.semi,
     ...options,
+    enabled: !!stationId && !!filter.from && !!filter.to && (options?.enabled ?? true),
   });
 }
 
@@ -2421,9 +2421,9 @@ export function useInsightsAttendantVarianceRange(
   return useQuery({
     queryKey: queryKeys.insightsAttendantVarianceRange(stationId ?? '', filter),
     queryFn: () => shiftService.getInsightsAttendantVarianceRange(stationId!, filter),
-    enabled: !!stationId && !!filter.from && !!filter.to,
     ...TIER.semi,
     ...options,
+    enabled: !!stationId && !!filter.from && !!filter.to && (options?.enabled ?? true),
   });
 }
 
@@ -2454,9 +2454,9 @@ export function useInsightsStockLossRange(
   return useQuery({
     queryKey: queryKeys.insightsStockLossRange(stationId ?? '', filter),
     queryFn: () => shiftService.getInsightsStockLossRange(stationId!, filter),
-    enabled: !!stationId && !!filter.from && !!filter.to,
     ...TIER.semi,
     ...options,
+    enabled: !!stationId && !!filter.from && !!filter.to && (options?.enabled ?? true),
   });
 }
 
@@ -2487,9 +2487,9 @@ export function useInsightsCreditHealthRange(
   return useQuery({
     queryKey: queryKeys.insightsCreditHealthRange(stationId ?? '', filter),
     queryFn: () => shiftService.getInsightsCreditHealthRange(stationId!, filter),
-    enabled: !!stationId && !!filter.from && !!filter.to,
     ...TIER.semi,
     ...options,
+    enabled: !!stationId && !!filter.from && !!filter.to && (options?.enabled ?? true),
   });
 }
 

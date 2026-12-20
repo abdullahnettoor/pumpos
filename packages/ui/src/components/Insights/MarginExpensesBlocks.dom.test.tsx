@@ -99,6 +99,7 @@ const SAMPLE_MARGIN: InsightsMargin = {
   marginPct: 4.8,
   previousGrossMargin: 180000,
   previousMarginPct: 4.5,
+  marginPctDelta: 0.3,
   marginChangePct: 13.3,
   trend: [
     {
@@ -171,6 +172,7 @@ const SAMPLE_EXPENSES: InsightsExpenses = {
   previousRange: { from: '2026-09-01', to: '2026-09-30' },
   closedDays: 28,
   previousClosedDays: 30,
+  draftDays: 0,
   totalExpenses: 85000,
   previousTotalExpenses: 76000,
   changePct: 11.8,
@@ -377,12 +379,43 @@ describe('MarginBlock & ExpensesBlock (#834)', () => {
     expect(anchorNote.textContent).toContain('Business Date');
 
     expect(within(expensesSection).getByRole('img', { name: 'Expenses over time' })).toBeTruthy();
+    expect(
+      within(expensesSection).getByRole('radio', { name: 'By category', checked: true }),
+    ).toBeTruthy();
+    expect(
+      within(expensesSection).getByRole('radio', { name: 'Total vs comparison', checked: false }),
+    ).toBeTruthy();
+    fireEvent.click(within(expensesSection).getByRole('radio', { name: 'Total vs comparison' }));
+    expect(
+      within(expensesSection).getByRole('radio', { name: 'Total vs comparison', checked: true }),
+    ).toBeTruthy();
     expect(within(expensesSection).getByRole('img', { name: 'Expenses by category' })).toBeTruthy();
     expect(within(expensesSection).getByText('Generator Diesel')).toBeTruthy();
     expect(within(expensesSection).getByText('Direct')).toBeTruthy();
     expect(within(expensesSection).getByText('Staff Tea & Snacks')).toBeTruthy();
     expect(within(expensesSection).getByText('Indirect')).toBeTruthy();
     expect(within(expensesSection).getByText('61.2%')).toBeTruthy();
+  });
+
+  it('shows draft-day notice and relabels sales basis when ExpensesBlock includes draft days', async () => {
+    expensesSpy.mockResolvedValue({
+      ...SAMPLE_EXPENSES,
+      closedDays: 2,
+      draftDays: 1,
+    });
+
+    renderWithClient(
+      <ExpensesBlock
+        stationId="st-1"
+        filter={{ from: '2026-10-01', to: '2026-10-30', includeDrafts: true }}
+      />,
+    );
+
+    const notice = await screen.findByTestId('expenses-draft-notice');
+    expect(notice.textContent).toContain('Sales basis includes 1 open (draft) business day');
+    const kpis = screen.getByTestId('insights-expenses-kpis');
+    expect(kpis.textContent).toContain('Sales basis (incl. open days)');
+    expect(kpis.textContent).toContain('2 closed · 1 draft');
   });
 
   it('propagates toolbar range, comparison mode and includeDrafts to Margin and Expenses', async () => {

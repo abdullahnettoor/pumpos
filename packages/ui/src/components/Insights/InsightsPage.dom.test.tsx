@@ -292,6 +292,7 @@ beforeEach(() => {
       receivablesChange: 0,
       creditShareOfSales: null,
       closedDays: 0,
+      draftDays: 0,
       previousCreditGiven: 0,
       creditGivenChangePct: null,
       trend: [],
@@ -376,18 +377,41 @@ describe('InsightsPage (#832)', () => {
     );
   });
 
-  it('filters trend and day-of-week queries by product or category and clears the filter', () => {
+  it('shows signed ₹ and litre differences alongside % change on Sales KPI tiles', () => {
+    mount('Owner');
+
+    const kpis = screen.getByTestId('insights-sales-kpis');
+    expect(kpis.textContent).toContain('+6.3%');
+    expect(kpis.textContent).toContain('+₹2,50,000 vs comparison');
+    expect(kpis.textContent).toContain('+5.0%');
+    expect(kpis.textContent).toContain('+2,000 L vs comparison');
+  });
+
+  it('filters trend and day-of-week queries by product or category while keeping shift-template variance station-wide', () => {
     mount('Owner');
 
     // Click product row "Diesel" in the mix table
     const salesSection = screen.getByTestId('insights-sales-section');
+    hooks.useInsightsSalesRange.mockClear();
     fireEvent.click(within(salesSection).getByText('Diesel'));
 
-    expect(hooks.useInsightsSalesRange).toHaveBeenLastCalledWith(
+    // SalesVolumeBlock (call 1) and DayOfWeekBlock (call 2) carry productId;
+    // shiftTemplateQuery (call 3) uses rangeOnlyFilter without productId/category.
+    expect(hooks.useInsightsSalesRange).toHaveBeenNthCalledWith(
+      1,
       'st-1',
       expect.objectContaining({ productId: 'p-hsd' }),
       { enabled: true },
     );
+    expect(hooks.useInsightsSalesRange).toHaveBeenNthCalledWith(
+      2,
+      'st-1',
+      expect.objectContaining({ productId: 'p-hsd' }),
+      { enabled: true },
+    );
+    const shiftTemplateCallArgs = hooks.useInsightsSalesRange.mock.calls[2][1];
+    expect(shiftTemplateCallArgs).not.toHaveProperty('productId');
+    expect(shiftTemplateCallArgs).not.toHaveProperty('category');
     expect(screen.getByTestId('insights-active-filter-chip').textContent).toContain('Diesel');
 
     // Clear via chip remove button
@@ -396,12 +420,15 @@ describe('InsightsPage (#832)', () => {
 
     // Switch mix table to By category and click Lubricants
     fireEvent.click(screen.getByRole('radio', { name: 'By category' }));
+    hooks.useInsightsSalesRange.mockClear();
     fireEvent.click(within(salesSection).getByRole('row', { name: /Lubricants/i }));
-    expect(hooks.useInsightsSalesRange).toHaveBeenLastCalledWith(
+    expect(hooks.useInsightsSalesRange).toHaveBeenNthCalledWith(
+      1,
       'st-1',
       expect.objectContaining({ category: 'LUBRICANT' }),
       { enabled: true },
     );
+    expect(hooks.useInsightsSalesRange.mock.calls[2][1]).not.toHaveProperty('category');
     expect(screen.getByTestId('insights-active-filter-chip').textContent).toContain('Lubricants');
   });
 
@@ -410,8 +437,8 @@ describe('InsightsPage (#832)', () => {
     let call = 0;
     hooks.useInsightsSalesRange.mockImplementation(() => {
       call += 1;
-      // Odd calls = SalesVolumeBlock, even calls = DayOfWeekBlock
-      if (call % 2 === 1) {
+      // 1 = SalesVolumeBlock, 2 = DayOfWeekBlock, 3 = shiftTemplateQuery
+      if (call % 3 === 1) {
         return {
           data: undefined,
           isPending: false,

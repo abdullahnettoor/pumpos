@@ -121,7 +121,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({ selectedStation, use
   // its independent DataSection state & Retry control.
   const salesQuery = useInsightsSalesRange(stationId, queryFilter, { enabled: queryEnabled });
   const dayOfWeekQuery = useInsightsSalesRange(stationId, queryFilter, { enabled: queryEnabled });
-  const shiftTemplateQuery = useInsightsSalesRange(stationId, queryFilter, {
+  const shiftTemplateQuery = useInsightsSalesRange(stationId, rangeOnlyFilter, {
     enabled: queryEnabled,
   });
   const attendantQuery = useInsightsAttendantVarianceRange(stationId, dateOnlyFilter, {
@@ -209,6 +209,8 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({ selectedStation, use
           attendantQuery={attendantQuery}
           stockLossQuery={stockLossQuery}
           canViewAttendant={canViewAttendant}
+          includeDrafts={includeDrafts}
+          draftDays={salesQuery.data?.draftDays ?? 0}
         />
 
         <CreditBlock query={creditQuery} />

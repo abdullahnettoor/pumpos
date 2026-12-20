@@ -114,8 +114,8 @@ const CREDIT = [
       previousTo: '2026-03-03',
       previousFrom: '2026-02-25',
     },
-    current: { creditGiven: 50000, sales: 400000, closedDays: 5 },
-    previous: { creditGiven: 40000, closedDays: 5 },
+    current: { creditGiven: 50000, sales: 400000, closedDays: 5, draftDays: 0 },
+    previous: { creditGiven: 40000, closedDays: 5, draftDays: 0 },
     collected: 30000,
     previous_collected: 25000,
     daily_credit: [{ date: '2026-03-04', creditGiven: 50000 }],
@@ -184,8 +184,8 @@ const EXPENSES = [
       previousTo: '2026-03-03',
       previousFrom: '2026-02-25',
     },
-    current: { sales: 100000, closedDays: 5 },
-    previous: { sales: 80000, closedDays: 5 },
+    current: { sales: 100000, closedDays: 5, draftDays: 0 },
+    previous: { sales: 80000, closedDays: 5, draftDays: 0 },
     daily: [{ date: '2026-03-04', total: 3000, byCategory: { 'cat-gen': 2000, 'cat-tea': 1000 } }],
     previous_daily: [{ date: '2026-02-25', total: 2000 }],
     by_category: [
@@ -402,6 +402,7 @@ describe('GET /reports/insights/credit-health', () => {
       receivablesChange: 20000,
       creditShareOfSales: 12.5,
       closedDays: 5,
+      draftDays: 0,
       previousCreditGiven: 40000,
       creditGivenChangePct: 25,
       trend: [
@@ -445,6 +446,21 @@ describe('GET /reports/insights/credit-health', () => {
     expect(text).toContain('generate_series');
     // Collections are Office Records: never reached through a Business Day or a Shift.
     expect(text).not.toMatch(/collections[^,]*business_day/);
+    // Ledger debits & adjustments anchored to Business Days filter CLOSED by default.
+    const closedFilterMatches = text.match(/bd\.status = 'CLOSED'/g) ?? [];
+    expect(closedFilterMatches.length).toBeGreaterThanOrEqual(4);
+    expect(text).toContain('COUNT(*) FILTER (WHERE NOT draft)');
+    expect(text).toContain('COUNT(*) FILTER (WHERE draft)');
+  });
+
+  it('includes OPEN Business Days in ledger_debits and credit_adjustments when includeDrafts=true', async () => {
+    const { db, statements } = makeFakeDb(CREDIT);
+    await makeApp(db).request(
+      `/reports/insights/credit-health?stationId=${STATION}&from=2026-03-04&to=2026-03-10&includeDrafts=true`,
+    );
+    const { sql: text } = new PgDialect().sqlToQuery(statements[0] as any);
+    const openOrClosedMatches = text.match(/bd\.status IN \('CLOSED', 'OPEN'\)/g) ?? [];
+    expect(openOrClosedMatches.length).toBeGreaterThanOrEqual(3);
   });
 
   it('answers zeros for a station with no closed day', async () => {
@@ -519,6 +535,7 @@ describe('GET /reports/insights/margin', () => {
       marginPct: 16.7,
       previousGrossMargin: 5000,
       previousMarginPct: 16.7,
+      marginPctDelta: 0,
       marginChangePct: 50,
     });
     expect(body.data.byProduct).toHaveLength(1);
@@ -547,7 +564,9 @@ describe('GET /reports/insights/expenses', () => {
       expenseRatio: 3,
       previousExpenseRatio: 2.5,
       expenseRatioDelta: 0.5,
+      draftDays: 0,
     });
+    expect(text).toContain('COUNT(*) FILTER (WHERE draft)');
     expect(body.data.byCategory).toHaveLength(2);
     expect(body.data.trend).toHaveLength(7);
     expect(body.data.previousTrend).toHaveLength(7);

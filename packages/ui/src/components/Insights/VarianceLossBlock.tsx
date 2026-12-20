@@ -26,6 +26,10 @@ export interface VarianceLossBlockProps {
   stockLossQuery: SectionQuery & { data?: InsightsStockLoss[] };
   /** Strict UI gate matching `reports.attendant`. When false, hidden with zero requests. */
   canViewAttendant: boolean;
+  /** Whether the active filter includes open (draft) business days. */
+  includeDrafts?: boolean;
+  /** Count of open (draft) business days included in the range. */
+  draftDays?: number;
 }
 
 /**
@@ -41,7 +45,11 @@ export const VarianceLossBlock: React.FC<VarianceLossBlockProps> = ({
   attendantQuery,
   stockLossQuery,
   canViewAttendant,
+  includeDrafts = false,
+  draftDays,
 }) => {
+  const resolvedDraftDays = draftDays ?? shiftTemplateQuery.data?.draftDays ?? 0;
+  const showDraftNotice = resolvedDraftDays > 0 || (includeDrafts && draftDays === undefined);
   const shiftTemplates = useMemo(
     () => shiftTemplateQuery.data?.shiftTemplates ?? [],
     [shiftTemplateQuery.data?.shiftTemplates],
@@ -248,6 +256,23 @@ export const VarianceLossBlock: React.FC<VarianceLossBlockProps> = ({
         title="Variance & loss"
         subtitle="Cash drawer variance and tank dip stock loss"
       />
+
+      {showDraftNotice && (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-card border border-border-soft bg-warning-bg px-3 py-2 text-[12px] text-warning-fg"
+          role="status"
+          data-testid="variance-loss-draft-notice"
+        >
+          <StatusChip status="day-draft" size="xs" />
+          <span>
+            {resolvedDraftDays > 0
+              ? `Includes ${resolvedDraftDays} open (draft) business ${
+                  resolvedDraftDays === 1 ? 'day' : 'days'
+                } — variance and stock loss figures may change until closed.`
+              : 'Open (draft) business days are included — variance and stock loss figures may change until closed.'}
+          </span>
+        </div>
+      )}
 
       {/* Sub-block 1: Cash variance by shift template */}
       <div className="flex flex-col gap-2" data-testid="insights-shift-template-variance-section">

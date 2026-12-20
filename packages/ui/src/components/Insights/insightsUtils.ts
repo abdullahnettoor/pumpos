@@ -14,7 +14,7 @@ import {
 } from '@pump/shared';
 import type { DeltaDirection } from '../../pump-ds/delta/Delta.js';
 import type { TrendSeries } from '../../pump-ds/chart/index.js';
-import { formatDayMonth, formatPercent } from '../../utils/format.js';
+import { formatDayMonth, formatNumber, formatPercent } from '../../utils/format.js';
 
 export type InsightsMetric = 'sales' | 'volume';
 
@@ -96,23 +96,45 @@ export function deltaFromPct(
   };
 }
 
-/** Build day-by-day aligned series for the daily sales/volume trend chart. */
-export function buildDailyTrendChart(
-  data: InsightsSales,
-  metric: InsightsMetric,
+/** Build `KpiTile` / `Delta` props from a nullable percentage-point change. */
+export function deltaFromPp(
+  pp: number | null | undefined,
+): { value: string; direction: DeltaDirection } | undefined {
+  if (pp == null || !Number.isFinite(pp)) return undefined;
+  const direction: DeltaDirection = Math.abs(pp) < 0.05 ? 'flat' : pp > 0 ? 'up' : 'down';
+  return {
+    value: `${formatNumber(pp, { decimals: 1, plus: direction === 'up' })} pp`,
+    direction,
+  };
+}
+
+export interface AlignedTrendPoint {
+  date: string;
+  draft?: boolean;
+}
+
+/** Build day-by-day aligned current vs comparison series for a `TrendChart`. */
+export function buildAlignedTrendChart<
+  TCur extends AlignedTrendPoint,
+  TPrev extends { date: string },
+>(
+  currentRows: readonly TCur[],
+  previousRows: readonly TPrev[],
+  getCurrentValue: (row: TCur) => number,
+  getPreviousValue: (row: TPrev) => number,
 ): { labels: string[]; series: TrendSeries[] } {
-  const len = Math.max(data.trend.length, data.previousTrend.length);
+  const len = Math.max(currentRows.length, previousRows.length);
   const labels: string[] = [];
   const current: number[] = [];
   const previous: number[] = [];
 
   for (let i = 0; i < len; i++) {
-    const cur = data.trend[i];
-    const prev = data.previousTrend[i];
+    const cur = currentRows[i];
+    const prev = previousRows[i];
     const baseLabel = cur ? formatDayMonth(cur.date) : `Day ${i + 1}`;
     labels.push(cur?.draft ? `${baseLabel} *` : baseLabel);
-    current.push(metric === 'sales' ? (cur?.sales ?? 0) : (cur?.volume ?? 0));
-    previous.push(metric === 'sales' ? (prev?.sales ?? 0) : (prev?.volume ?? 0));
+    current.push(cur ? getCurrentValue(cur) : 0);
+    previous.push(prev ? getPreviousValue(prev) : 0);
   }
 
   return {
@@ -122,6 +144,19 @@ export function buildDailyTrendChart(
       { name: 'Comparison period', values: previous, tone: 'muted', dashed: true },
     ],
   };
+}
+
+/** Build day-by-day aligned series for the daily sales/volume trend chart. */
+export function buildDailyTrendChart(
+  data: InsightsSales,
+  metric: InsightsMetric,
+): { labels: string[]; series: TrendSeries[] } {
+  return buildAlignedTrendChart(
+    data.trend,
+    data.previousTrend,
+    (cur) => (metric === 'sales' ? cur.sales : cur.volume),
+    (prev) => (metric === 'sales' ? prev.sales : prev.volume),
+  );
 }
 
 /** Build grouped bar chart data for Mon–Sun day-of-week averages. */

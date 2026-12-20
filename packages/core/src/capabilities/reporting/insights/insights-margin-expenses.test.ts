@@ -74,6 +74,7 @@ describe('composeInsightsMargin', () => {
     expect(r.previousGrossMargin).toBe(5000);
     // 5000 / 30000 = 16.666... -> 16.7%
     expect(r.previousMarginPct).toBe(16.7);
+    expect(r.marginPctDelta).toBe(0);
     // avg 2500/day vs 1666.67/day -> +50%
     expect(r.marginChangePct).toBe(50);
     expect(r.closedDays).toBe(3);
@@ -147,6 +148,8 @@ describe('composeInsightsMargin', () => {
     );
     expect(r.closedDays).toBe(1);
     expect(r.draftDays).toBe(1);
+    // 3000 / 15000 = 20.0% vs 16.7% -> +3.3 pp
+    expect(r.marginPctDelta).toBe(3.3);
     // Only 2 included days (< INSIGHTS_MIN_COMPARABLE_DAYS = 3)
     expect(r.marginChangePct).toBeNull();
     expect(r.trend).toEqual([
@@ -192,6 +195,7 @@ describe('composeInsightsMargin', () => {
       marginPct: null,
       previousGrossMargin: 0,
       previousMarginPct: null,
+      marginPctDelta: null,
       marginChangePct: null,
       trend: [],
       previousTrend: [],
@@ -337,6 +341,10 @@ describe('composeInsightsExpenses', () => {
     expect(noSales.expenseRatio).toBeNull();
     expect(noSales.previousExpenseRatio).toBeNull();
     expect(noSales.expenseRatioDelta).toBeNull();
+
+    const withDrafts = composeInsightsExpenses(expensesSource({ closedDays: 2, draftDays: 1 }));
+    expect(withDrafts.closedDays).toBe(2);
+    expect(withDrafts.draftDays).toBe(1);
   });
 
   it('returns empty shape when range is null', () => {
@@ -356,6 +364,7 @@ describe('composeInsightsExpenses', () => {
       previousRange: null,
       closedDays: 0,
       previousClosedDays: 0,
+      draftDays: 0,
       totalExpenses: 0,
       previousTotalExpenses: 0,
       changePct: null,

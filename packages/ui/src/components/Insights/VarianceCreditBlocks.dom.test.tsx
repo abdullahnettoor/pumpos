@@ -174,6 +174,7 @@ const SAMPLE_CREDIT: InsightsCreditHealth = {
   receivablesChange: 80000,
   creditShareOfSales: 14.6,
   closedDays: 28,
+  draftDays: 0,
   previousCreditGiven: 580000,
   creditGivenChangePct: 6.9,
   trend: [
@@ -523,6 +524,20 @@ describe('InsightsPage Credit & Receivables block (#833)', () => {
 
     fireEvent.click(within(creditSection).getByRole('button', { name: 'Retry' }));
     expect(refetchCredit).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows draft-day notices on Variance & Loss and Credit blocks when draft days are included', () => {
+    hooks.useInsightsSalesRange.mockReturnValue(ok({ ...SAMPLE_SALES, draftDays: 2 }));
+    hooks.useInsightsCreditHealthRange.mockReturnValue(ok({ ...SAMPLE_CREDIT, draftDays: 2 }));
+
+    mount('Owner');
+
+    expect(screen.getByTestId('variance-loss-draft-notice').textContent).toContain(
+      'Includes 2 open (draft) business days',
+    );
+    expect(screen.getByTestId('credit-draft-notice').textContent).toContain(
+      'Includes 2 open (draft) business days',
+    );
   });
 
   it('disables all new queries when Staff role lacks pages.reports', () => {
