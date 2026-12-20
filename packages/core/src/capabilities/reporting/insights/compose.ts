@@ -1,4 +1,5 @@
 import {
+  categoryKindOf,
   INSIGHTS_MIN_COMPARABLE_DAYS,
   INSIGHTS_WEEKDAYS,
   isStockVarianceWithinTolerance,
@@ -10,10 +11,19 @@ import {
   weekdayOfBusinessDate,
 } from '@pump/shared';
 import type {
+  InsightsAgingPoint,
   InsightsAttendantVariance,
   InsightsCategoryBreakdownLine,
   InsightsCreditHealth,
+  InsightsCreditTrendPoint,
   InsightsDayOfWeekLine,
+  InsightsExpenseCategoryLine,
+  InsightsExpensePreviousTrendPoint,
+  InsightsExpenses,
+  InsightsExpenseTrendPoint,
+  InsightsMargin,
+  InsightsMarginProductLine,
+  InsightsMarginTrendDay,
   InsightsProductBreakdownLine,
   InsightsSales,
   InsightsStockLoss,
@@ -24,6 +34,9 @@ import type {
   InsightsAttendantVarianceRow,
   InsightsClosedDayRow,
   InsightsCreditHealthSource,
+  InsightsExpensesSource,
+  InsightsMarginDayRow,
+  InsightsMarginSource,
   InsightsSalesSource,
   InsightsStockLossRow,
   InsightsTemplateRow,
@@ -377,10 +390,41 @@ export function composeStockLoss(
 export function composeCreditHealth(source: InsightsCreditHealthSource): InsightsCreditHealth {
   const creditGiven = round2(source.creditGiven);
   const collected = round2(source.collected);
+  const previousCollected = round2(source.previous.collected);
+
+  const creditByDate = new Map(source.dailyCredit.map((d) => [d.date, round2(d.creditGiven)]));
+  const collectedByDate = new Map(source.dailyCollected.map((d) => [d.date, round2(d.collected)]));
+
+  const trend: InsightsCreditTrendPoint[] = source.range
+    ? eachDate(source.range.from, source.range.to).map((date) => ({
+        date,
+        creditGiven: creditByDate.get(date) ?? 0,
+        collected: collectedByDate.get(date) ?? 0,
+      }))
+    : [];
+
+  const agingOverTime: InsightsAgingPoint[] = source.agingOverTime.map((p) => {
+    const bucket0To30 = round2(p.bucket0To30);
+    const bucket31To60 = round2(p.bucket31To60);
+    const bucket61To90 = round2(p.bucket61To90);
+    const bucket90Plus = round2(p.bucket90Plus);
+    return {
+      asOf: p.asOf,
+      total: round2(p.total),
+      bucket0To30,
+      bucket31To60,
+      bucket61To90,
+      bucket90Plus,
+    };
+  });
+
   return {
     range: source.range,
+    previousRange: source.previousRange,
     creditGiven,
     collected,
+    previousCollected,
+    collectedChangePct: percentChange(collected, previousCollected),
     receivablesChange: round2(creditGiven - collected),
     creditShareOfSales: source.sales > 0 ? round1((creditGiven / source.sales) * 100) : null,
     closedDays: source.closedDays,
@@ -389,5 +433,196 @@ export function composeCreditHealth(source: InsightsCreditHealthSource): Insight
       { total: creditGiven, closedDays: source.closedDays },
       { total: source.previous.creditGiven, closedDays: source.previous.closedDays },
     ),
+    trend,
+    agingOverTime,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Insights part 3 (#831): Margin (Owner-only)
+// ---------------------------------------------------------------------------
+
+function toMarginTrendDay(
+  date: string,
+  day: InsightsMarginDayRow | undefined,
+): InsightsMarginTrendDay {
+  if (!day) {
+    return { date, revenue: 0, cogs: 0, grossMargin: 0, marginPct: null, closed: false };
+  }
+  const revenue = round2(day.revenue);
+  const cogs = round2(day.cogs);
+  const grossMargin = round2(day.grossMargin);
+  const marginPct = revenue > 0 ? round1((grossMargin / revenue) * 100) : null;
+  if (day.draft) {
+    return { date, revenue, cogs, grossMargin, marginPct, closed: false, draft: true };
+  }
+  return { date, revenue, cogs, grossMargin, marginPct, closed: true };
+}
+
+/**
+ * Compose the Owner-only gross margin Insights block from sealed DSSR P&L
+ * snapshots. Margin % is null when revenue is 0; period change uses the same
+ * comparable-days rule as Sales.
+ */
+export function composeInsightsMargin(source: InsightsMarginSource): InsightsMargin {
+  const { range, previousRange, days, previousDays, previous } = source;
+  const totalRevenue = round2(days.reduce((sum, d) => sum + d.revenue, 0));
+  const totalCogs = round2(days.reduce((sum, d) => sum + d.cogs, 0));
+  const grossMargin = round2(days.reduce((sum, d) => sum + d.grossMargin, 0));
+  const previousRevenue = round2(previous.revenue);
+  const previousGrossMargin = round2(previous.grossMargin);
+
+  const closedDays = days.filter((d) => !d.draft).length;
+  const draftDays = days.filter((d) => d.draft).length;
+  const includedDays = days.length;
+  const previousIncludedDays = previous.closedDays + (previous.draftDays ?? 0);
+
+  const byDate = new Map(days.map((d) => [d.date, d]));
+  const trend: InsightsMarginTrendDay[] = range
+    ? eachDate(range.from, range.to).map((date) => toMarginTrendDay(date, byDate.get(date)))
+    : [];
+
+  const previousByDate = new Map(previousDays.map((d) => [d.date, d]));
+  const previousTrend: InsightsMarginTrendDay[] = previousRange
+    ? eachDate(previousRange.from, previousRange.to).map((date) =>
+        toMarginTrendDay(date, previousByDate.get(date)),
+      )
+    : [];
+
+  const byProduct: InsightsMarginProductLine[] = source.byProduct
+    .map((r) => {
+      const category: ProductType =
+        productCategoryOf(r.category) ?? (r.kind === 'fuel' ? 'FUEL' : 'OTHER');
+      const revenue = round2(r.revenue);
+      const cogs = round2(r.cogs);
+      const productMargin = round2(r.grossMargin);
+      const prevMargin = round2(r.previousGrossMargin);
+      return {
+        productId: r.productId,
+        productCode: r.productCode,
+        name: r.name,
+        category,
+        revenue,
+        cogs,
+        grossMargin: productMargin,
+        marginPct: revenue > 0 ? round1((productMargin / revenue) * 100) : null,
+        previousGrossMargin: prevMargin,
+        changePct: percentChange(productMargin, prevMargin),
+        share: grossMargin > 0 ? round1((productMargin / grossMargin) * 100) : 0,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.grossMargin - a.grossMargin ||
+        b.previousGrossMargin - a.previousGrossMargin ||
+        a.name.localeCompare(b.name),
+    );
+
+  return {
+    range,
+    previousRange,
+    closedDays,
+    previousClosedDays: previous.closedDays,
+    draftDays,
+    totalRevenue,
+    totalCogs,
+    grossMargin,
+    marginPct: totalRevenue > 0 ? round1((grossMargin / totalRevenue) * 100) : null,
+    previousGrossMargin,
+    previousMarginPct:
+      previousRevenue > 0 ? round1((previousGrossMargin / previousRevenue) * 100) : null,
+    marginChangePct: periodChange(
+      { total: grossMargin, closedDays: includedDays },
+      { total: previousGrossMargin, closedDays: previousIncludedDays },
+    ),
+    trend,
+    previousTrend,
+    byProduct,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Insights part 3 (#831): Expenses by category & expense ratio
+// ---------------------------------------------------------------------------
+
+/**
+ * Compose the Expenses Insights block. Expenses are Office Records placed by
+ * Entry Date; sales for the expense ratio come from closed Business Days (or
+ * draft days when `includeDrafts=true`).
+ */
+export function composeInsightsExpenses(source: InsightsExpensesSource): InsightsExpenses {
+  const { range, previousRange, daily, previousDaily } = source;
+
+  const totalExpenses = round2(daily.reduce((sum, d) => sum + d.total, 0));
+  const previousTotalExpenses = round2(previousDaily.reduce((sum, d) => sum + d.total, 0));
+  const totalSales = round2(source.totalSales);
+  const previousTotalSales = round2(source.previousTotalSales);
+
+  const expenseRatio = totalSales > 0 ? round1((totalExpenses / totalSales) * 100) : null;
+  const previousExpenseRatio =
+    previousTotalSales > 0 ? round1((previousTotalExpenses / previousTotalSales) * 100) : null;
+  const expenseRatioDelta =
+    expenseRatio !== null && previousExpenseRatio !== null
+      ? round1(expenseRatio - previousExpenseRatio)
+      : null;
+
+  const dailyByDate = new Map(daily.map((d) => [d.date, d]));
+  const trend: InsightsExpenseTrendPoint[] = range
+    ? eachDate(range.from, range.to).map((date) => {
+        const entry = dailyByDate.get(date);
+        if (!entry) return { date, total: 0, byCategory: {} };
+        const byCategory: Record<string, number> = {};
+        for (const [k, v] of Object.entries(entry.byCategory)) {
+          byCategory[k] = round2(v);
+        }
+        return { date, total: round2(entry.total), byCategory };
+      })
+    : [];
+
+  const prevByDate = new Map(previousDaily.map((d) => [d.date, d]));
+  const previousTrend: InsightsExpensePreviousTrendPoint[] = previousRange
+    ? eachDate(previousRange.from, previousRange.to).map((date) => {
+        const entry = prevByDate.get(date);
+        return { date, total: entry ? round2(entry.total) : 0 };
+      })
+    : [];
+
+  const byCategory: InsightsExpenseCategoryLine[] = source.byCategory
+    .map((c) => {
+      const total = round2(c.total);
+      const previousTotal = round2(c.previousTotal);
+      return {
+        categoryId: c.categoryId,
+        categoryName: c.categoryName,
+        kind: categoryKindOf(c.kind),
+        total,
+        previousTotal,
+        share: totalExpenses > 0 ? round1((total / totalExpenses) * 100) : 0,
+        changePct: percentChange(total, previousTotal),
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.total - a.total ||
+        b.previousTotal - a.previousTotal ||
+        a.categoryName.localeCompare(b.categoryName),
+    );
+
+  return {
+    range,
+    previousRange,
+    closedDays: source.closedDays,
+    previousClosedDays: source.previousClosedDays,
+    totalExpenses,
+    previousTotalExpenses,
+    changePct: percentChange(totalExpenses, previousTotalExpenses),
+    totalSales,
+    previousTotalSales,
+    expenseRatio,
+    previousExpenseRatio,
+    expenseRatioDelta,
+    trend,
+    previousTrend,
+    byCategory,
   };
 }

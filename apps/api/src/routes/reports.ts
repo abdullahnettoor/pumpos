@@ -13,6 +13,8 @@ import {
   GetGstr3bReport,
   GetInsightsAttendantVariance,
   GetInsightsCreditHealth,
+  GetInsightsExpenses,
+  GetInsightsMargin,
   GetInsightsSales,
   GetPayables,
   GetPosReconciliation,
@@ -64,6 +66,8 @@ import { DrizzleDailyDebtorsPayablesReader } from '../infra/repositories/daily-d
 import {
   DrizzleInsightsAttendantVarianceReader,
   DrizzleInsightsCreditHealthReader,
+  DrizzleInsightsExpensesReader,
+  DrizzleInsightsMarginReader,
   DrizzleInsightsStockLossReader,
 } from '../infra/repositories/insights-blocks-repositories.js';
 import { DrizzleInsightsSalesReader } from '../infra/repositories/insights-repositories.js';
@@ -476,9 +480,11 @@ reportsRouter.get('/insights/stock-loss', async (c) => {
 
 /**
  * GET /api/reports/insights/credit-health?stationId=&days=7|30|90
+ *   or ?stationId=&from=&to=&compareFrom=&compareTo=&includeDrafts=
  *
  * Credit Sales given (Business Date) vs Collections received (Entry Date) over
- * the range, the change in receivables and the credit share of sales.
+ * the range, daily trend, receivable aging checkpoints over time, the change
+ * in receivables and the credit share of sales.
  */
 reportsRouter.get('/insights/credit-health', async (c) => {
   const user = c.var.user;
@@ -486,10 +492,54 @@ reportsRouter.get('/insights/credit-health', async (c) => {
   if (scope instanceof Response) return scope;
   const { stationId } = scope;
 
-  const days = Number(c.req.query('days'));
   const result = await new GetInsightsCreditHealth({
     reader: new DrizzleInsightsCreditHealthReader(c.var.db),
-  }).execute({ stationId, days }, buildContext(user, { stationId }));
+  }).execute(parseInsightsQuery(c, stationId), buildContext(user, { stationId }));
+
+  return sendResult(c, result);
+});
+
+/**
+ * GET /api/reports/insights/margin?stationId=&days=7|30|90
+ *   or ?stationId=&from=&to=&compareFrom=&compareTo=&includeDrafts=
+ *
+ * Owner-only gross margin Insights block (`finance.viewMargin`). Reads sealed
+ * DSSR `pnl` and `pnl.byProduct` across current and comparison ranges in one
+ * SQL statement.
+ */
+reportsRouter.get('/insights/margin', async (c) => {
+  const user = c.var.user;
+  const scope = requireStationRead(
+    c,
+    'finance.viewMargin',
+    'Insufficient permissions to view margin Insights',
+  );
+  if (scope instanceof Response) return scope;
+  const { stationId } = scope;
+
+  const result = await new GetInsightsMargin({
+    reader: new DrizzleInsightsMarginReader(c.var.db),
+  }).execute(parseInsightsQuery(c, stationId), buildContext(user, { stationId }));
+
+  return sendResult(c, result);
+});
+
+/**
+ * GET /api/reports/insights/expenses?stationId=&days=7|30|90
+ *   or ?stationId=&from=&to=&compareFrom=&compareTo=&includeDrafts=
+ *
+ * Non-voided expenses grouped by category over Entry Date (Office Records,
+ * ADR 0005), paired with the expense ratio against closed Business Day sales.
+ */
+reportsRouter.get('/insights/expenses', async (c) => {
+  const user = c.var.user;
+  const scope = requireStationRead(c, 'reports.view', 'Insufficient permissions to view Insights');
+  if (scope instanceof Response) return scope;
+  const { stationId } = scope;
+
+  const result = await new GetInsightsExpenses({
+    reader: new DrizzleInsightsExpensesReader(c.var.db),
+  }).execute(parseInsightsQuery(c, stationId), buildContext(user, { stationId }));
 
   return sendResult(c, result);
 });

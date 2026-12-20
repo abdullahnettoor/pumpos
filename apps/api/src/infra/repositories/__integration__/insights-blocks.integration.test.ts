@@ -777,7 +777,7 @@ describe.skipIf(!CONNECTION)('Insights part 2 readers against real Postgres', ()
 
     it('reads the previous equal period for the comparison', async () => {
       const r = await credit.read(q(STATION));
-      expect(r.previous).toEqual({ creditGiven: 3000, closedDays: 1 });
+      expect(r.previous).toMatchObject({ creditGiven: 3000, closedDays: 1 });
     });
 
     it('widens with the range', async () => {
@@ -785,7 +785,7 @@ describe.skipIf(!CONNECTION)('Insights part 2 readers against real Postgres', ()
       expect(r.range).toEqual({ from: '2026-02-09', to: '2026-03-10' });
       expect(r.creditGiven).toBe(17000);
       expect(r.collected).toBe(11000);
-      expect(r.previous).toEqual({ creditGiven: 0, closedDays: 0 });
+      expect(r.previous).toMatchObject({ creditGiven: 0, closedDays: 0 });
     });
 
     it('never mixes in a sibling station or another tenant', async () => {
@@ -800,11 +800,15 @@ describe.skipIf(!CONNECTION)('Insights part 2 readers against real Postgres', ()
     it('is all zeros for a station with no history', async () => {
       expect(await credit.read(q(EMPTY_STATION))).toEqual({
         range: null,
+        previousRange: null,
         closedDays: 0,
         creditGiven: 0,
         sales: 0,
         collected: 0,
-        previous: { creditGiven: 0, closedDays: 0 },
+        previous: { creditGiven: 0, collected: 0, closedDays: 0 },
+        dailyCredit: [],
+        dailyCollected: [],
+        agingOverTime: [],
       });
     });
   });

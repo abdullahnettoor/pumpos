@@ -162,17 +162,127 @@ export interface InsightsStockLossReader {
   read(query: InsightsRangeQuery): Promise<InsightsStockLossRow[]>;
 }
 
+export interface InsightsCreditHealthDailyCreditRow {
+  date: string;
+  creditGiven: number;
+}
+
+export interface InsightsCreditHealthDailyCollectedRow {
+  date: string;
+  collected: number;
+}
+
+export interface InsightsCreditHealthAgingRow {
+  asOf: string;
+  total: number;
+  bucket0To30: number;
+  bucket31To60: number;
+  bucket61To90: number;
+  bucket90Plus: number;
+}
+
 export interface InsightsCreditHealthSource {
   range: InsightsDateRange | null;
+  previousRange: InsightsDateRange | null;
   closedDays: number;
   /** Credit Sales (Business Date) and fuel + product sales of the closed days. */
   creditGiven: number;
   sales: number;
   /** Collections whose Entry Date falls in the range. */
   collected: number;
-  previous: { creditGiven: number; closedDays: number };
+  previous: { creditGiven: number; collected: number; closedDays: number };
+  dailyCredit: InsightsCreditHealthDailyCreditRow[];
+  dailyCollected: InsightsCreditHealthDailyCollectedRow[];
+  agingOverTime: InsightsCreditHealthAgingRow[];
 }
 
 export interface InsightsCreditHealthReader {
   read(query: InsightsRangeQuery): Promise<InsightsCreditHealthSource>;
+}
+
+// ---------------------------------------------------------------------------
+// Insights part 3 (#831): Margin (Owner-only) & Expenses by category / ratio.
+// ---------------------------------------------------------------------------
+
+/** One included Business Day of gross margin from sealed DSSR P&L snapshots. */
+export interface InsightsMarginDayRow {
+  date: string;
+  revenue: number;
+  cogs: number;
+  grossMargin: number;
+  /** True when this is an open/draft Business Day included via `includeDrafts=true`. */
+  draft?: boolean;
+}
+
+/** Per-product gross margin across current and comparison periods. */
+export interface InsightsMarginProductSourceRow {
+  productId: string | null;
+  productCode: string;
+  name: string;
+  kind: 'fuel' | 'merchandise';
+  category?: string | null;
+  revenue: number;
+  cogs: number;
+  grossMargin: number;
+  previousGrossMargin: number;
+}
+
+export interface InsightsMarginSource {
+  range: InsightsDateRange | null;
+  previousRange: InsightsDateRange | null;
+  days: InsightsMarginDayRow[];
+  previousDays: InsightsMarginDayRow[];
+  previous: {
+    revenue: number;
+    cogs: number;
+    grossMargin: number;
+    closedDays: number;
+    draftDays?: number;
+  };
+  byProduct: InsightsMarginProductSourceRow[];
+}
+
+export interface InsightsMarginReader {
+  read(query: InsightsRangeQuery): Promise<InsightsMarginSource>;
+}
+
+/** One calendar day of non-voided expenses (by Entry Date), split by category id. */
+export interface InsightsExpenseDailyRow {
+  date: string;
+  total: number;
+  byCategory: Record<string, number>;
+}
+
+/** One calendar day of comparison-period expenses (by Entry Date). */
+export interface InsightsExpensePreviousDailyRow {
+  date: string;
+  total: number;
+}
+
+/** One expense category summed across current and comparison ranges. */
+export interface InsightsExpenseCategorySourceRow {
+  categoryId: string | null;
+  categoryName: string;
+  kind: string | null;
+  total: number;
+  previousTotal: number;
+}
+
+export interface InsightsExpensesSource {
+  range: InsightsDateRange | null;
+  previousRange: InsightsDateRange | null;
+  closedDays: number;
+  previousClosedDays: number;
+  /** Fuel + product sales on closed Business Days (or draft days when `includeDrafts=true`). */
+  totalSales: number;
+  previousTotalSales: number;
+  /** Current period daily expenses (by Entry Date). */
+  daily: InsightsExpenseDailyRow[];
+  /** Comparison period daily expenses (by Entry Date). */
+  previousDaily: InsightsExpensePreviousDailyRow[];
+  byCategory: InsightsExpenseCategorySourceRow[];
+}
+
+export interface InsightsExpensesReader {
+  read(query: InsightsRangeQuery): Promise<InsightsExpensesSource>;
 }
