@@ -6,6 +6,9 @@ import type { InsightsSales, Station } from '@pump/shared';
 
 const hooks = vi.hoisted(() => ({
   useInsightsSalesRange: vi.fn(),
+  useInsightsAttendantVarianceRange: vi.fn(),
+  useInsightsStockLossRange: vi.fn(),
+  useInsightsCreditHealthRange: vi.fn(),
   useProducts: vi.fn(),
 }));
 vi.mock('../../query/hooks.js', () => hooks);
@@ -272,6 +275,25 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-10-30T10:00:00.000Z'));
   hooks.useInsightsSalesRange.mockReturnValue(ok(SAMPLE_SALES));
+  hooks.useInsightsAttendantVarianceRange.mockReturnValue(ok([]));
+  hooks.useInsightsStockLossRange.mockReturnValue(ok([]));
+  hooks.useInsightsCreditHealthRange.mockReturnValue(
+    ok({
+      range: { from: '2026-10-01', to: '2026-10-30' },
+      previousRange: { from: '2026-09-01', to: '2026-09-30' },
+      creditGiven: 0,
+      collected: 0,
+      previousCollected: 0,
+      collectedChangePct: null,
+      receivablesChange: 0,
+      creditShareOfSales: null,
+      closedDays: 0,
+      previousCreditGiven: 0,
+      creditGivenChangePct: null,
+      trend: [],
+      agingOverTime: [],
+    }),
+  );
   hooks.useProducts.mockReturnValue(ok(SAMPLE_PRODUCTS));
 });
 

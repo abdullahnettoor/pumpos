@@ -480,11 +480,40 @@ export const queryKeys = {
     ] as const,
   insightsAttendantVariance: (stationId: string, days: number) =>
     ['insights-attendant-variance', stationId, days] as const,
+  insightsAttendantVarianceRange: (stationId: string, filter: InsightsRangeFilter) =>
+    [
+      'insights-attendant-variance',
+      'range',
+      stationId,
+      filter.from ?? '',
+      filter.to ?? '',
+      filter.includeDrafts ? 'drafts' : 'closed',
+    ] as const,
   insightsStockLoss: (stationId: string, days: number) =>
     ['insights-stock-loss', stationId, days] as const,
+  insightsStockLossRange: (stationId: string, filter: InsightsRangeFilter) =>
+    [
+      'insights-stock-loss',
+      'range',
+      stationId,
+      filter.from ?? '',
+      filter.to ?? '',
+      filter.includeDrafts ? 'drafts' : 'closed',
+    ] as const,
   insightsStockLossStation: (stationId: string) => ['insights-stock-loss', stationId] as const,
   insightsCreditHealth: (stationId: string, days: number) =>
     ['insights-credit-health', stationId, days] as const,
+  insightsCreditHealthRange: (stationId: string, filter: InsightsRangeFilter) =>
+    [
+      'insights-credit-health',
+      'range',
+      stationId,
+      filter.from ?? '',
+      filter.to ?? '',
+      filter.compareFrom ?? '',
+      filter.compareTo ?? '',
+      filter.includeDrafts ? 'drafts' : 'closed',
+    ] as const,
   expenseCategories: () => ['expense-categories'] as const,
   incomeCategories: () => ['income-categories'] as const,
   products: () => ['products'] as const,
@@ -2314,6 +2343,26 @@ export function useInsightsAttendantVariance(
   });
 }
 
+/**
+ * Cash variance by Attendant for an arbitrary Business Date range (#833).
+ * Semi tier, cleared by `useInvalidateOperational` via the shared
+ * `'insights-attendant-variance'` prefix. Gated server-side on `reports.attendant`;
+ * callers must also pass `enabled: false` when the user lacks the permission.
+ */
+export function useInsightsAttendantVarianceRange(
+  stationId: string | null | undefined,
+  filter: InsightsRangeFilter,
+  options?: Options<InsightsAttendantVariance[]>,
+) {
+  return useQuery({
+    queryKey: queryKeys.insightsAttendantVarianceRange(stationId ?? '', filter),
+    queryFn: () => shiftService.getInsightsAttendantVarianceRange(stationId!, filter),
+    enabled: !!stationId && !!filter.from && !!filter.to,
+    ...TIER.semi,
+    ...options,
+  });
+}
+
 export function useInsightsStockLoss(
   stationId: string | null | undefined,
   days: InsightsRangeDays,
@@ -2328,6 +2377,25 @@ export function useInsightsStockLoss(
   });
 }
 
+/**
+ * Tank Dip variance per tank for an arbitrary Business Date range (#833).
+ * Semi tier, cleared by `useInvalidateOperational` via the shared
+ * `'insights-stock-loss'` prefix.
+ */
+export function useInsightsStockLossRange(
+  stationId: string | null | undefined,
+  filter: InsightsRangeFilter,
+  options?: Options<InsightsStockLoss[]>,
+) {
+  return useQuery({
+    queryKey: queryKeys.insightsStockLossRange(stationId ?? '', filter),
+    queryFn: () => shiftService.getInsightsStockLossRange(stationId!, filter),
+    enabled: !!stationId && !!filter.from && !!filter.to,
+    ...TIER.semi,
+    ...options,
+  });
+}
+
 export function useInsightsCreditHealth(
   stationId: string | null | undefined,
   days: InsightsRangeDays,
@@ -2338,6 +2406,25 @@ export function useInsightsCreditHealth(
     queryFn: () => shiftService.getInsightsCreditHealth(stationId!, days),
     enabled: !!stationId,
     ...TIER.operational,
+    ...options,
+  });
+}
+
+/**
+ * Credit Sales given vs Collections received and receivable aging over time
+ * for an arbitrary range (#833). Semi tier, cleared by `useInvalidateOperational`
+ * via the shared `'insights-credit-health'` prefix.
+ */
+export function useInsightsCreditHealthRange(
+  stationId: string | null | undefined,
+  filter: InsightsRangeFilter,
+  options?: Options<InsightsCreditHealth>,
+) {
+  return useQuery({
+    queryKey: queryKeys.insightsCreditHealthRange(stationId ?? '', filter),
+    queryFn: () => shiftService.getInsightsCreditHealthRange(stationId!, filter),
+    enabled: !!stationId && !!filter.from && !!filter.to,
+    ...TIER.semi,
     ...options,
   });
 }

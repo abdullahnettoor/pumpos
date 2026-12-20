@@ -137,4 +137,29 @@ describe('useInvalidateOperational', () => {
     expect(rangeKey[1]).toBe('range');
     expect(keys).toContain(rangeKey[0]);
   });
+
+  it('refreshes range-based Variance, Stock Loss and Credit Health Insights queries under existing prefixes', () => {
+    const keys = invalidatedKeysAfterOperationalWrite();
+    const filter = {
+      from: '2026-10-01',
+      to: '2026-10-30',
+      compareFrom: '2026-09-01',
+      compareTo: '2026-09-30',
+    };
+
+    const attendantKey = queryKeys.insightsAttendantVarianceRange('station-1', filter);
+    expect(attendantKey[0]).toBe('insights-attendant-variance');
+    expect(attendantKey[1]).toBe('range');
+    expect(keys).toContain(attendantKey[0]);
+
+    const stockLossKey = queryKeys.insightsStockLossRange('station-1', filter);
+    expect(stockLossKey[0]).toBe('insights-stock-loss');
+    expect(stockLossKey[1]).toBe('range');
+    expect(keys).toContain(stockLossKey[0]);
+
+    const creditHealthKey = queryKeys.insightsCreditHealthRange('station-1', filter);
+    expect(creditHealthKey[0]).toBe('insights-credit-health');
+    expect(creditHealthKey[1]).toBe('range');
+    expect(keys).toContain(creditHealthKey[0]);
+  });
 });
