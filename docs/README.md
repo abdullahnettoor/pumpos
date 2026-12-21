@@ -36,5 +36,7 @@ Use these sources in this order when they disagree:
 - [`desktop-updates.md`](desktop-updates.md) — desktop updater behavior and
   troubleshooting.
 - [`rollback-runbook.md`](rollback-runbook.md) — production rollback decisions.
+- [`runbooks/void-open-shift.md`](runbooks/void-open-shift.md) — manually void an
+  abandoned open shift with no operational activity.
 - Root [`RELEASING.md`](../RELEASING.md) — release and deployment process.
 - [`demo-walkthrough.md`](demo-walkthrough.md) — platform-managed demo call flow and prospect sandbox.
