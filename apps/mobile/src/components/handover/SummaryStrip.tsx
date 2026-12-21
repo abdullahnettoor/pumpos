@@ -38,21 +38,24 @@ export const SummaryStrip: React.FC<{
     <div
       role="group"
       aria-label="Handover summary"
-      // Sticks 8px below a pinned page header (`--pinned-header-h`; at 0 where there is
-      // none, as in the Attendant app). The ::before block hides steps scrolling
-      // through the padding above the strip once it sticks.
-      className="sticky top-[calc(var(--pinned-header-h,-8px)+8px)] z-10 rounded-2xl border border-line bg-card px-3 py-2.5 shadow-chip before:absolute before:inset-x-[-1px] before:-top-[17px] before:h-4 before:bg-background before:content-['']"
+      // Full-bleed sticky shell flush under the pinned header (`--pinned-header-h`,
+      // 0 where there is none, as in the Attendant app): solid canvas above and
+      // behind the card, fading to transparent beneath its bottom edge so scrolled
+      // steps never peek through the top gap or around the rounded corners.
+      className="sticky top-[var(--pinned-header-h,0px)] z-10 -mx-4 -mb-2 bg-gradient-to-b from-background via-background via-80% to-transparent px-4 pb-3 pt-2"
     >
-      <div className="grid grid-cols-3 gap-2.5">
-        <Cell first label="Expected" value={inr(summary.expectedTotal)} />
-        <Cell label="Declared" value={inr(summary.declaredTotal)} />
-        <Cell label="Variance" value={variance.text} tone={TONE_TEXT[variance.tone]} />
-      </div>
-      <div className="mt-1.5 flex items-center justify-between gap-2 text-xs font-semibold">
-        <span className={`uppercase tracking-wide ${accepted ? 'text-good' : 'text-text-faint'}`}>
-          {accepted ? 'Accepted by server' : 'Live preview'}
-        </span>
-        {context ? <span className="truncate text-text-muted">{context}</span> : null}
+      <div className="rounded-2xl border border-line bg-card px-3 py-2.5 shadow-chip">
+        <div className="grid grid-cols-3 gap-2.5">
+          <Cell first label="Expected" value={inr(summary.expectedTotal)} />
+          <Cell label="Declared" value={inr(summary.declaredTotal)} />
+          <Cell label="Variance" value={variance.text} tone={TONE_TEXT[variance.tone]} />
+        </div>
+        <div className="mt-1.5 flex items-center justify-between gap-2 text-xs font-semibold">
+          <span className={`uppercase tracking-wide ${accepted ? 'text-good' : 'text-text-faint'}`}>
+            {accepted ? 'Accepted by server' : 'Live preview'}
+          </span>
+          {context ? <span className="truncate text-text-muted">{context}</span> : null}
+        </div>
       </div>
     </div>
   );

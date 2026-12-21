@@ -1211,35 +1211,45 @@ shiftsRouter.get('/my-assignment', async (c) => {
 
   const dispenserUnits = duIds.map((duId) => {
     const du = myRows.find((r) => r.sa.duId === duId)?.du;
+    const handover = myHandovers.find((h) => h.duId === duId) ?? null;
     const nozzles = nozzleRows
       .filter((r) => r.nz.duId === duId)
-      .map(({ nr, nz, prod, tnk }) => ({
-        nozzleId: nz.id,
-        nozzleName: nz.name,
-        productId: nz.productId,
-        productName: prod?.name ?? 'Unknown',
-        productCode: prod?.code ?? null,
-        unit: prod?.unit ?? 'L',
-        tankName: tnk?.name ?? null,
-        openingReading: Number(nr.openingReading),
-        closingReading: nr.closingReading != null ? Number(nr.closingReading) : null,
-        testingVolume: nr.testingVolume != null ? Number(nr.testingVolume) : null,
-        // Litres the recorded Handover accepted: stored gross volume less testing.
-        netVolume: netNozzleVolume(nr.volumeSold, nr.testingVolume),
-        unitPrice: nr.unitPrice != null ? Number(nr.unitPrice) : null,
-      }))
+      .map(({ nr, nz, prod, tnk }) => {
+        const openingReading = Number(nr.openingReading);
+        const rawClosing = nr.closingReading != null ? Number(nr.closingReading) : null;
+        // OpenShift initializes closing_reading = opening_reading; until a handover
+        // is recorded (or a closing differs from opening), no closing has been entered.
+        const closingReading =
+          rawClosing != null && (handover != null || rawClosing !== openingReading)
+            ? rawClosing
+            : null;
+        return {
+          nozzleId: nz.id,
+          nozzleName: nz.name,
+          productId: nz.productId,
+          productName: prod?.name ?? 'Unknown',
+          productCode: prod?.code ?? null,
+          unit: prod?.unit ?? 'L',
+          tankName: tnk?.name ?? null,
+          openingReading,
+          closingReading,
+          testingVolume: nr.testingVolume != null ? Number(nr.testingVolume) : null,
+          // Litres the recorded Handover accepted: stored gross volume less testing.
+          netVolume: netNozzleVolume(nr.volumeSold, nr.testingVolume),
+          unitPrice: nr.unitPrice != null ? Number(nr.unitPrice) : null,
+        };
+      })
       .sort(byNaturalField((n) => n.nozzleName));
     // Only terminals bound to THIS dispenser unit — shift-wide / other-DU
     // machines are not shown to the attendant (mirrors the desktop drawer).
     const terminals = terminalRows
-      .filter((r) => r.link.duId === duId || r.link.duId == null)
+      .filter((r) => r.link.duId === duId)
       .map(({ link, term }) => ({
         terminalId: link.terminalId,
         label: term?.label ?? 'Terminal',
         supportsCard: term?.supportsCard ?? true,
         supportsUpi: term?.supportsUpi ?? true,
       }));
-    const handover = myHandovers.find((h) => h.duId === duId) ?? null;
     const terminalEntries = handover ? myEntries.filter((e) => e.handoverId === handover.id) : [];
     const creditSales = (creditSaleRows as any[])
       .filter((r) => r.ct.duId === duId)

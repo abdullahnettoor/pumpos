@@ -28,8 +28,23 @@ type Channel = 'credit' | 'omc';
 const messageOf = (e: unknown, fallback: string): string =>
   (e as { message?: string } | null)?.message ?? fallback;
 
+const UNCONFIRMED_READINGS_MESSAGE =
+  'Enter the closing reading for every nozzle before saving. If a nozzle had no sales, tap its reading to confirm.';
+
 const ZERO_TERMINALS_MESSAGE =
   'No card/UPI takings entered for the assigned terminal(s). If that is correct, save again to confirm; otherwise enter the terminal amounts.';
+
+/** DUs that still have a nozzle whose closing reading has not been entered or confirmed. */
+function dusWithUnconfirmedReadings(
+  dus: AssignedDu[],
+  forms: Record<string, DuFormState>,
+): AssignedDu[] {
+  return dus.filter((du) => {
+    const form = forms[du.duId];
+    if (!form) return false;
+    return du.nozzles.some((nz) => !form.confirmedReadings[nz.nozzleId]);
+  });
+}
 
 /** DUs with a terminal assigned where every terminal's card and UPI is zero. */
 function dusWithZeroTerminalTakings(
@@ -267,6 +282,10 @@ export function useHandoverSubmission(input: {
     if (!shiftId) return;
     if (input.hasErrors) {
       setError('Please fix the highlighted fields before saving.');
+      return;
+    }
+    if (dusWithUnconfirmedReadings(dus, forms).length > 0) {
+      setError(UNCONFIRMED_READINGS_MESSAGE);
       return;
     }
     if (!zeroTerminalsConfirmed && dusWithZeroTerminalTakings(dus, forms).length > 0) {
