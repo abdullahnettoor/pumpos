@@ -7,8 +7,9 @@ start fresh with new opening nozzle readings.
 PumpOS does not currently expose a UI/API action to void or cancel an open
 shift. Closing the shift in the UI will **not** let the station enter fresh
 opening readings for the next shift, because `OpenShift` seeds each nozzle's
-opening reading from the latest `nozzle_readings.closing_reading` and only
-shows the initial-readings form when the station has no prior shift.
+opening reading from the latest `nozzle_readings.closing_reading` and
+`OpenShiftForm` only shows the initial-readings inputs when the station has no
+prior shift.
 
 ---
 
@@ -97,6 +98,7 @@ DECLARE
   v_allow_delete_handovers boolean := false;
   v_business_day_id        uuid;
   v_status                 text;
+  v_day_status             text;
   v_posted_refs            bigint;
   v_handover_refs          bigint;
   v_day_refs               bigint;
@@ -156,7 +158,13 @@ BEGIN
   DELETE FROM events                  WHERE aggregate_type = 'Shift' AND aggregate_id = v_shift_id;
   DELETE FROM shifts                  WHERE id = v_shift_id;
 
-  -- Remove the orphaned business day too ONLY if nothing else references it
+  -- Lock the business day before checking whether it is orphaned and still OPEN
+  SELECT status
+    INTO v_day_status
+  FROM business_days
+  WHERE id = v_business_day_id
+  FOR UPDATE;
+
   SELECT
       (SELECT count(*) FROM shifts                WHERE business_day_id = v_business_day_id)
     + (SELECT count(*) FROM sales                 WHERE business_day_id = v_business_day_id)
@@ -166,16 +174,19 @@ BEGIN
     + (SELECT count(*) FROM stock_variances       WHERE business_day_id = v_business_day_id)
     + (SELECT count(*) FROM ledger_entries        WHERE business_day_id = v_business_day_id)
     + (SELECT count(*) FROM customer_transactions WHERE business_day_id = v_business_day_id)
+    + (SELECT count(*) FROM events                WHERE business_day_id = v_business_day_id
+                                                    AND NOT (aggregate_type = 'BusinessDay'
+                                                             AND aggregate_id = v_business_day_id))
   INTO v_day_refs;
 
-  IF v_day_refs = 0 THEN
-    DELETE FROM events        WHERE business_day_id = v_business_day_id;
-    DELETE FROM business_days WHERE id = v_business_day_id AND status = 'OPEN';
+  IF v_day_refs = 0 AND v_day_status = 'OPEN' THEN
+    DELETE FROM events        WHERE aggregate_type = 'BusinessDay' AND aggregate_id = v_business_day_id;
+    DELETE FROM business_days WHERE id = v_business_day_id;
     RAISE NOTICE 'Deleted shift % (handover rows removed: %) and orphaned business_day %',
       v_shift_id, v_handover_refs, v_business_day_id;
   ELSE
-    RAISE NOTICE 'Deleted shift % (handover rows removed: %; kept business_day % because % rows still reference it)',
-      v_shift_id, v_handover_refs, v_business_day_id, v_day_refs;
+    RAISE NOTICE 'Deleted shift % (handover rows removed: %; kept business_day % with status % and % remaining refs)',
+      v_shift_id, v_handover_refs, v_business_day_id, v_day_status, v_day_refs;
   END IF;
 END $$;
 ```
