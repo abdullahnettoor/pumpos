@@ -122,11 +122,19 @@ describe('readingsStep progress', () => {
     expect(readingsStep(d, f)).toEqual({ status: 'done', summary: 'N1, N2 · no litres yet' });
   });
 
-  it('is done when the server already holds the closing readings', () => {
+  it('is done when a handover is already recorded on the server', () => {
     const d = du({
+      handover: { cashHandedOver: '0' },
       nozzles: du().nozzles.map((nz) => ({ ...nz, closingReading: nz.openingReading })),
     });
     expect(readingsStep(d, form(d)).status).toBe('done');
+  });
+
+  it('stays not-started when no handover is recorded and closing equals opening', () => {
+    const d = du({
+      nozzles: du().nozzles.map((nz) => ({ ...nz, closingReading: nz.openingReading })),
+    });
+    expect(readingsStep(d, form(d)).status).toBe('not-started');
   });
 
   it('puts an error ahead of progress', () => {

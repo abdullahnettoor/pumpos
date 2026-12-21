@@ -322,6 +322,7 @@ export const HandoverPanel: React.FC<{
     resetAcceptedHandover,
     resetMerchandiseAcceptance,
     clearZeroTerminalsConfirmation,
+    clearError,
     saving,
     savedAt,
     error,
@@ -333,14 +334,17 @@ export const HandoverPanel: React.FC<{
     resetAcceptedHandover(duId);
     setEditedForms((f) => ({ ...f, [duId]: change(f[duId] ?? forms[duId]) }));
   };
-  const setReading = (duId: string, nozzleId: string, v: string) =>
+  const setReading = (duId: string, nozzleId: string, v: string) => {
+    clearError();
     editForm(duId, (f) => ({
       ...f,
       readings: { ...f.readings, [nozzleId]: v },
       confirmedReadings: { ...f.confirmedReadings, [nozzleId]: true },
     }));
+  };
   /** Leaving a closing reading confirms it as is: a nozzle that did not move still reads its opening. */
   const confirmReading = (duId: string, nozzleId: string) => {
+    clearError();
     if (forms[duId]?.confirmedReadings[nozzleId]) return;
     setEditedForms((f) => {
       const form = f[duId] ?? forms[duId];
@@ -557,7 +561,13 @@ export const HandoverPanel: React.FC<{
                       onChange={(v) => setReading(du.duId, nz.nozzleId, v)}
                       onBlur={() => confirmReading(du.duId, nz.nozzleId)}
                       meta={`Opening ${nz.openingReading}`}
-                      sub={vol ? `${vol.toFixed(2)} ${nz.unit}` : 'enter closing'}
+                      sub={
+                        vol
+                          ? `${vol.toFixed(2)} ${nz.unit}`
+                          : form.confirmedReadings[nz.nozzleId]
+                            ? `0 ${nz.unit} confirmed`
+                            : 'enter closing'
+                      }
                       error={errors[fieldId.reading(nz.nozzleId)]}
                     />
                     <NumberField

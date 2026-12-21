@@ -163,8 +163,10 @@ export function seedForm(du: AssignedDu): DuFormState {
   const testing: Record<string, string> = {};
   for (const nz of du.nozzles) {
     readings[nz.nozzleId] = String(nz.closingReading ?? nz.openingReading ?? 0);
-    // A closing the server already holds was entered in an earlier save.
-    confirmedReadings[nz.nozzleId] = nz.closingReading != null;
+    // A closing the server already holds was entered in an earlier save (or
+    // moved past opening). Guard against unrecorded shifts where closing == opening.
+    confirmedReadings[nz.nozzleId] =
+      nz.closingReading != null && (du.handover != null || nz.closingReading !== nz.openingReading);
     testing[nz.nozzleId] = blankZero(nz.testingVolume);
   }
   const terminals: TerminalState = {};

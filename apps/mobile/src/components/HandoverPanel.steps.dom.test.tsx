@@ -242,16 +242,27 @@ describe('HandoverPanel steps (mobile)', () => {
       expect(statusOf(/Closing readings/)).toBe('done');
     });
 
-    it('treats readings the server already holds as entered', () => {
+    it('treats readings the server already holds as entered when a handover is recorded', () => {
       assignment.data = makeAssignment({
         dispenserUnits: [
           du('1', NOZZLE, {
+            handover: { cashHandedOver: '0' },
             nozzles: [{ ...du('1', NOZZLE).nozzles[0], closingReading: 1000 }],
           }),
         ],
       });
       withClient(<HandoverPanel />);
       expect(statusOf(/Closing readings/)).toBe('done');
+    });
+
+    it('blocks saving when closing readings have not been entered or confirmed', async () => {
+      withClient(<HandoverPanel />);
+      typeIn(/^Cash \(₹\)/, '2000');
+      fireEvent.click(screen.getByRole('button', { name: /Save handover/i }));
+      await waitFor(() =>
+        expect(screen.getByRole('alert').textContent).toMatch(/closing reading/i),
+      );
+      expect(mutateAsync).not.toHaveBeenCalled();
     });
 
     it('flags the readings when a closing reading is below its opening', () => {
@@ -366,7 +377,7 @@ describe('HandoverPanel steps (mobile)', () => {
     it('is pinned to the top while the steps scroll', () => {
       withClient(<HandoverPanel />);
       expect(strip().className).toContain('sticky');
-      expect(strip().className).toContain('top-[calc(var(--pinned-header-h,-8px)+8px)]');
+      expect(strip().className).toContain('top-[var(--pinned-header-h,0px)]');
     });
 
     it("shows the server's accepted figures after a save", async () => {
@@ -402,6 +413,7 @@ describe('HandoverPanel steps (mobile)', () => {
 
     it('stays enabled for another save after one is accepted', async () => {
       withClient(<HandoverPanel />);
+      typeIn(/N-1 · Petrol/, '1050');
       typeIn(/^Cash \(₹\)/, '5000');
       fireEvent.click(screen.getByRole('button', { name: /Save handover/i }));
       await waitFor(() => expect(screen.getByText(/Saved at/)).toBeDefined());
@@ -467,6 +479,8 @@ describe('HandoverPanel steps (mobile)', () => {
 
     it('saves one handover per DU from the single Save action', async () => {
       withClient(<HandoverPanel />);
+      typeIn(/N-1 · Petrol/, '1001');
+      typeIn(/N-2 · Petrol/, '1002');
       typeIn(/DU 1 · Cash \(₹\)/, '100');
       typeIn(/DU 2 · Cash \(₹\)/, '200');
       fireEvent.click(screen.getByRole('button', { name: /Save handover/i }));
@@ -493,6 +507,7 @@ describe('HandoverPanel steps (mobile)', () => {
 
     it('holds the first save and asks for confirmation', async () => {
       withClient(<HandoverPanel />);
+      typeIn(/N-1 · Petrol/, '1050');
       typeIn(/^Cash \(₹\)/, '5000');
       fireEvent.click(saveBtn());
       await waitFor(() =>
@@ -503,6 +518,7 @@ describe('HandoverPanel steps (mobile)', () => {
 
     it('proceeds once the operator saves again to confirm', async () => {
       withClient(<HandoverPanel />);
+      typeIn(/N-1 · Petrol/, '1050');
       typeIn(/^Cash \(₹\)/, '5000');
       fireEvent.click(saveBtn());
       await waitFor(() => expect(screen.getByRole('alert')).toBeDefined());
@@ -512,6 +528,7 @@ describe('HandoverPanel steps (mobile)', () => {
 
     it('does not ask when something is declared for the terminal', async () => {
       withClient(<HandoverPanel />);
+      typeIn(/N-1 · Petrol/, '1050');
       typeIn(/^Cash \(₹\)/, '5000');
       typeIn('Card', '1000');
       fireEvent.click(saveBtn());
@@ -520,6 +537,7 @@ describe('HandoverPanel steps (mobile)', () => {
 
     it('asks again if the terminal amounts are touched after confirming', async () => {
       withClient(<HandoverPanel />);
+      typeIn(/N-1 · Petrol/, '1050');
       typeIn(/^Cash \(₹\)/, '5000');
       fireEvent.click(saveBtn());
       await waitFor(() => expect(screen.getByRole('alert')).toBeDefined());
