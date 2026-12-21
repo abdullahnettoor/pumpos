@@ -3,7 +3,7 @@ import { err, ok, validationError } from '../../../kernel/index.js';
 import type { ExecutionContext, Result, UseCase } from '../../../kernel/index.js';
 import { composeStockLoss } from './compose.js';
 import type { InsightsStockLossReader } from './ports.js';
-import { insightsQuerySchema, type InsightsQueryCommand } from './query.js';
+import { insightsQuerySchema, toInsightsRangeQuery, type InsightsQueryCommand } from './query.js';
 
 export interface GetInsightsStockLossDeps {
   reader: InsightsStockLossReader;
@@ -27,11 +27,7 @@ export class GetInsightsStockLoss implements UseCase<InsightsQueryCommand, Insig
         validationError('Invalid GetInsightsStockLoss query', { issues: p.error.flatten() }),
       );
     }
-    const rows = await this.deps.reader.read({
-      organizationId: ctx.organizationId,
-      stationId: p.data.stationId,
-      days: p.data.days,
-    });
+    const rows = await this.deps.reader.read(toInsightsRangeQuery(ctx.organizationId, p.data));
     return ok(composeStockLoss(rows, ctx.stockVarianceTolerancePct ?? undefined));
   }
 }

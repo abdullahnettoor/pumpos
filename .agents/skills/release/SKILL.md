@@ -76,12 +76,13 @@ matters to a station cannot fall through the gap between two PRs.
 
 ## 4. Write the summary
 
-Write `docs/release-notes/<version>.md` — plain sentences, no heading, no
+Write `docs/release-notes/<version>.md` — plain `-` bullets, no heading, no
 version number, addressed to whoever runs the station:
 
 ```markdown
-Shift close now catches wrong entries before they reach the drawer.
-Credit customer balances update the moment you save a collection.
+- Shift close now catches wrong entries before they reach the drawer.
+- Credit customer balances update the moment you save a collection.
+- Nothing changes in how you open or close a shift.
 ```
 
 The file holds only the operator section. The pipeline adds the `## For
@@ -91,9 +92,9 @@ Rules, in the order they bite:
 
 - **Lead with what the operator does**, not with what the system does. "Shift
   close now catches wrong entries" beats "validation was added to shift close".
-- **Two to five sentences.** The notice shows the first line and keeps the rest
-  behind "What's new"; a summary longer than a short paragraph is a changelog
-  wearing a disguise.
+- **Two to five `-` bullets.** One plain sentence per bullet. The notice shows
+  the first line and keeps the rest behind "What's new"; a summary longer than a
+  few bullets is a changelog wearing a disguise.
 - **Name the thing an operator names it**: shift, drawer, nozzle reading,
   collection, credit customer. The vocabulary is in [`GLOSSARY.md`](../../../GLOSSARY.md).
 - **Say when something is unchanged** if the release might look alarming: "Nothing

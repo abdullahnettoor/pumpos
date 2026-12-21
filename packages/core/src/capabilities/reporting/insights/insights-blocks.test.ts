@@ -154,11 +154,38 @@ describe('composeStockLoss', () => {
 
 const credit = (over: Partial<InsightsCreditHealthSource> = {}): InsightsCreditHealthSource => ({
   range: { from: '2026-03-04', to: '2026-03-10' },
+  previousRange: { from: '2026-02-25', to: '2026-03-03' },
   closedDays: 5,
   creditGiven: 50000,
   sales: 400000,
   collected: 30000,
-  previous: { creditGiven: 40000, closedDays: 5 },
+  previous: { creditGiven: 40000, collected: 25000, closedDays: 5 },
+  dailyCredit: [
+    { date: '2026-03-04', creditGiven: 20000 },
+    { date: '2026-03-08', creditGiven: 30000 },
+  ],
+  dailyCollected: [
+    { date: '2026-03-05', collected: 10000 },
+    { date: '2026-03-08', collected: 20000 },
+  ],
+  agingOverTime: [
+    {
+      asOf: '2026-03-04',
+      total: 40000,
+      bucket0To30: 25000,
+      bucket31To60: 10000,
+      bucket61To90: 3000,
+      bucket90Plus: 2000,
+    },
+    {
+      asOf: '2026-03-10',
+      total: 60000,
+      bucket0To30: 45000,
+      bucket31To60: 10000,
+      bucket61To90: 3000,
+      bucket90Plus: 2000,
+    },
+  ],
   ...over,
 });
 
@@ -191,27 +218,82 @@ describe('composeCreditHealth', () => {
     // 2 closed days now: not comparable.
     expect(composeCreditHealth(credit({ closedDays: 2 })).creditGivenChangePct).toBeNull();
     expect(
-      composeCreditHealth(credit({ previous: { creditGiven: 40000, closedDays: 2 } }))
-        .creditGivenChangePct,
+      composeCreditHealth(
+        credit({ previous: { creditGiven: 40000, collected: 25000, closedDays: 2 } }),
+      ).creditGivenChangePct,
     ).toBeNull();
+    // 2 closed days + 1 draft day = 3 included days -> comparable (50k/3 vs 40k/5 = +108.3%).
+    const withDraft = composeCreditHealth(credit({ closedDays: 2, draftDays: 1 }));
+    expect(withDraft.closedDays).toBe(2);
+    expect(withDraft.draftDays).toBe(1);
+    expect(withDraft.creditGivenChangePct).toBe(108.3);
+  });
+
+  it('includes previousRange, collection delta, daily trend and aging checkpoints', () => {
+    const r = composeCreditHealth(credit());
+    expect(r.previousRange).toEqual({ from: '2026-02-25', to: '2026-03-03' });
+    expect(r.previousCollected).toBe(25000);
+    // 30000 vs 25000 -> +20%
+    expect(r.collectedChangePct).toBe(20);
+    expect(r.trend).toEqual([
+      { date: '2026-03-04', creditGiven: 20000, collected: 0 },
+      { date: '2026-03-05', creditGiven: 0, collected: 10000 },
+      { date: '2026-03-06', creditGiven: 0, collected: 0 },
+      { date: '2026-03-07', creditGiven: 0, collected: 0 },
+      { date: '2026-03-08', creditGiven: 30000, collected: 20000 },
+      { date: '2026-03-09', creditGiven: 0, collected: 0 },
+      { date: '2026-03-10', creditGiven: 0, collected: 0 },
+    ]);
+    expect(r.agingOverTime).toEqual([
+      {
+        asOf: '2026-03-04',
+        total: 40000,
+        bucket0To30: 25000,
+        bucket31To60: 10000,
+        bucket61To90: 3000,
+        bucket90Plus: 2000,
+      },
+      {
+        asOf: '2026-03-10',
+        total: 60000,
+        bucket0To30: 45000,
+        bucket31To60: 10000,
+        bucket61To90: 3000,
+        bucket90Plus: 2000,
+      },
+    ]);
+    for (const p of r.agingOverTime) {
+      expect(p.total).toBe(p.bucket0To30 + p.bucket31To60 + p.bucket61To90 + p.bucket90Plus);
+    }
   });
 
   it('answers zeros for a station with no closed day', () => {
     const r = composeCreditHealth({
       range: null,
+      previousRange: null,
       closedDays: 0,
       creditGiven: 0,
       sales: 0,
       collected: 0,
-      previous: { creditGiven: 0, closedDays: 0 },
+      previous: { creditGiven: 0, collected: 0, closedDays: 0 },
+      dailyCredit: [],
+      dailyCollected: [],
+      agingOverTime: [],
     });
     expect(r).toMatchObject({
       range: null,
+      previousRange: null,
       creditGiven: 0,
       collected: 0,
+      previousCollected: 0,
+      collectedChangePct: null,
       receivablesChange: 0,
       creditShareOfSales: null,
+      closedDays: 0,
+      draftDays: 0,
       creditGivenChangePct: null,
+      trend: [],
+      agingOverTime: [],
     });
   });
 });
@@ -297,5 +379,48 @@ describe('the Insights part 2 use cases', () => {
       expect(s.success).toBe(false);
     }
     expect(reads).toBe(0);
+  });
+
+  it('accept from/to ranges and includeDrafts for attendant-variance and stock-loss', async () => {
+    const seen: InsightsRangeQuery[] = [];
+    const record = async (q: InsightsRangeQuery) => {
+      seen.push(q);
+      return [];
+    };
+    const a = await new GetInsightsAttendantVariance({ reader: { read: record } }).execute(
+      { stationId: 'st-1', from: '2026-03-01', to: '2026-03-10', includeDrafts: true },
+      ctx,
+    );
+    const s = await new GetInsightsStockLoss({ reader: { read: record } }).execute(
+      {
+        stationId: 'st-1',
+        from: '2026-03-01',
+        to: '2026-03-10',
+        compareFrom: '2025-03-01',
+        compareTo: '2025-03-10',
+      },
+      ctx,
+    );
+    expect(a.success).toBe(true);
+    expect(s.success).toBe(true);
+    expect(seen).toEqual([
+      {
+        organizationId: 'org-1',
+        stationId: 'st-1',
+        from: '2026-03-01',
+        to: '2026-03-10',
+        compareFrom: '2026-02-19',
+        compareTo: '2026-02-28',
+        includeDrafts: true,
+      },
+      {
+        organizationId: 'org-1',
+        stationId: 'st-1',
+        from: '2026-03-01',
+        to: '2026-03-10',
+        compareFrom: '2025-03-01',
+        compareTo: '2025-03-10',
+      },
+    ]);
   });
 });

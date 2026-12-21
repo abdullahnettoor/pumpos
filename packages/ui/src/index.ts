@@ -60,6 +60,7 @@ export { AccountsPanel } from './components/finance/AccountsPanel.js';
 export { AccountStatement } from './components/finance/AccountStatement.js';
 export type { AccountStatementProps } from './components/finance/AccountStatement.js';
 export { AccountTypeChip } from './components/finance/AccountTypeChip.js';
+export { InsightsPage } from './components/Insights/InsightsPage.js';
 export { ReportsOverview } from './components/ReportsOverview.js';
 export { supabase } from './services/supabase.js';
 export {
