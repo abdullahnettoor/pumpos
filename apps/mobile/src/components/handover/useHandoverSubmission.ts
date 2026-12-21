@@ -29,7 +29,7 @@ const messageOf = (e: unknown, fallback: string): string =>
   (e as { message?: string } | null)?.message ?? fallback;
 
 const UNCONFIRMED_READINGS_MESSAGE =
-  'Enter the closing reading for every nozzle before saving. If a nozzle had no sales, tap its reading to confirm.';
+  'Enter the closing reading for every nozzle before saving. If a nozzle had no sales, tap its reading and leave it to confirm 0 L.';
 
 const ZERO_TERMINALS_MESSAGE =
   'No card/UPI takings entered for the assigned terminal(s). If that is correct, save again to confirm; otherwise enter the terminal amounts.';
@@ -180,6 +180,7 @@ export function useHandoverSubmission(input: {
   };
   /** Any change to a terminal amount invalidates an earlier "yes, zero is right". */
   const clearZeroTerminalsConfirmation = () => setZeroTerminalsConfirmed(false);
+  const clearError = () => setError(null);
 
   const addCredit = async (
     duId: string,
@@ -364,5 +365,6 @@ export function useHandoverSubmission(input: {
     resetAcceptedHandover,
     resetMerchandiseAcceptance,
     clearZeroTerminalsConfirmation,
+    clearError,
   };
 }

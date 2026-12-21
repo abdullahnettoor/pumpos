@@ -42,7 +42,7 @@ export const SummaryStrip: React.FC<{
       // 0 where there is none, as in the Attendant app): solid canvas above and
       // behind the card, fading to transparent beneath its bottom edge so scrolled
       // steps never peek through the top gap or around the rounded corners.
-      className="sticky top-[var(--pinned-header-h,0px)] z-10 -mx-4 -mb-2 bg-gradient-to-b from-background via-background via-80% to-transparent px-4 pb-3 pt-2"
+      className="sticky top-[var(--pinned-header-h,0px)] z-10 -mx-4 -mb-2 bg-gradient-to-b from-background via-background via-[calc(100%-12px)] to-transparent px-4 pb-3 pt-2"
     >
       <div className="rounded-2xl border border-line bg-card px-3 py-2.5 shadow-chip">
         <div className="grid grid-cols-3 gap-2.5">
