@@ -1,4 +1,4 @@
-import { shiftDisplayLabel } from '@pump/shared';
+import { shiftDisplayLabel, snapshotDrawersWithCodes } from '@pump/shared';
 
 /**
  * The Shift Summary screen's model (#535): one pure read of the immutable
@@ -266,6 +266,8 @@ export function readShiftSummary(record: ShiftSummaryRecord): ShiftSummary {
     amount: num(r.amount),
   }));
 
+  const drawers = snapshotDrawersWithCodes(snap);
+
   return {
     shiftId,
     label: shiftDisplayLabel({
@@ -292,7 +294,7 @@ export function readShiftSummary(record: ShiftSummaryRecord): ShiftSummary {
     creditTotal: snap.creditSalesTotal == null ? null : num(snap.creditSalesTotal),
     twoLevel,
     cash: readCash(snap, twoLevel),
-    drawers: list(snap.drawers),
+    drawers,
   };
 }
 

@@ -1,5 +1,6 @@
 import {
   deriveDuHandoverStatuses,
+  dispenserLabel,
   isDayShiftsDone,
   isHandoverDue,
   nextShiftToOpen,
@@ -180,7 +181,7 @@ export function deriveForecourt(input: DeriveInput): ForecourtModel {
     ).join(' · ');
     return {
       key: String(a.id ?? `${a.userId}:${a.duId}:${i}`),
-      duName: String(a.duName ?? a.duCode ?? 'DU'),
+      duName: String(dispenserLabel(a) || 'DU'),
       attendant: String(a.userName ?? 'Attendant'),
       fuels,
       status: statuses[i] ?? 'pending',

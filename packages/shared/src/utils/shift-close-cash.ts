@@ -122,6 +122,33 @@ export const VARIANCE_EPSILON = 0.005;
 /** True when a variance is zero to the paisa. */
 export const isBalancedVariance = (v: number) => Math.abs(v) < VARIANCE_EPSILON;
 
+/**
+ * Read a Shift Summary snapshot's `drawers`, backfilling `duCode` from
+ * `snap.handovers` for immutable snapshots closed before drawers carried
+ * `duCode` directly. One rule shared by web/desktop, PDF, and mobile.
+ */
+export function snapshotDrawersWithCodes<D extends Record<string, unknown>>(snap: {
+  drawers?: unknown;
+  handovers?: unknown;
+}): (D & { duCode: string | null })[] {
+  const handovers = Array.isArray(snap.handovers)
+    ? (snap.handovers as Record<string, unknown>[])
+    : [];
+  const duCodeByDuId = new Map<string, string>();
+  for (const h of handovers) {
+    if (typeof h.duId === 'string' && h.duId && typeof h.duCode === 'string' && h.duCode) {
+      duCodeByDuId.set(h.duId, h.duCode);
+    }
+  }
+  const drawers = Array.isArray(snap.drawers) ? (snap.drawers as D[]) : [];
+  return drawers.map((d) => {
+    const own = typeof d.duCode === 'string' && d.duCode ? d.duCode : null;
+    const fromHandover =
+      typeof d.duId === 'string' && d.duId ? (duCodeByDuId.get(d.duId) ?? null) : null;
+    return { ...d, duCode: own ?? fromHandover };
+  });
+}
+
 /** The lines of the close-shift cash summary (#307). They add up:
  *  openingFloats + cashDeclared − handoverDrops − unassignedCloseDrops =
  *  expectedOfficeCash. Drops at close that name a Drawer already lower that
