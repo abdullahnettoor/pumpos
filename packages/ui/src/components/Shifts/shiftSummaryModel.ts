@@ -266,6 +266,16 @@ export function readShiftSummary(record: ShiftSummaryRecord): ShiftSummary {
     amount: num(r.amount),
   }));
 
+  const duCodeByDuId = new Map<string, string>();
+  for (const h of list(snap.handovers)) {
+    const code = text(h.duCode);
+    if (h.duId && code) duCodeByDuId.set(String(h.duId), code);
+  }
+  const drawers = list(snap.drawers).map((d) => ({
+    ...d,
+    duCode: text(d.duCode) ?? (d.duId ? (duCodeByDuId.get(String(d.duId)) ?? null) : null),
+  }));
+
   return {
     shiftId,
     label: shiftDisplayLabel({
@@ -292,7 +302,7 @@ export function readShiftSummary(record: ShiftSummaryRecord): ShiftSummary {
     creditTotal: snap.creditSalesTotal == null ? null : num(snap.creditSalesTotal),
     twoLevel,
     cash: readCash(snap, twoLevel),
-    drawers: list(snap.drawers),
+    drawers,
   };
 }
 

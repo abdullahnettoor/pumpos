@@ -42,7 +42,7 @@ export interface ShiftVariance {
 const off = (v: number) => !isBalancedVariance(v);
 
 export function drawerName(d: Snapshot): string {
-  return String(d.duName ?? d.attendantName ?? 'Drawer');
+  return String(d.duCode || d.duName || d.attendantName || 'Drawer');
 }
 
 export function deriveShiftVariance(snap: Snapshot): ShiftVariance {

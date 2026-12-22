@@ -20,7 +20,7 @@ const DuLine: React.FC<{ du: DuRow }> = ({ du }) => (
     data-testid="du-row"
     data-status={du.status}
   >
-    <b className="w-11 shrink-0 font-bold text-ink">{du.duName}</b>
+    <b className="min-w-11 shrink-0 whitespace-nowrap font-bold text-ink">{du.duName}</b>
     <div className="min-w-0 flex-1">
       <div className="truncate font-semibold text-ink">{du.attendant}</div>
       <div className="truncate text-[12px] text-ink-muted">{du.fuels}</div>

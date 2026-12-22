@@ -143,6 +143,18 @@ describe('the Drawers table (#534)', () => {
     expect(flaggedDrawers(rows).map((r) => r.du)).toEqual(['DU1']);
   });
 
+  it('prefers duCode over duName when no assignments are provided (summary & PDF)', () => {
+    const rows = closeDrawerRows({
+      drawers: [
+        { ...drawer('u1', 'du1', 3750, 0), duCode: 'DU-1', duName: 'Dispenser 1' },
+        { ...drawer('u2', 'du2', 2000, 0), duName: 'Dispenser 2' },
+      ],
+      assignments: [],
+      handovers: [],
+    });
+    expect(rows.map((r) => r.label)).toEqual(['Dispenser 2 · Suresh', 'DU-1 · Ravi']);
+  });
+
   it('falls back to the Handovers when the server lists no Drawers', () => {
     const rows = closeDrawerRows({
       drawers: [],

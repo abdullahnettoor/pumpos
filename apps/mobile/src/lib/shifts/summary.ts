@@ -135,9 +135,16 @@ function nozzleLines(snap: Snapshot, duNames: NozzleDuNames): NozzleLine[] {
 }
 
 function drawerLines(snap: Snapshot): DrawerLine[] {
+  const duCodeByDuId = new Map<string, string>();
+  for (const h of list(snap.handovers)) {
+    if (h.duId && h.duCode) duCodeByDuId.set(String(h.duId), String(h.duCode));
+  }
   return list(snap.drawers).map((d, i) => ({
     key: String(`${d.attendantId ?? ''}:${d.duId ?? i}`),
-    du: drawerName({ duName: d.duName }),
+    du: drawerName({
+      duCode: d.duCode ?? (d.duId ? duCodeByDuId.get(String(d.duId)) : null),
+      duName: d.duName,
+    }),
     attendant: String(d.attendantName ?? 'Attendant'),
     declared: d.cashHandedOver == null ? null : num(d.cashHandedOver),
     expected: d.expectedCash == null ? null : num(d.expectedCash),

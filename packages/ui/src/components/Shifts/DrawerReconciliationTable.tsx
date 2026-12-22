@@ -51,6 +51,7 @@ export interface DrawerRow {
   attendantId: string;
   attendantName: string | null;
   duId?: string;
+  duCode?: string | null;
   duName: string | null;
   openingFloat: number;
   /** Null until the Attendant hands over. */

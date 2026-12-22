@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import {
   buildCloseCashSummary,
+  dispenserLabel,
   parseDrawerKey,
   type VarianceReason,
   varianceReasonSchema,
@@ -300,7 +301,7 @@ export function useCloseShiftFlow(input: CloseShiftFlowInput) {
     dropDrawers: drawers.map((d) => ({
       attendantId: d.attendantId,
       duId: d.duId,
-      label: [d.duName, d.attendantName ?? 'Attendant'].filter(Boolean).join(' · '),
+      label: [dispenserLabel(d), d.attendantName ?? 'Attendant'].filter(Boolean).join(' · '),
     })),
     readingErrors: activeShift ? readingErrors(activeShift.nozzleReadings, closingReadings) : [],
     // The close page's review: the old wizard's warnings, in its words.
