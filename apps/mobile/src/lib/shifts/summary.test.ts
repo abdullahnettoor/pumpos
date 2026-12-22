@@ -139,6 +139,26 @@ describe('deriveShiftSummary', () => {
   it('names a single-level snapshot "Counted cash", as the header card does', () => {
     expect(deriveShiftSummary({ cashVariance: -80 }, new Map()).office.label).toBe('Counted cash');
   });
+
+  it('prefers duCode over duName on drawers, backfilling from handovers on legacy snapshots', () => {
+    const s = deriveShiftSummary(
+      {
+        handovers: [{ duId: 'd1', duCode: 'DU-1' }],
+        drawers: [
+          { attendantId: 'u1', attendantName: 'Ravi', duId: 'd1', duName: 'Dispenser 1' },
+          {
+            attendantId: 'u2',
+            attendantName: 'Sita',
+            duId: 'd2',
+            duCode: 'DU-2',
+            duName: 'Dispenser 2',
+          },
+        ],
+      },
+      new Map(),
+    );
+    expect(s.drawers.map((d) => d.du)).toEqual(['DU-1', 'DU-2']);
+  });
 });
 
 describe('volumeLabel / deriveFuelLines', () => {

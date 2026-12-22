@@ -6,7 +6,7 @@
  * each deriver says what it does then (`products: null`, payments summed from
  * the Handovers, the Dispenser Unit from today's setup).
  */
-import { isBalancedVariance, productCategoryOf } from '@pump/shared';
+import { isBalancedVariance, productCategoryOf, snapshotDrawersWithCodes } from '@pump/shared';
 import { wholeQuantityLabel } from '../money/quantity.js';
 import { num, round2 } from '../num.js';
 import { unitLabel } from '@pump/ui';
@@ -135,16 +135,9 @@ function nozzleLines(snap: Snapshot, duNames: NozzleDuNames): NozzleLine[] {
 }
 
 function drawerLines(snap: Snapshot): DrawerLine[] {
-  const duCodeByDuId = new Map<string, string>();
-  for (const h of list(snap.handovers)) {
-    if (h.duId && h.duCode) duCodeByDuId.set(String(h.duId), String(h.duCode));
-  }
-  return list(snap.drawers).map((d, i) => ({
+  return snapshotDrawersWithCodes<Snapshot>(snap).map((d, i) => ({
     key: String(`${d.attendantId ?? ''}:${d.duId ?? i}`),
-    du: drawerName({
-      duCode: d.duCode ?? (d.duId ? duCodeByDuId.get(String(d.duId)) : null),
-      duName: d.duName,
-    }),
+    du: drawerName(d),
     attendant: String(d.attendantName ?? 'Attendant'),
     declared: d.cashHandedOver == null ? null : num(d.cashHandedOver),
     expected: d.expectedCash == null ? null : num(d.expectedCash),

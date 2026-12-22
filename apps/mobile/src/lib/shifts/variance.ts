@@ -8,7 +8,12 @@
  * Snapshots closed before #287 carry one `cashVariance` that already includes
  * the attendant shortage; they have no second level.
  */
-import { isBalancedVariance, isTwoLevelVarianceSnapshot } from '@pump/shared';
+import {
+  dispenserLabel,
+  isBalancedVariance,
+  isTwoLevelVarianceSnapshot,
+  snapshotDrawersWithCodes,
+} from '@pump/shared';
 import { num, round2 } from '../num.js';
 import type { Snapshot } from '../home/sales.js';
 import { byLargestVariance, offLabel, type DrawerOff } from '../variance.js';
@@ -42,7 +47,14 @@ export interface ShiftVariance {
 const off = (v: number) => !isBalancedVariance(v);
 
 export function drawerName(d: Snapshot): string {
-  return String(d.duCode || d.duName || d.attendantName || 'Drawer');
+  return String(
+    dispenserLabel({
+      duCode: typeof d.duCode === 'string' ? d.duCode : null,
+      duName: typeof d.duName === 'string' ? d.duName : null,
+    }) ||
+      d.attendantName ||
+      'Drawer',
+  );
 }
 
 export function deriveShiftVariance(snap: Snapshot): ShiftVariance {
@@ -51,7 +63,7 @@ export function deriveShiftVariance(snap: Snapshot): ShiftVariance {
   const office = round2(
     twoLevel ? num(snap.officeCountVariance ?? snap.cashVariance) : num(snap.cashVariance),
   );
-  const drawersOff = ((Array.isArray(snap.drawers) ? snap.drawers : []) as Snapshot[])
+  const drawersOff = snapshotDrawersWithCodes<Snapshot>(snap)
     .filter((d) => d.variance != null && off(num(d.variance)))
     .map((d) => ({ name: drawerName(d), variance: num(d.variance) }))
     .sort(byLargestVariance);

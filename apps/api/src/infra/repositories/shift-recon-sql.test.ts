@@ -45,6 +45,20 @@ describe('assembleReconTotals + computeShiftCloseCash (#287 worked example)', ()
     ],
   };
 
+  it('carries duCode onto assembled drawers', () => {
+    const totals = assembleReconTotals({
+      ...raw,
+      drawers: [
+        { ...raw.drawers[0], duCode: 'DU-1', duName: 'Dispenser 1' },
+        { ...raw.drawers[1], duName: 'Dispenser 2' },
+      ],
+    });
+    expect(totals.drawers.map((d) => [d.duCode, d.duName])).toEqual([
+      ['DU-1', 'Dispenser 1'],
+      [null, 'Dispenser 2'],
+    ]);
+  });
+
   it('derives ledger cash sales 34,800, attendant −200, office −100', () => {
     const totals = assembleReconTotals(raw);
     expect(totals.cashSales).toBe(34800);

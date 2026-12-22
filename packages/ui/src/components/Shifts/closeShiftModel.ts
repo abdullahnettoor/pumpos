@@ -545,7 +545,7 @@ export function closeWarnings(input: {
   for (const sa of input.assignments) {
     if (!input.handovers.some((h) => h.userId === sa.userId && h.duId === sa.duId)) {
       warnings.push(
-        `Handover not recorded for attendant ${sa.userName} on dispenser ${sa.duName || 'DU'}.`,
+        `Handover not recorded for attendant ${sa.userName} on dispenser ${dispenserLabel(sa) || 'DU'}.`,
       );
     }
   }
