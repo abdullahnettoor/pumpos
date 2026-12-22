@@ -533,6 +533,7 @@ describe.skipIf(!CONNECTION)('CloseShift consolidated path against real Postgres
         attendantId: ATTENDANT,
         attendantName: 'Arun',
         duId: DU,
+        duCode: 'DU1',
         duName: 'DU-1',
         openingFloat: 500,
         cashSales: 5000,
