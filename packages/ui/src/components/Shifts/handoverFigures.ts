@@ -113,10 +113,7 @@ export function handoverNozzles(
  * round 2); a figure shown alone is rounded by its money format.
  */
 export const sumAmounts = (lines: { amount?: number | string | null }[]): number =>
-  lines.reduce((s, l) => {
-    const n = Number(l.amount ?? 0);
-    return Number.isFinite(n) ? s + n : s;
-  }, 0);
+  lines.reduce((s, l) => s + num(l.amount), 0);
 
 /** The drawer's form, as the reconciliation reads it. */
 export interface HandoverReconFormInput {

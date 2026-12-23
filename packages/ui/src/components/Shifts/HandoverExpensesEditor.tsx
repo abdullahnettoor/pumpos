@@ -11,6 +11,7 @@ import {
 } from '../../pump-ds/index.js';
 import { useExpenseCategories, useProducts } from '../../query/hooks.js';
 import { formatMoney } from '../../utils/format.js';
+import { HandoverAddButton } from './HandoverAddButton.js';
 import {
   blankExpenseDraft,
   buildOwnUseStockOptions,
@@ -31,33 +32,6 @@ interface Props {
 }
 
 const LABEL_CLS = 'flex min-w-0 flex-col gap-0.5 text-[12px] font-medium text-ink-muted';
-
-/** Compact neutral ghost "+ Add …" trigger for HandoverDrawer section headers. */
-export function HandoverAddButton({
-  label = 'Add',
-  ariaLabel,
-  disabled,
-  onClick,
-}: {
-  label?: string;
-  ariaLabel?: string;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="xs"
-      leftIcon={<Icon name="plus" size="xs" />}
-      aria-label={ariaLabel}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      {label}
-    </Button>
-  );
-}
 
 export function HandoverExpensesEditor({ value, onChange, disabled, nozzles }: Props) {
   const nextKey = React.useRef(0);
@@ -148,20 +122,22 @@ export function HandoverExpensesEditor({ value, onChange, disabled, nozzles }: P
         title="Expenses & own use"
         subtitle="Drawer cash or internal stock"
         trailing={
-          <>
-            {sectionTotal > 0 && (
-              <span className="font-mono text-[13px] tabular-nums text-ink-strong">
-                {formatMoney(sectionTotal)}
-              </span>
-            )}
-            {!formOpen && (
-              <HandoverAddButton
-                ariaLabel="Add expense / own use"
-                disabled={disabled}
-                onClick={openAdd}
-              />
-            )}
-          </>
+          sectionTotal > 0 || !formOpen ? (
+            <>
+              {sectionTotal > 0 && (
+                <span className="font-mono text-[13px] tabular-nums text-ink-strong">
+                  {formatMoney(sectionTotal)}
+                </span>
+              )}
+              {!formOpen && (
+                <HandoverAddButton
+                  ariaLabel="Add expense / own use"
+                  disabled={disabled}
+                  onClick={openAdd}
+                />
+              )}
+            </>
+          ) : undefined
         }
       />
 

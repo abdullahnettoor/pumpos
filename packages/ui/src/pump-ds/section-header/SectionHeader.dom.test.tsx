@@ -87,4 +87,18 @@ describe('SectionHeader titleAddon and trailing', () => {
     expect(header.contains(addBtn)).toBe(true);
     expect(addBtn.parentElement?.className).toContain('ml-auto');
   });
+
+  it('ignores false titleAddon and trailing values without rendering empty wrappers', () => {
+    render(
+      <SectionHeader
+        title="Cash"
+        subtitle="Count includes the float"
+        titleAddon={false}
+        trailing={false}
+      />,
+    );
+    const header = screen.getByTestId('section-header-cash');
+    expect(header.className).toBe('flex items-baseline gap-2 px-0.5');
+    expect(header.children).toHaveLength(2);
+  });
 });

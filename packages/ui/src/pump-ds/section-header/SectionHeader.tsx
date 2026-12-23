@@ -36,39 +36,43 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
   trailing,
   action,
   controls,
-}) => (
-  <header
-    className={
-      controls
-        ? 'flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1.5 px-0.5'
-        : titleAddon != null || trailing != null
-          ? 'flex min-h-7 items-center gap-2 px-0.5'
-          : 'flex items-baseline gap-2 px-0.5'
-    }
-    data-testid={`section-header-${title.toLowerCase().replace(/\s+/g, '-')}`}
-  >
-    <h2 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">{title}</h2>
-    {titleAddon}
-    {subtitle != null && subtitle !== '' && (
-      <span className="min-w-0 truncate text-[12px] text-ink-muted">{subtitle}</span>
-    )}
-    {controls && <ControlBar {...controls} className="ml-auto justify-end" />}
-    {trailing != null && (
-      <div className={cn(!controls && 'ml-auto', 'flex shrink-0 items-center gap-2')}>
-        {trailing}
-      </div>
-    )}
-    {action && (
-      <button
-        type="button"
-        className={cn(
-          !controls && trailing == null && 'ml-auto',
-          'shrink-0 text-[12px] font-medium text-brand hover:underline',
-        )}
-        onClick={action.onClick}
-      >
-        {action.label} ›
-      </button>
-    )}
-  </header>
-);
+}) => {
+  const hasAddon = titleAddon != null && titleAddon !== false;
+  const hasTrailing = trailing != null && trailing !== false;
+  return (
+    <header
+      className={
+        controls
+          ? 'flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1.5 px-0.5'
+          : hasAddon || hasTrailing
+            ? 'flex min-h-7 items-center gap-2 px-0.5'
+            : 'flex items-baseline gap-2 px-0.5'
+      }
+      data-testid={`section-header-${title.toLowerCase().replace(/\s+/g, '-')}`}
+    >
+      <h2 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">{title}</h2>
+      {hasAddon && titleAddon}
+      {subtitle != null && subtitle !== '' && (
+        <span className="min-w-0 truncate text-[12px] text-ink-muted">{subtitle}</span>
+      )}
+      {controls && <ControlBar {...controls} className="ml-auto justify-end" />}
+      {hasTrailing && (
+        <div className={cn(!controls && 'ml-auto', 'flex shrink-0 items-center gap-2')}>
+          {trailing}
+        </div>
+      )}
+      {action && (
+        <button
+          type="button"
+          className={cn(
+            !controls && !hasTrailing && 'ml-auto',
+            'shrink-0 text-[12px] font-medium text-brand hover:underline',
+          )}
+          onClick={action.onClick}
+        >
+          {action.label} ›
+        </button>
+      )}
+    </header>
+  );
+};

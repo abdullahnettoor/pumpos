@@ -51,7 +51,8 @@ import { DRAWER_KEY } from './liveShiftInputs.js';
 import { CloseNote } from './CloseShiftSteps.js';
 import { denominationCountError } from './closeShiftModel.js';
 import { HandoverProductSaleDrawer } from './HandoverProductSaleDrawer.js';
-import { HandoverAddButton, HandoverExpensesEditor } from './HandoverExpensesEditor.js';
+import { HandoverAddButton } from './HandoverAddButton.js';
+import { HandoverExpensesEditor } from './HandoverExpensesEditor.js';
 import { expensePreview, seedExpenses } from './handoverExpenses.js';
 import {
   acceptedHandoverRecon,
@@ -980,40 +981,52 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
 
   // ── The Card & UPI table: one row per terminal assigned to this DU ───────
   const bothTerminalMethods = terminalCols.card && terminalCols.upi;
+  const terminalMethodConfig = {
+    card: {
+      header: 'Card (₹)',
+      idPrefix: 'tc',
+      supportsKey: 'supportsCard' as const,
+      values: formValues.terminalCard,
+      fieldName: 'terminalCard' as const,
+      unsupportedLabel: 'No card',
+    },
+    upi: {
+      header: 'UPI (₹)',
+      idPrefix: 'tu',
+      supportsKey: 'supportsUpi' as const,
+      values: formValues.terminalUpi,
+      fieldName: 'terminalUpi' as const,
+      unsupportedLabel: 'No UPI',
+    },
+  };
   const terminalMethodColumn = (method: 'card' | 'upi'): TableColumn<any> => {
-    const isCard = method === 'card';
-    const header = isCard ? 'Card (₹)' : 'UPI (₹)';
-    const idPrefix = isCard ? 'tc' : 'tu';
-    const supportsKey = isCard ? 'supportsCard' : 'supportsUpi';
-    const values = isCard ? formValues.terminalCard : formValues.terminalUpi;
-    const fieldName = isCard ? 'terminalCard' : 'terminalUpi';
-    const unsupportedLabel = isCard ? 'No card' : 'No UPI';
-    const getVal = (t: any) => num(values?.[t.terminalId]);
+    const cfg = terminalMethodConfig[method];
+    const getVal = (t: any) => num(cfg.values?.[t.terminalId]);
     return {
       id: method,
-      header,
+      header: cfg.header,
       kind: 'money',
       sortable: false,
       width: bothTerminalMethods ? '21%' : '28%',
       value: getVal,
-      text: (t: any) => (t[supportsKey] ? formatMoney(getVal(t)) : unsupportedLabel),
+      text: (t: any) => (t[cfg.supportsKey] ? formatMoney(getVal(t)) : cfg.unsupportedLabel),
       cell: (t: any) =>
-        t[supportsKey] ? (
+        t[cfg.supportsKey] ? (
           <div className="flex justify-end">
             <Input
-              id={`${idPrefix}-${t.terminalId}`}
-              aria-label={`${header}, ${t.label}`}
+              id={`${cfg.idPrefix}-${t.terminalId}`}
+              aria-label={`${cfg.header}, ${t.label}`}
               inputSize="sm"
               type="number"
               step="any"
               min="0"
               placeholder="0"
               className="w-28 text-right font-mono"
-              {...register(`${fieldName}.${t.terminalId}`)}
+              {...register(`${cfg.fieldName}.${t.terminalId}`)}
             />
           </div>
         ) : (
-          <span className="text-[12px] text-ink-faint">{unsupportedLabel}</span>
+          <span className="text-[12px] text-ink-faint">{cfg.unsupportedLabel}</span>
         ),
     };
   };
@@ -1205,19 +1218,21 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
               }
               subtitle="Receivables, not cash"
               trailing={
-                <>
-                  {creditTotal + omcTotal > 0 && (
-                    <span className="font-mono text-[13px] tabular-nums text-ink-strong">
-                      {formatMoney(creditTotal + omcTotal)}
-                    </span>
-                  )}
-                  {!ccOpen && (
-                    <HandoverAddButton
-                      ariaLabel="Add customer sale"
-                      onClick={() => setCcOpen(true)}
-                    />
-                  )}
-                </>
+                creditTotal + omcTotal > 0 || !ccOpen ? (
+                  <>
+                    {creditTotal + omcTotal > 0 && (
+                      <span className="font-mono text-[13px] tabular-nums text-ink-strong">
+                        {formatMoney(creditTotal + omcTotal)}
+                      </span>
+                    )}
+                    {!ccOpen && (
+                      <HandoverAddButton
+                        ariaLabel="Add customer sale"
+                        onClick={() => setCcOpen(true)}
+                      />
+                    )}
+                  </>
+                ) : undefined
               }
             />
 
