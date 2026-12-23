@@ -244,6 +244,15 @@ export const EventActivityCatalog = {
       { openingCash: 'inr', drawerCount: 'integer' },
     ),
   ]),
+  [BusinessEvents.SHIFT_SETUP_UPDATED]: warning(
+    BusinessEvents.SHIFT_SETUP_UPDATED,
+    'Shift setup updated',
+    [
+      template('shift-setup-updated.v1', 'Updated open shift setup ({changeSummary}).', {
+        changeSummary: 'text',
+      }),
+    ],
+  ),
   [BusinessEvents.SHIFT_CLOSED]: success(BusinessEvents.SHIFT_CLOSED, 'Shift closed', [
     template('shift-closed.v1', 'Closed a shift with a cash variance of {cashVariance}.', {
       cashVariance: 'inr',

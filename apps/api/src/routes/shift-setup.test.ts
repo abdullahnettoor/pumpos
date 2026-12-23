@@ -1,0 +1,483 @@
+import { describe, expect, it } from 'vite-plus/test';
+import { Hono } from 'hono';
+import type { Role } from '@pump/shared';
+import { shiftsRouter } from './shifts.js';
+import {
+  createIdempotencyMiddleware,
+  type IdempotencyRecord,
+  type IdempotencyStore,
+} from '../infra/idempotency.js';
+
+const SHIFT_ID = '00000000-0000-4000-8000-000000000001';
+const STATION_ID = '00000000-0000-4000-8000-000000000010';
+const BD_ID = '00000000-0000-4000-8000-000000000020';
+const DU1_ID = '00000000-0000-4000-8000-000000000030';
+const USER1_ID = '00000000-0000-4000-8000-000000000040';
+const TERM1_ID = '00000000-0000-4000-8000-000000000050';
+
+class InMemoryIdempotencyStore implements IdempotencyStore {
+  private readonly rows = new Map<string, IdempotencyRecord & { id: string }>();
+  private seq = 0;
+
+  private key(orgId: string, k: string) {
+    return `${orgId}::${k}`;
+  }
+
+  async reserve(
+    organizationId: string,
+    idempotencyKey: string,
+    requestPath: string,
+    actorId: string | null,
+    requestHash: string | null,
+  ) {
+    const k = this.key(organizationId, idempotencyKey);
+    if (this.rows.has(k)) return null;
+    const id = `idem-${++this.seq}`;
+    this.rows.set(k, {
+      id,
+      requestPath,
+      actorId,
+      requestHash,
+      responseStatus: null,
+      responseBody: null,
+    });
+    return id;
+  }
+
+  async find(organizationId: string, idempotencyKey: string) {
+    return this.rows.get(this.key(organizationId, idempotencyKey)) ?? null;
+  }
+
+  async release(id: string) {
+    for (const [k, v] of this.rows.entries()) {
+      if (v.id === id) this.rows.delete(k);
+    }
+  }
+
+  async complete(id: string, status: number, body: unknown) {
+    for (const v of this.rows.values()) {
+      if (v.id === id) {
+        v.responseStatus = status;
+        v.responseBody = body;
+      }
+    }
+  }
+}
+
+function healthyAccessReads() {
+  return [
+    [
+      {
+        subscriptionPlan: 'CORE',
+        subscriptionStatus: 'ACTIVE',
+        accessUntil: null,
+        suspendedAt: null,
+      },
+    ],
+    [{ value: 1 }],
+    [],
+    [],
+  ];
+}
+
+function chainable(rows: unknown[]): any {
+  const c: any = {
+    from: () => c,
+    innerJoin: () => c,
+    leftJoin: () => c,
+    where: () => c,
+    orderBy: () => c,
+    groupBy: () => c,
+    limit: () => c,
+    set: () => c,
+    values: () => c,
+    returning: async () => rows,
+    then: (resolve: (v: unknown[]) => void, reject?: (e: unknown) => void) =>
+      Promise.resolve(rows).then(resolve, reject),
+  };
+  return c;
+}
+
+function makeTestApp(opts: {
+  role?: Role;
+  assignedStationIds?: string[];
+  permissions?: ReadonlySet<string>;
+  db: any;
+  idemStore?: IdempotencyStore;
+}) {
+  const app = new Hono<{ Variables: { db: any; user: any } }>();
+  app.use('*', async (c, next) => {
+    c.set('db', opts.db);
+    c.set('user', {
+      id: USER1_ID,
+      email: 'user@example.com',
+      fullName: 'Test User',
+      organizationId: 'org-1',
+      role: opts.role ?? 'Manager',
+      assignedStationIds: opts.assignedStationIds ?? [STATION_ID],
+      ...(opts.permissions ? { permissions: opts.permissions } : {}),
+    });
+    await next();
+  });
+  if (opts.idemStore) {
+    app.use(
+      '*',
+      createIdempotencyMiddleware(() => opts.idemStore!),
+    );
+  }
+  app.route('/shifts', shiftsRouter);
+  return app;
+}
+
+function makePatchDb(opts: {
+  activity?: {
+    handovers: number;
+    sales: number;
+    customerTransactions: number;
+    ledgerEntries: number;
+    stockMovements: number;
+  };
+}) {
+  let txCount = 0;
+  const selectQueue: unknown[][] = [
+    ...healthyAccessReads(),
+    // route shift lookup
+    [{ stationId: STATION_ID, businessDayId: BD_ID }],
+  ];
+  const makeTxDb = () => {
+    const nowDate = new Date('2026-08-22T06:00:00.000Z');
+    const dayRow = {
+      id: BD_ID,
+      organizationId: 'org-1',
+      stationId: STATION_ID,
+      businessDate: '2026-08-22',
+      status: 'OPEN',
+      openedBy: USER1_ID,
+      openedAt: nowDate,
+      closedBy: null,
+      closedAt: null,
+      createdAt: nowDate,
+      updatedAt: nowDate,
+    };
+    const shiftRow = {
+      id: SHIFT_ID,
+      organizationId: 'org-1',
+      stationId: STATION_ID,
+      businessDayId: BD_ID,
+      shiftTemplateId: 'tpl-1',
+      status: 'OPEN',
+      openedBy: USER1_ID,
+      openedAt: nowDate,
+      closedBy: null,
+      closedAt: null,
+      lockedAt: null,
+      closingCash: null,
+      denominationCount: null,
+      createdAt: nowDate,
+      updatedAt: nowDate,
+    };
+    const txSelectQueue: unknown[][] = [
+      // gate.discover
+      [{ shift: shiftRow, businessDay: dayRow }],
+      // listInServiceIds (dispensers)
+      [{ id: DU1_ID }],
+      // verifyShiftOwned (replaceStaffAssignments)
+      [{ id: SHIFT_ID }],
+      // existing shift_staff_assignments
+      [{ id: 'sa-1', duId: DU1_ID }],
+    ];
+    const txExecuteQueue: unknown[][] = [
+      // lockStationInventory
+      [],
+      // gate.lockForWrite
+      [
+        {
+          business_day: {
+            ...dayRow,
+            openedAt: nowDate.toISOString(),
+            createdAt: nowDate.toISOString(),
+            updatedAt: nowDate.toISOString(),
+          },
+          shift: {
+            ...shiftRow,
+            openedAt: nowDate.toISOString(),
+            createdAt: nowDate.toISOString(),
+            updatedAt: nowDate.toISOString(),
+          },
+        },
+      ],
+      // loadSnapshot
+      [
+        {
+          activity: opts.activity ?? {
+            handovers: 0,
+            sales: 0,
+            customerTransactions: 0,
+            ledgerEntries: 0,
+            stockMovements: 0,
+          },
+          staff_assignments: [
+            {
+              id: 'sa-1',
+              userId: USER1_ID,
+              duId: DU1_ID,
+              openingFloat: 2000,
+              duCode: 'DU1',
+              duName: 'Pump 1',
+            },
+          ],
+          terminal_links: [{ id: 'tl-1', terminalId: TERM1_ID, duId: DU1_ID }],
+          handovers: [],
+          non_zero_terminal_entries: [],
+          sales_counts: [],
+          customer_txn_counts: [],
+        },
+      ],
+      // StaffDirectory.findAssignableUserIds
+      [{ id: USER1_ID }],
+    ];
+    return {
+      select: () => chainable(txSelectQueue.shift() ?? []),
+      execute: async () => txExecuteQueue.shift() ?? [],
+      insert: () => chainable([]),
+      update: () => chainable([]),
+      delete: () => chainable([]),
+    };
+  };
+  const db = {
+    select: () => chainable(selectQueue.shift() ?? []),
+    execute: async () => [],
+    transaction: async (fn: (tx: any) => Promise<any>) => {
+      txCount += 1;
+      return fn(makeTxDb());
+    },
+  };
+  return { db, getTxCount: () => txCount };
+}
+
+describe('PATCH /shifts/:id/setup', () => {
+  it('refuses Attendant and Accountant with 403 FORBIDDEN', async () => {
+    for (const role of ['Attendant', 'Accountant'] as const) {
+      const { db, getTxCount } = makePatchDb({});
+      const res = await makeTestApp({ role, db }).request(`/shifts/${SHIFT_ID}/setup`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          staffAssignments: [{ duId: DU1_ID, userId: USER1_ID, openingFloat: 2500 }],
+        }),
+      });
+      expect(res.status, role).toBe(403);
+      const body = (await res.json()) as any;
+      expect(body.error.code).toBe('FORBIDDEN');
+      expect(getTxCount()).toBe(0);
+    }
+  });
+
+  it('rejects non-UUID shift ids with 404 NOT_FOUND', async () => {
+    const db = { select: () => chainable(healthyAccessReads().shift()!) };
+    const res = await makeTestApp({ role: 'Owner', db }).request('/shifts/not-a-uuid/setup', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    expect(res.status).toBe(404);
+    const body = (await res.json()) as any;
+    expect(body.error.code).toBe('NOT_FOUND');
+  });
+
+  it('rejects malformed JSON bodies with 400 VALIDATION_ERROR envelope', async () => {
+    const db = { select: () => chainable(healthyAccessReads().shift()!) };
+    const res = await makeTestApp({ role: 'Owner', db }).request(`/shifts/${SHIFT_ID}/setup`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: 'not-json',
+    });
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as any;
+    expect(body).toMatchObject({ success: false, error: { code: 'VALIDATION_ERROR' } });
+  });
+
+  it('enforces station authorization', async () => {
+    const { db, getTxCount } = makePatchDb({});
+    const res = await makeTestApp({
+      role: 'Manager',
+      assignedStationIds: ['other-station'],
+      db,
+    }).request(`/shifts/${SHIFT_ID}/setup`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        staffAssignments: [{ duId: DU1_ID, userId: USER1_ID, openingFloat: 2500 }],
+      }),
+    });
+    expect(res.status).toBe(403);
+    const body = (await res.json()) as any;
+    expect(body.error.code).toBe('FORBIDDEN');
+    expect(getTxCount()).toBe(0);
+  });
+
+  it('forbids Staff on an active shift and permits Manager with a reason', async () => {
+    const activeActivity = {
+      handovers: 1,
+      sales: 0,
+      customerTransactions: 0,
+      ledgerEntries: 0,
+      stockMovements: 0,
+    };
+
+    const staffDb = makePatchDb({ activity: activeActivity });
+    const staffRes = await makeTestApp({ role: 'Staff', db: staffDb.db }).request(
+      `/shifts/${SHIFT_ID}/setup`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          reason: 'Fix typo',
+          staffAssignments: [{ duId: DU1_ID, userId: USER1_ID, openingFloat: 2500 }],
+        }),
+      },
+    );
+    expect(staffRes.status).toBe(403);
+    const staffBody = (await staffRes.json()) as any;
+    expect(staffBody.error.code).toBe('FORBIDDEN');
+
+    const managerDb = makePatchDb({ activity: activeActivity });
+    const managerRes = await makeTestApp({ role: 'Manager', db: managerDb.db }).request(
+      `/shifts/${SHIFT_ID}/setup`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          reason: 'Fix float typo',
+          staffAssignments: [{ duId: DU1_ID, userId: USER1_ID, openingFloat: 2500 }],
+        }),
+      },
+    );
+    expect(managerRes.status).toBe(200);
+    const managerBody = (await managerRes.json()) as any;
+    expect(managerBody.success).toBe(true);
+    expect(managerBody.data.isZeroState).toBe(false);
+    expect(managerBody.data.staffAssignments).toEqual([
+      { duId: DU1_ID, userId: USER1_ID, openingFloat: 2500 },
+    ]);
+  });
+
+  it('honours Idempotency-Key and rejects key reuse with a different payload', async () => {
+    const idemStore = new InMemoryIdempotencyStore();
+    const { db, getTxCount } = makePatchDb({});
+    const app = makeTestApp({ role: 'Staff', db, idemStore });
+    const payload = JSON.stringify({
+      staffAssignments: [{ duId: DU1_ID, userId: USER1_ID, openingFloat: 3000 }],
+    });
+
+    const first = await app.request(`/shifts/${SHIFT_ID}/setup`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'setup-key-1' },
+      body: payload,
+    });
+    expect(first.status).toBe(200);
+    expect(getTxCount()).toBe(1);
+
+    const replay = await app.request(`/shifts/${SHIFT_ID}/setup`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'setup-key-1' },
+      body: payload,
+    });
+    expect(replay.status).toBe(200);
+    expect(getTxCount()).toBe(1);
+    expect(await replay.json()).toEqual(await first.json());
+
+    const mismatch = await app.request(`/shifts/${SHIFT_ID}/setup`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'setup-key-1' },
+      body: JSON.stringify({
+        staffAssignments: [{ duId: DU1_ID, userId: USER1_ID, openingFloat: 4000 }],
+      }),
+    });
+    expect(mismatch.status).toBe(409);
+    expect(getTxCount()).toBe(1);
+  });
+});
+
+describe('GET /shifts/status zero-state and per-DU activity', () => {
+  it('exposes isZeroState, activityCounts, and per-DU activity counts', async () => {
+    const selectQueue = [[{ id: STATION_ID, organizationId: 'org-1', settings: {} }]];
+    const executeQueue = [
+      [
+        {
+          business_day: { id: BD_ID, status: 'OPEN', businessDate: '2026-08-22' },
+          active_shift: {
+            id: SHIFT_ID,
+            organizationId: 'org-1',
+            stationId: STATION_ID,
+            businessDayId: BD_ID,
+            shiftTemplateId: 'tpl-1',
+            status: 'OPEN',
+            openedBy: USER1_ID,
+            openedAt: '2026-08-22T06:00:00.000Z',
+          },
+          last_shift: null,
+          recent_closed: [],
+        },
+      ],
+      [
+        {
+          template: { id: 'tpl-1', name: 'Morning' },
+          opened_user: { id: USER1_ID, fullName: 'Asha' },
+          business_date: '2026-08-22',
+          nozzle_readings: [],
+          attributed_sales: [],
+          credit_lines: [],
+          omc_lines: [],
+          assignments: [
+            {
+              sa: { id: 'sa-1', userId: USER1_ID, duId: DU1_ID, openingFloat: '2000.00' },
+              staffUser: { id: USER1_ID, fullName: 'Asha' },
+              du: { id: DU1_ID, code: 'DU1', name: 'Pump 1' },
+            },
+          ],
+          handovers: [{ id: 'ho-1', userId: USER1_ID, duId: DU1_ID }],
+          handover_entries: [],
+          terminal_links: [],
+          merch_handovers: [],
+          merch_sales: [],
+          merch_items: [],
+          recon: { handover_cash: 0, handover_count: 1, sellers: [] },
+          activity: {
+            handovers: 1,
+            sales: 2,
+            customerTransactions: 3,
+            ledgerEntries: 0,
+            stockMovements: 0,
+          },
+          sales_counts_by_attendant: [{ attendantId: USER1_ID, cnt: 2 }],
+          ct_counts_by_user_du: [{ attendantId: USER1_ID, duId: DU1_ID, cnt: 3 }],
+        },
+      ],
+      [{ templates: [], nozzles: [], staff: [], dispensers: [], terminals: [] }],
+    ];
+    const db = {
+      select: () => chainable(selectQueue.shift() ?? []),
+      execute: async () => executeQueue.shift() ?? [],
+    };
+    const res = await makeTestApp({ role: 'Manager', db }).request(
+      `/shifts/status?stationId=${STATION_ID}`,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.data.activeShift.isZeroState).toBe(false);
+    expect(body.data.activeShift.activityCounts).toEqual({
+      handovers: 1,
+      sales: 2,
+      customerTransactions: 3,
+      ledgerEntries: 0,
+      stockMovements: 0,
+    });
+    expect(body.data.activeShift.staffAssignments[0].activity).toEqual({
+      handoverExists: true,
+      creditOmcSalesCount: 3,
+      merchandiseSalesCount: 2,
+      totalCount: 6,
+    });
+  });
+});
