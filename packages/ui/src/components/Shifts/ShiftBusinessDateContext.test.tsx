@@ -6,6 +6,7 @@ import { ShiftCloseSuccess } from './ShiftCloseSuccess.js';
 import { OpenShiftForm } from './OpenShiftForm.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { queryKeys } from '../../query/hooks.js';
+import { TooltipProvider } from '../primitives/Tooltip.js';
 
 const historical = {
   businessDate: '2026-09-10',
@@ -45,27 +46,31 @@ describe('ShiftBusinessDateContext', () => {
     });
     const html = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
-        <OpenShiftForm
-          lastShift={{ id: 'previous' }}
-          stationId="station-1"
-          templates={[{ id: 'template-1', name: 'Morning', startTime: '06:00', endTime: '14:00' }]}
-          dispensers={[]}
-          staff={[]}
-          nozzles={[]}
-          terminals={[]}
-          terminalAssignments={[]}
-          onTerminalAssignmentChange={() => {}}
-          selectedTemplateId="template-1"
-          businessDate="2026-09-10"
-          currentBusinessDate="2026-09-12"
-          onOpeningFloatChange={() => undefined}
-          staffAssignments={[]}
-          onStaffAssignmentChange={() => {}}
-          initialReadings={[]}
-          onInitialReadingChange={() => {}}
-          isOpening={false}
-          onSubmit={() => {}}
-        />
+        <TooltipProvider>
+          <OpenShiftForm
+            lastShift={{ id: 'previous' }}
+            stationId="station-1"
+            templates={[
+              { id: 'template-1', name: 'Morning', startTime: '06:00', endTime: '14:00' },
+            ]}
+            dispensers={[]}
+            staff={[]}
+            nozzles={[]}
+            terminals={[]}
+            terminalAssignments={[]}
+            onTerminalAssignmentChange={() => {}}
+            selectedTemplateId="template-1"
+            businessDate="2026-09-10"
+            currentBusinessDate="2026-09-12"
+            onOpeningFloatChange={() => undefined}
+            staffAssignments={[]}
+            onStaffAssignmentChange={() => {}}
+            initialReadings={[]}
+            onInitialReadingChange={() => {}}
+            isOpening={false}
+            onSubmit={() => {}}
+          />
+        </TooltipProvider>
       </QueryClientProvider>,
     );
     expect(html).toContain('Shift business date · 10 Sep 2026');
