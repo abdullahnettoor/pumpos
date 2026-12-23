@@ -45,6 +45,10 @@ export interface LiveShiftViewProps {
   onStartClose: () => void;
   /** Opens the last closed shift's summary (History); null when there is none. */
   onViewLastSummary: (() => void) | null;
+  /** Opens the Edit shift setup drawer when permitted (#841). */
+  onEditSetup?: (() => void) | null;
+  /** Opens the Cancel shift drawer (zero state only, #841). */
+  onCancelShift?: (() => void) | null;
   /** Handovers still saving or failed, by Drawer key (#606). */
   handoverWrites?: HandoverWrites;
   /** Where the shift's money stands after a Handover (#606). */
@@ -75,6 +79,8 @@ export const LiveShiftView: React.FC<LiveShiftViewProps> = ({
   onOpenHandover,
   onStartClose,
   onViewLastSummary,
+  onEditSetup,
+  onCancelShift,
   handoverWrites,
   money = 'confirmed',
   onRetryMoney,
@@ -131,6 +137,8 @@ export const LiveShiftView: React.FC<LiveShiftViewProps> = ({
         handoversExpected={figures.drawers.expected}
         closing={closing}
         onViewLastSummary={onViewLastSummary}
+        onEditSetup={onEditSetup}
+        onCancelShift={onCancelShift}
       />
       <LiveShiftTiles figures={figures} productQueries={[handoversQ, billedQ]} />
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">

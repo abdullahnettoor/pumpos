@@ -2,6 +2,7 @@ import {
   pgTable,
   uuid,
   varchar,
+  text,
   timestamp,
   boolean,
   integer,
@@ -327,7 +328,7 @@ export const shifts = pgTable(
     shiftTemplateId: uuid('shift_template_id')
       .references(() => shiftTemplates.id)
       .notNull(),
-    status: varchar('status', { length: 20 }).default('OPEN').notNull(), // 'OPEN', 'CLOSED', 'LOCKED'
+    status: varchar('status', { length: 20 }).default('OPEN').notNull(), // 'OPEN' | 'CLOSED' | 'LOCKED' | 'CANCELLED'
     openedBy: uuid('opened_by')
       .references(() => users.id)
       .notNull(),
@@ -335,6 +336,9 @@ export const shifts = pgTable(
     closedBy: uuid('closed_by').references(() => users.id),
     closedAt: timestamp('closed_at'),
     lockedAt: timestamp('locked_at'),
+    cancelledAt: timestamp('cancelled_at'),
+    cancelledBy: uuid('cancelled_by').references(() => users.id),
+    cancelReason: text('cancel_reason'),
     // ADR 0005: drawer accountability moved to per-attendant opening floats
     // (shift_staff_assignments.opening_float); the shift-level opening cash is gone.
     closingCash: numeric('closing_cash', { precision: 12, scale: 2 }),

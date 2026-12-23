@@ -3,7 +3,7 @@ export type Role = 'Owner' | 'Manager' | 'Accountant' | 'Staff' | 'Attendant';
 /** Roles that use the desktop/web app (Attendants are mobile-only). */
 export type OperatorRole = Exclude<Role, 'Attendant'>;
 
-export type ShiftState = 'OPEN' | 'CLOSED' | 'LOCKED';
+export type ShiftState = 'OPEN' | 'CLOSED' | 'LOCKED' | 'CANCELLED';
 
 export type SyncStatus = 'PENDING' | 'PROCESSING' | 'SYNCED' | 'FAILED';
 
@@ -90,6 +90,8 @@ export type EventType =
   | 'SHIFT_OPENED'
   | 'SHIFT_CLOSED'
   | 'SHIFT_LOCKED'
+  | 'SHIFT_CANCELLED'
+  | 'SHIFT_SETUP_UPDATED'
   | 'NOZZLE_READINGS_RECORDED'
   | 'TRANSACTION_RECORDED'
   | 'SYNC_EVENT';

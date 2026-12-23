@@ -17,6 +17,8 @@ const recordCollection = vi.fn();
 const voidCreditSale = vi.fn();
 const voidOmcCardSale = vi.fn();
 
+const updateShiftSetup = vi.fn();
+
 vi.mock('../../services/cloud.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   CloudTransactionService: class {
@@ -64,6 +66,18 @@ vi.mock('../../query/hooks.js', async (importOriginal) => ({
   useCustomers: () => queries.customers(),
   useMerchandiseHandovers: () => queries.productSales(),
   useMerchandiseSales: () => loaded([]),
+  useUpdateOpenShiftSetupMutation: () => ({
+    mutateAsync: ({
+      shiftId,
+      payload,
+      idempotencyKey,
+    }: {
+      shiftId: string;
+      payload: unknown;
+      idempotencyKey?: string;
+    }) => updateShiftSetup(shiftId, payload, { idempotencyKey }),
+    isPending: false,
+  }),
 }));
 
 // The Edit link opens the Handover Product Sale drawer; its own form is pinned
@@ -145,6 +159,7 @@ describe('HandoverDrawer', () => {
     recordCollection.mockReset();
     voidCreditSale.mockReset().mockResolvedValue({});
     voidOmcCardSale.mockReset().mockResolvedValue({});
+    updateShiftSetup.mockReset();
     queries.customers = () => loaded([]);
     queries.productSales = () => loaded([]);
     // Only the noise these tests provoke on purpose; React's act() and
@@ -753,5 +768,77 @@ describe('HandoverDrawer', () => {
     fireEvent.change(testingInput, { target: { value: '2' } });
     expect(testingInput.isConnected).toBe(true);
     expect(document.activeElement).toBe(testingInput);
+  });
+
+  describe('inline opening float edit (#841)', () => {
+    it('hides the Opening float Edit button when canEditSetup is false', () => {
+      renderWithProviders(
+        <HandoverDrawer {...baseProps({ openingFloat: 20000, canEditSetup: false })} />,
+      );
+      expect(screen.queryByRole('button', { name: /Edit opening float/i })).toBeNull();
+    });
+
+    it('updates opening float inline, sends full staffAssignments, and refreshes Expected & Variance immediately', async () => {
+      updateShiftSetup.mockResolvedValueOnce({
+        shiftId: 'shift-1',
+        isZeroState: false,
+        reason: 'Extra zero typo',
+        staffAssignments: [
+          { duId: 'du-1', userId: 'user-1', openingFloat: 2000 },
+          { duId: 'du-2', userId: 'user-2', openingFloat: 1000 },
+        ],
+        terminalLinks: [],
+        recalculatedHandovers: [],
+        reattributedCounts: { handovers: 0, sales: 0, customerTransactions: 0 },
+      });
+
+      renderWithProviders(
+        <HandoverDrawer
+          {...baseProps({
+            openingFloat: 20000,
+            canEditSetup: true,
+            isZeroState: false,
+            shiftStaffAssignments: [
+              { duId: 'du-1', userId: 'user-1', openingFloat: 20000 },
+              { duId: 'du-2', userId: 'user-2', openingFloat: 1000 },
+            ],
+          })}
+        />,
+      );
+
+      // 10 L @ ₹100 = ₹1,000 fuel sales + ₹20,000 float = ₹21,000 expected.
+      setReading(NOZZLE_A, '1010');
+      setField('cashHandedOver', '3000');
+      expect(rowValue('Opening float')).toBe('+₹20,000.00');
+      expect(rowValue('Expected in drawer')).toBe('₹21,000.00');
+      expect(variance().textContent).toContain('18,000.00');
+
+      fireEvent.click(screen.getByRole('button', { name: /Edit opening float/i }));
+      fireEvent.change(screen.getByLabelText(/New opening float/i), { target: { value: '2000' } });
+
+      // Active shift requires a reason.
+      fireEvent.click(screen.getByRole('button', { name: 'Save float' }));
+      expect(screen.getByText(/Enter a reason/i)).toBeDefined();
+      expect(updateShiftSetup).not.toHaveBeenCalled();
+
+      fireEvent.change(screen.getByLabelText(/Reason/i), { target: { value: 'Extra zero typo' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save float' }));
+
+      await waitFor(() => expect(updateShiftSetup).toHaveBeenCalledTimes(1));
+      const [shiftId, payload] = updateShiftSetup.mock.calls[0];
+      expect(shiftId).toBe('shift-1');
+      expect(payload).toEqual({
+        reason: 'Extra zero typo',
+        staffAssignments: [
+          { duId: 'du-1', userId: 'user-1', openingFloat: 2000 },
+          { duId: 'du-2', userId: 'user-2', openingFloat: 1000 },
+        ],
+      });
+
+      // Immediately updated preview: ₹1,000 fuel + ₹2,000 float = ₹3,000 expected -> Balanced.
+      await waitFor(() => expect(rowValue('Opening float')).toBe('+₹2,000.00'));
+      expect(rowValue('Expected in drawer')).toBe('₹3,000.00');
+      expect(variance().textContent).toContain('Balanced');
+    });
   });
 });

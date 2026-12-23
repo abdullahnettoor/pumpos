@@ -1,0 +1,250 @@
+import { round2 } from '@pump/shared';
+import { formatMoney } from '../../utils/format.js';
+
+export interface DuActivitySummary {
+  handoverExists: boolean;
+  creditOmcSalesCount: number;
+  merchandiseSalesCount: number;
+  totalCount: number;
+}
+
+export interface ActiveShiftAssignmentRow {
+  duId: string;
+  duCode?: string | null;
+  duName?: string | null;
+  userId: string;
+  userName?: string | null;
+  openingFloat?: number | string | null;
+  activity?: DuActivitySummary | null;
+}
+
+export interface PendingReassignment {
+  duId: string;
+  duLabel: string;
+  fromUserId: string;
+  fromUserName: string;
+  toUserId: string;
+  toUserName: string;
+  activity: DuActivitySummary;
+}
+
+export interface BlockedTerminalInfo {
+  terminalId: string;
+  duIds: Set<string>;
+  cardAmount: number;
+  upiAmount: number;
+}
+
+/**
+ * Terminals that already have non-zero declared card or UPI amounts on any
+ * saved handover in this shift. Matches the server guard in
+ * `UpdateOpenShiftSetup.validateTerminalLinks`.
+ */
+export function findBlockedTerminals(
+  terminalLinks: ReadonlyArray<{ terminalId: string; duId?: string | null }> | null | undefined,
+  handovers:
+    | ReadonlyArray<{
+        duId?: string | null;
+        terminalEntries?: ReadonlyArray<{
+          terminalId: string;
+          duId?: string | null;
+          cardAmount?: number | string | null;
+          upiAmount?: number | string | null;
+        }> | null;
+      }>
+    | null
+    | undefined,
+): Map<string, BlockedTerminalInfo> {
+  const blocked = new Map<string, BlockedTerminalInfo>();
+  if (!terminalLinks || !handovers) return blocked;
+
+  const linkByTerminal = new Map(terminalLinks.map((l) => [l.terminalId, l]));
+
+  for (const handover of handovers) {
+    for (const entry of handover.terminalEntries ?? []) {
+      const card = Number(entry.cardAmount ?? 0);
+      const upi = Number(entry.upiAmount ?? 0);
+      if (card === 0 && upi === 0) continue;
+
+      const link = linkByTerminal.get(entry.terminalId);
+      if (!link) continue;
+
+      const entryDuId = entry.duId ?? handover.duId ?? null;
+      const linkDuId = link.duId ?? null;
+      // Match server rule: if linked to a specific DU, only entries on that DU block moving/detaching.
+      // If shared (null), any non-zero entry blocks detaching or moving away from that DU.
+      if (linkDuId !== null && entryDuId !== linkDuId) continue;
+
+      const existing = blocked.get(entry.terminalId);
+      const duIds = new Set(existing?.duIds ?? []);
+      if (entryDuId !== null) duIds.add(entryDuId);
+      blocked.set(entry.terminalId, {
+        terminalId: entry.terminalId,
+        duIds,
+        cardAmount: (existing?.cardAmount ?? 0) + card,
+        upiAmount: (existing?.upiAmount ?? 0) + upi,
+      });
+    }
+  }
+
+  return blocked;
+}
+
+/**
+ * Whether changing `terminalId` from its current DU to `nextDuId` is blocked
+ * by non-zero declared handover entries.
+ */
+export function isTerminalMoveBlocked(
+  terminalId: string,
+  currentDuId: string | null,
+  nextDuId: string | null,
+  blocked: ReadonlyMap<string, BlockedTerminalInfo>,
+): boolean {
+  if (currentDuId === nextDuId) return false;
+  const info = blocked.get(terminalId);
+  if (!info) return false;
+  if (currentDuId !== null) return info.duIds.has(currentDuId);
+  // Shared terminal: moving to a specific DU is only safe when every non-zero
+  // handover entry belongs to that exact DU. If entries exist on multiple DUs
+  // (or on a different DU), moving to `nextDuId` is blocked.
+  if (nextDuId === null) return false;
+  if (info.duIds.size === 0) return true;
+  for (const duId of info.duIds) {
+    if (duId !== nextDuId) return true;
+  }
+  return false;
+}
+
+/**
+ * Identify attendant swaps on DUs that already have recorded operational
+ * activity, so the UI can require explicit re-attribution confirmation.
+ */
+export function detectReassignments(
+  currentAssignments: ReadonlyArray<ActiveShiftAssignmentRow>,
+  nextAssignments: ReadonlyArray<{ duId: string; userId: string }>,
+  staffNameById: ReadonlyMap<string, string>,
+): PendingReassignment[] {
+  const currentByDu = new Map(currentAssignments.map((a) => [a.duId, a]));
+  const pending: PendingReassignment[] = [];
+
+  for (const next of nextAssignments) {
+    const prev = currentByDu.get(next.duId);
+    if (!prev || prev.userId === next.userId || !next.userId) continue;
+    const activity = prev.activity;
+    if (!activity || activity.totalCount <= 0) continue;
+
+    pending.push({
+      duId: next.duId,
+      duLabel: prev.duCode || prev.duName || 'Dispenser',
+      fromUserId: prev.userId,
+      fromUserName: prev.userName || staffNameById.get(prev.userId) || 'previous attendant',
+      toUserId: next.userId,
+      toUserName: staffNameById.get(next.userId) || 'new attendant',
+      activity,
+    });
+  }
+
+  return pending;
+}
+
+function joinParts(parts: string[]): string {
+  if (parts.length <= 1) return parts[0] ?? '';
+  if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
+  return `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}`;
+}
+
+/**
+ * Format a clear confirmation sentence for a pending attendant swap, e.g.:
+ * "1 handover and 4 credit sales will be re-attributed from Abu Huraira to Ravi K."
+ */
+export function describeReattribution(reassignment: PendingReassignment): string {
+  const { activity, fromUserName, toUserName } = reassignment;
+  const parts: string[] = [];
+  if (activity.handoverExists) parts.push('1 handover');
+  if (activity.creditOmcSalesCount > 0) {
+    parts.push(
+      `${activity.creditOmcSalesCount} credit/OMC ${activity.creditOmcSalesCount === 1 ? 'sale' : 'sales'}`,
+    );
+  }
+  if (activity.merchandiseSalesCount > 0) {
+    parts.push(
+      `${activity.merchandiseSalesCount} product ${activity.merchandiseSalesCount === 1 ? 'sale' : 'sales'}`,
+    );
+  }
+  const summary = parts.length > 0 ? joinParts(parts) : `${activity.totalCount} record(s)`;
+  return `${summary} will be re-attributed from ${fromUserName} to ${toUserName}.`;
+}
+
+/**
+ * Resolve the station's previous shift opening float for a given DU, used for
+ * the non-blocking "> 3× previous shift float" warning in `OpenShiftForm`.
+ */
+export function previousShiftFloatForDu(
+  duId: string,
+  sources: {
+    lastShift?: {
+      openingFloat?: number | string | null;
+      openingCash?: number | string | null;
+      staffAssignments?: ReadonlyArray<{
+        duId: string;
+        openingFloat?: number | string | null;
+      }> | null;
+    } | null;
+    lastShiftSummary?: {
+      snapshotData?: {
+        openingCash?: number | string | null;
+        drawers?: ReadonlyArray<{
+          duId?: string | null;
+          openingFloat?: number | string | null;
+        }> | null;
+      } | null;
+    } | null;
+    dispenserCount?: number;
+  },
+): number | null {
+  const lastAssign = sources.lastShift?.staffAssignments?.find((a) => a.duId === duId);
+  const lastAssignFloat = Number(lastAssign?.openingFloat ?? NaN);
+  if (Number.isFinite(lastAssignFloat) && lastAssignFloat > 0) return lastAssignFloat;
+
+  const drawers = sources.lastShiftSummary?.snapshotData?.drawers;
+  if (Array.isArray(drawers)) {
+    const exact = drawers.find((d) => d.duId === duId);
+    const exactFloat = Number(exact?.openingFloat ?? NaN);
+    if (Number.isFinite(exactFloat) && exactFloat > 0) return exactFloat;
+  }
+
+  const directFloat = Number(sources.lastShift?.openingFloat ?? NaN);
+  if (Number.isFinite(directFloat) && directFloat > 0) return directFloat;
+
+  const totalCash = Number(
+    sources.lastShift?.openingCash ?? sources.lastShiftSummary?.snapshotData?.openingCash ?? NaN,
+  );
+  if (Number.isFinite(totalCash) && totalCash > 0) {
+    const count =
+      sources.dispenserCount && sources.dispenserCount > 0
+        ? sources.dispenserCount
+        : Array.isArray(drawers) && drawers.length > 0
+          ? drawers.length
+          : 1;
+    return round2(totalCash / count);
+  }
+
+  return null;
+}
+
+/**
+ * Non-blocking preventive warning when an entered opening float is more than
+ * 3× the station's previous shift float for that DU (#841).
+ */
+export function openingFloatWarning(
+  enteredFloat: number,
+  previousFloat: number | null | undefined,
+): string | null {
+  if (previousFloat == null || !Number.isFinite(previousFloat) || previousFloat <= 0) return null;
+  if (!Number.isFinite(enteredFloat) || enteredFloat <= 0) return null;
+  if (enteredFloat <= previousFloat * 3) return null;
+  const formatted = formatMoney(previousFloat, {
+    decimals: Number.isInteger(previousFloat) ? 0 : 2,
+  });
+  return `Usually ${formatted} — double-check for an extra zero`;
+}

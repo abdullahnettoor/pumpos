@@ -666,4 +666,45 @@ describe('OpenShiftForm', () => {
       expect(openButton().disabled).toBe(true);
     });
   });
+
+  describe('preventive opening float warning (#841)', () => {
+    const DUS = [{ id: 'du-1', code: 'DU-1', name: 'Pump One' }];
+    const STAFF = [{ id: 'u-1', fullName: 'Ravi' }];
+    const SUMMARY = {
+      snapshotData: {
+        openingCash: 2000,
+        drawers: [{ duId: 'du-1', openingFloat: 2000 }],
+      },
+    };
+
+    it('shows a non-blocking warning when entered float exceeds 3x the previous shift float', async () => {
+      renderForm(
+        {
+          dispensers: DUS,
+          staff: STAFF,
+          lastShift: { id: 'sh-prev' },
+          lastShiftSummary: SUMMARY,
+          staffAssignments: [{ duId: 'du-1', userId: 'u-1', openingFloat: 20000 }],
+        },
+        { requestedState: 'OPEN', openBusinessDays: [{ businessDate: TODAY }] },
+      );
+
+      expect(screen.getByTestId('float-warning-du-1').textContent).toBe(
+        'Usually ₹2,000 — double-check for an extra zero',
+      );
+      await waitFor(() => expect(openButton().disabled).toBe(false));
+    });
+
+    it('does not warn when entered float is at or below 3x the previous shift float', () => {
+      renderForm({
+        dispensers: DUS,
+        staff: STAFF,
+        lastShift: { id: 'sh-prev' },
+        lastShiftSummary: SUMMARY,
+        staffAssignments: [{ duId: 'du-1', userId: 'u-1', openingFloat: 6000 }],
+      });
+
+      expect(screen.queryByTestId('float-warning-du-1')).toBeNull();
+    });
+  });
 });

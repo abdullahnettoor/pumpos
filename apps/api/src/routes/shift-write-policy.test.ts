@@ -26,10 +26,12 @@ const ROUTERS: ReadonlyArray<[string, any]> = [['/shifts', shiftsRouter]];
 
 /** The path a station must be able to walk to finish its day. */
 const CLOSE_PATH: ReadonlyArray<[string, string, string]> = [
+  ['PATCH', '/shifts/:id/setup', 'correcting open shift setup allows reconciliation and close'],
   ['PUT', '/shifts/readings', 'nozzle readings are how the Shift is reconciled'],
   ['POST', '/shifts/handovers', 'the attendant hands over cash and card takings'],
   ['POST', '/shifts/close', 'drawer accountability has to be settled'],
   ['POST', '/shifts/lock', 'sealing a closed Shift completes it'],
+  ['POST', '/shifts/shift-1/cancel', 'clearing an empty open Shift unblocks closing the day'],
   ['POST', '/shifts/business-day/close', 'the day must be closable or stock never reconciles'],
 ];
 
@@ -147,10 +149,12 @@ describe('the family is completely covered', () => {
     expect(
       Object.fromEntries(operations.map((op) => [op, WRITE_POLICY_DECLARATIONS[op]?.restricted])),
     ).toEqual({
+      'PATCH /shifts/:id/setup': 'FINISH_OPEN_WORK',
       'PUT /shifts/readings': 'FINISH_OPEN_WORK',
       'POST /shifts/handovers': 'FINISH_OPEN_WORK',
       'POST /shifts/close': 'FINISH_OPEN_WORK',
       'POST /shifts/lock': 'FINISH_OPEN_WORK',
+      'POST /shifts/:id/cancel': 'FINISH_OPEN_WORK',
       'POST /shifts/business-day/close': 'FINISH_OPEN_WORK',
       'POST /shifts/open': 'BLOCKED',
       'POST /shifts/reopen': 'BLOCKED',

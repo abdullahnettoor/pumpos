@@ -14,7 +14,7 @@ export interface RefreshShiftSummaryDeps {
 }
 
 export interface RefreshShiftSummaryResult {
-  /** false when there was nothing to refresh (open shift / no summary yet). */
+  /** false when there was nothing to refresh (open/cancelled shift / no summary yet). */
   refreshed: boolean;
   snapshot: Record<string, unknown> | null;
 }
@@ -31,9 +31,10 @@ export interface RefreshShiftSummaryResult {
  * re-enrich. Explicit and idempotent — replaying it against unchanged data
  * writes the same snapshot.
  *
- * No-ops (refreshed: false) for open shifts and for shifts without a stored
- * summary, so callers may invoke it unconditionally after any shift-attributed
- * financial write. Run inside runInTransaction with the write it follows.
+ * No-ops (refreshed: false) for non-closed/locked shifts (open or cancelled)
+ * and for shifts without a stored summary, so callers may invoke it
+ * unconditionally after any shift-attributed financial write. Run inside
+ * runInTransaction with the write it follows.
  */
 export class RefreshShiftSummary implements UseCase<
   RefreshShiftSummaryCommand,
@@ -48,7 +49,8 @@ export class RefreshShiftSummary implements UseCase<
     const shift = await this.deps.shifts.findById(input.shiftId);
     if (!shift || shift.organizationId !== ctx.organizationId)
       return err(notFoundError('Shift', input.shiftId));
-    if (shift.status === 'OPEN') return ok({ refreshed: false, snapshot: null });
+    if (shift.status !== 'CLOSED' && shift.status !== 'LOCKED')
+      return ok({ refreshed: false, snapshot: null });
 
     const existing = await this.deps.summaries.findByShift(shift.id);
     if (!existing) return ok({ refreshed: false, snapshot: null });

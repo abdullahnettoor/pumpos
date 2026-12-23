@@ -1,5 +1,6 @@
-import { and, eq, getTableColumns, gte, inArray, desc, or, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, gte, inArray, desc, ne, or, sql } from 'drizzle-orm';
 import { schema, type DbClient, type DbExecutor } from '@pump/db';
+import { readShiftActivityCounts } from './shift-activity-sql.js';
 import type {
   BusinessDay,
   BusinessDayRepository,
@@ -14,6 +15,9 @@ import type {
   ShiftWriteGateReader,
   ShiftWriteGateRows,
   ShiftWriteLockTarget,
+  CancelShiftStateReader,
+  ShiftActivityCounts,
+  CancelledShiftSetupSnapshot,
   StaffAssignmentInput,
   TerminalLinkInput,
   NozzleReading,
@@ -295,7 +299,13 @@ const shiftColumns = {
 };
 type ShiftRow = typeof schema.shifts.$inferSelect & { openingCash: string };
 
-type ShiftTimestamps = 'openedAt' | 'closedAt' | 'lockedAt' | 'createdAt' | 'updatedAt';
+type ShiftTimestamps =
+  | 'openedAt'
+  | 'closedAt'
+  | 'lockedAt'
+  | 'cancelledAt'
+  | 'createdAt'
+  | 'updatedAt';
 type GatedShiftRow = Timestamped<typeof schema.shifts.$inferSelect, ShiftTimestamps>;
 
 function toGatedShift(r: GatedShiftRow): GatedShift {
@@ -311,6 +321,9 @@ function toGatedShift(r: GatedShiftRow): GatedShift {
     closedBy: r.closedBy,
     closedAt: isoOrNull(r.closedAt),
     lockedAt: isoOrNull(r.lockedAt),
+    cancelledAt: isoOrNull(r.cancelledAt),
+    cancelledBy: r.cancelledBy ?? null,
+    cancelReason: r.cancelReason ?? null,
     closingCash: r.closingCash,
     denominationCount: r.denominationCount,
     createdAt: isoOf(r.createdAt),
@@ -455,6 +468,9 @@ export class DrizzleShiftRepository implements ShiftRepository {
         closedBy: s.closedBy,
         closedAt: s.closedAt ? new Date(s.closedAt) : null,
         lockedAt: s.lockedAt ? new Date(s.lockedAt) : null,
+        cancelledAt: s.cancelledAt ? new Date(s.cancelledAt) : null,
+        cancelledBy: s.cancelledBy ?? null,
+        cancelReason: s.cancelReason ?? null,
         closingCash: s.closingCash,
         denominationCount: s.denominationCount,
         createdAt: new Date(s.createdAt),
@@ -468,6 +484,9 @@ export class DrizzleShiftRepository implements ShiftRepository {
           closedBy: s.closedBy,
           closedAt: s.closedAt ? new Date(s.closedAt) : null,
           lockedAt: s.lockedAt ? new Date(s.lockedAt) : null,
+          cancelledAt: s.cancelledAt ? new Date(s.cancelledAt) : null,
+          cancelledBy: s.cancelledBy ?? null,
+          cancelReason: s.cancelReason ?? null,
           closingCash: s.closingCash,
           denominationCount: s.denominationCount,
           updatedAt: new Date(s.updatedAt),
@@ -523,13 +542,26 @@ export class DrizzleNozzleReadingRepository implements NozzleReadingRepository {
       createdAt: r.createdAt.toISOString(),
     };
   }
-  async lastClosingByNozzleIds(nozzleIds: string[]): Promise<Map<string, number>> {
+  async lastClosingByNozzleIds(
+    nozzleIds: string[],
+    organizationId?: string,
+  ): Promise<Map<string, number>> {
     const m = new Map<string, number>();
     if (nozzleIds.length === 0) return m;
     const rows = await this.db
-      .select()
+      .select({
+        nozzleId: schema.nozzleReadings.nozzleId,
+        closingReading: schema.nozzleReadings.closingReading,
+      })
       .from(schema.nozzleReadings)
-      .where(inArray(schema.nozzleReadings.nozzleId, nozzleIds))
+      .innerJoin(schema.shifts, eq(schema.nozzleReadings.shiftId, schema.shifts.id))
+      .where(
+        and(
+          inArray(schema.nozzleReadings.nozzleId, nozzleIds),
+          organizationId ? eq(schema.shifts.organizationId, organizationId) : undefined,
+          ne(schema.shifts.status, 'CANCELLED'),
+        ),
+      )
       .orderBy(desc(schema.nozzleReadings.createdAt));
     for (const r of rows) {
       if (!m.has(r.nozzleId)) m.set(r.nozzleId, Number(r.closingReading));
@@ -912,6 +944,66 @@ export class DrizzleCloseShiftContextReader implements CloseShiftContextReader {
       nozzles: (row.nozzles as CloseShiftContext['nozzles']) ?? [],
       totals: assembleReconTotals(row.recon ?? {}),
       creditSales: ((row.credit_sales as CreditSaleLineRow[]) ?? []).map(toCreditSaleRecord),
+    };
+  }
+}
+
+// ---------------- Cancel Empty Shift ----------------
+export class DrizzleCancelShiftStateReader implements CancelShiftStateReader {
+  constructor(private readonly db: DbExecutor) {}
+
+  async countActivity(
+    organizationId: string,
+    stationId: string,
+    shiftId: string,
+  ): Promise<ShiftActivityCounts> {
+    return readShiftActivityCounts(this.db, organizationId, stationId, shiftId);
+  }
+
+  async loadSetupSnapshot(
+    organizationId: string,
+    shiftId: string,
+  ): Promise<{
+    staffAssignments: CancelledShiftSetupSnapshot['staffAssignments'];
+    terminalLinks: CancelledShiftSetupSnapshot['terminalLinks'];
+  }> {
+    const [row] = (await this.db.execute(sql`
+      SELECT
+        COALESCE((
+          SELECT jsonb_agg(jsonb_build_object(
+            'userId', sa.user_id,
+            'duId', sa.du_id,
+            'openingFloat', sa.opening_float::float8
+          ) ORDER BY sa.assigned_at, sa.id)
+          FROM shift_staff_assignments sa
+          JOIN shifts sh ON sh.id = sa.shift_id
+          WHERE sh.organization_id = ${organizationId} AND sa.shift_id = ${shiftId}
+        ), '[]'::jsonb) AS staff_assignments,
+        COALESCE((
+          SELECT jsonb_agg(jsonb_build_object(
+            'terminalId', tl.terminal_id,
+            'duId', tl.du_id
+          ) ORDER BY tl.assigned_at, tl.id)
+          FROM shift_terminal_links tl
+          JOIN shifts sh ON sh.id = tl.shift_id
+          WHERE sh.organization_id = ${organizationId} AND tl.shift_id = ${shiftId}
+        ), '[]'::jsonb) AS terminal_links
+    `)) as unknown as [Record<string, unknown> | undefined];
+
+    const staffRaw =
+      (row?.staff_assignments as CancelledShiftSetupSnapshot['staffAssignments']) ?? [];
+    const terminalsRaw =
+      (row?.terminal_links as CancelledShiftSetupSnapshot['terminalLinks']) ?? [];
+    return {
+      staffAssignments: staffRaw.map((a) => ({
+        userId: a.userId,
+        duId: a.duId,
+        openingFloat: Number(a.openingFloat ?? 0),
+      })),
+      terminalLinks: terminalsRaw.map((t) => ({
+        terminalId: t.terminalId,
+        duId: t.duId ?? null,
+      })),
     };
   }
 }

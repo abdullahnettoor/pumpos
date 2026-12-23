@@ -1,12 +1,14 @@
 import { Hono } from 'hono';
 import { DrizzleTenantReferenceReader } from '../infra/repositories/tenant-reference-reader.js';
-import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, ne, sql } from 'drizzle-orm';
 import { schema, type DbClient } from '@pump/db';
 import {
   attendantHandoverSchema,
   businessDateSettings,
   byNaturalField,
   can,
+  canAny,
+  cancelShiftBodySchema,
   compareByDispenserThenNozzle,
   dispenserLabel,
   ATTENDANT_PHONE_HANDOVER_CAPABILITY,
@@ -15,13 +17,17 @@ import {
   isHandoverSelfScoped,
   productCashDrawer,
   resolveBusinessDate,
+  updateOpenShiftSetupBodySchema,
 } from '@pump/shared';
 import {
   OpenShift,
+  UpdateOpenShiftSetup,
+  isShiftInZeroState,
   RecordNozzleReadings,
   CloseShift,
   ReopenShift,
   LockShift,
+  CancelShift,
   OpenBusinessDay,
   CloseBusinessDayAndGenerateDssr,
   GetBusinessDayStatus,
@@ -29,6 +35,11 @@ import {
   expectedShiftDrawerCash,
 } from '@pump/core';
 import { buildContext } from '../infra/context.js';
+import { authorizeShiftStation } from '../infra/shift-station.js';
+import {
+  parseShiftActivityCounts,
+  shiftActivityCountsJsonSql,
+} from '../infra/repositories/shift-activity-sql.js';
 import { requireCapabilityGuard } from '../infra/capability-guard.js';
 import type { AuthenticatedPrincipal } from '../infra/authenticated-principal.js';
 import { loadStationClock, stationNotFound } from '../infra/station-clock.js';
@@ -48,6 +59,7 @@ import {
   DrizzleBusinessDayStatusReader,
   DrizzleShiftRepository,
   DrizzleShiftWriteGateReader,
+  DrizzleCancelShiftStateReader,
   DrizzleNozzleReadingRepository,
   DrizzleCloseShiftContextReader,
   DrizzleStockMovementWriter,
@@ -57,6 +69,7 @@ import {
   DrizzleStaffDirectory,
   DrizzleFuelNameReader,
 } from '../infra/repositories/station-ops-repositories.js';
+import { DrizzleOpenShiftSetupRepository } from '../infra/repositories/open-shift-setup-repository.js';
 import { assignableStaffWhere } from '../infra/repositories/assignable-staff.js';
 import {
   DrizzleDssrDataReader,
@@ -245,7 +258,7 @@ shiftsRouter.get('/dashboard-summary', async (c) => {
       LEFT JOIN shift_templates t ON t.id = s.shift_template_id
       LEFT JOIN business_days bd ON bd.id = s.business_day_id
       LEFT JOIN shift_summaries ss ON ss.shift_id = s.id
-      WHERE s.organization_id = ${orgId} AND s.station_id = ${stationId} AND s.status <> 'OPEN'
+      WHERE s.organization_id = ${orgId} AND s.station_id = ${stationId} AND s.status IN ('CLOSED', 'LOCKED')
       ORDER BY s.closed_at DESC, s.created_at DESC
       LIMIT 1
     ),
@@ -260,6 +273,7 @@ shiftsRouter.get('/dashboard-summary', async (c) => {
       JOIN business_days bd ON bd.id = s.business_day_id
       WHERE s.organization_id = ${orgId} AND s.station_id = ${stationId}
         AND bd.business_date = ${todayBusinessDate}
+        AND s.status <> 'CANCELLED'
     ),
     today_shifts AS (
       SELECT COALESCE(jsonb_agg(jsonb_build_object(
@@ -276,6 +290,7 @@ shiftsRouter.get('/dashboard-summary', async (c) => {
       LEFT JOIN shift_summaries ss ON ss.shift_id = s.id
       WHERE s.organization_id = ${orgId} AND s.station_id = ${stationId}
         AND bd.business_date = ${todayBusinessDate}
+        AND s.status <> 'CANCELLED'
     )
     SELECT
       (SELECT row_to_json(open_shift) FROM open_shift) AS open_shift,
@@ -539,7 +554,7 @@ shiftsRouter.get('/status', async (c) => {
         FROM shifts s
         LEFT JOIN shift_templates t ON t.id = s.shift_template_id
         LEFT JOIN users u ON u.id = s.closed_by
-        WHERE s.station_id = ${stationId} AND s.status <> 'OPEN'
+        WHERE s.organization_id = ${orgId} AND s.station_id = ${stationId} AND s.status IN ('CLOSED', 'LOCKED')
         ORDER BY s.closed_at DESC, s.created_at DESC
         LIMIT 1) AS last_shift,
       COALESCE((SELECT jsonb_agg(x.j ORDER BY x.closed_at DESC) FROM (
@@ -692,7 +707,27 @@ shiftsRouter.get('/status', async (c) => {
             AND s.shift_id = ${dbActiveShift.id}
             AND s.capture_mechanism = 'MERCH_HANDOVER'
           LEFT JOIN products p ON p.id = si.product_id AND p.organization_id = ${user.organizationId}), '[]'::jsonb) AS merch_items,
-        ${reconTotalsJson(dbActiveShift.id)} AS recon
+        ${reconTotalsJson(dbActiveShift.id)} AS recon,
+        ${shiftActivityCountsJsonSql(dbActiveShift.id, orgId, stationId)} AS activity,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object(
+            'attendantId', t.attendant_id,
+            'cnt', t.cnt
+          )) FROM (
+            SELECT s.attendant_id, COUNT(*)::int AS cnt
+            FROM sales s
+            WHERE s.shift_id = ${dbActiveShift.id} AND s.attendant_id IS NOT NULL
+            GROUP BY s.attendant_id
+          ) t), '[]'::jsonb) AS sales_counts_by_attendant,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object(
+            'attendantId', t.attendant_id,
+            'duId', t.du_id,
+            'cnt', t.cnt
+          )) FROM (
+            SELECT ct.attendant_id, ct.du_id, COUNT(*)::int AS cnt
+            FROM customer_transactions ct
+            WHERE ct.shift_id = ${dbActiveShift.id} AND ct.attendant_id IS NOT NULL AND ct.du_id IS NOT NULL
+            GROUP BY ct.attendant_id, ct.du_id
+          ) t), '[]'::jsonb) AS ct_counts_by_user_du
     `)) as unknown as [Record<string, any>];
 
     const template = (detail.template as Record<string, any> | null) ?? undefined;
@@ -712,6 +747,25 @@ shiftsRouter.get('/status', async (c) => {
     const merchandiseSales: any[] = detail.merch_sales ?? [];
     const merchItemRows: any[] = detail.merch_items ?? [];
     const reconciliation = assembleReconTotals(detail.recon ?? {});
+    const activityCounts = parseShiftActivityCounts(
+      detail.activity ?? { handovers: handoverRows.length },
+    );
+    const isZeroState = isShiftInZeroState(activityCounts);
+    const salesCountByAttendant = new Map<string, number>();
+    for (const r of (detail.sales_counts_by_attendant as Array<{
+      attendantId: string;
+      cnt: number;
+    }>) ?? []) {
+      salesCountByAttendant.set(r.attendantId, Number(r.cnt));
+    }
+    const ctCountByUserDu = new Map<string, number>();
+    for (const r of (detail.ct_counts_by_user_du as Array<{
+      attendantId: string;
+      duId: string;
+      cnt: number;
+    }>) ?? []) {
+      ctCountByUserDu.set(`${r.attendantId}::${r.duId}`, Number(r.cnt));
+    }
 
     const nozzleReadings = nozzleReadingRows
       .map(({ nr, nz, prod, tnk, du }) => ({
@@ -863,6 +917,10 @@ shiftsRouter.get('/status', async (c) => {
     const staffAssignments = assignmentRows.map(({ sa, staffUser, du }) => {
       const creditSales = creditSalesFor(sa.userId, sa.duId);
       const omcSales = omcSalesFor(sa.userId, sa.duId);
+      const handoverExists = handoverRows.some((h) => h.duId === sa.duId && h.userId === sa.userId);
+      const creditOmcSalesCount = ctCountByUserDu.get(`${sa.userId}::${sa.duId}`) ?? 0;
+      const merchandiseSalesCount =
+        productCashDuFor(sa.userId) === sa.duId ? (salesCountByAttendant.get(sa.userId) ?? 0) : 0;
       return {
         ...sa,
         userName: staffUser?.fullName ?? 'Unknown',
@@ -873,6 +931,12 @@ shiftsRouter.get('/status', async (c) => {
         creditTotal: creditSales.reduce((s: number, l: any) => s + Number(l.amount), 0),
         omcSales,
         omcTotal: omcSales.reduce((s: number, l: any) => s + Number(l.amount), 0),
+        activity: {
+          handoverExists,
+          creditOmcSalesCount,
+          merchandiseSalesCount,
+          totalCount: (handoverExists ? 1 : 0) + creditOmcSalesCount + merchandiseSalesCount,
+        },
       };
     });
 
@@ -934,6 +998,8 @@ shiftsRouter.get('/status', async (c) => {
       terminalLinks,
       merchandiseHandovers,
       merchandiseSales,
+      isZeroState,
+      activityCounts,
       // Authoritative cash reconciliation (same figures CloseShift will use), so
       // the closing wizard's expected drawer includes non-attendant merch cash
       // and reads the true station-level short/surplus. expectedDrawerCash is
@@ -1568,6 +1634,61 @@ shiftsRouter.post(
   },
 );
 
+// PATCH /api/shifts/:id/setup — edit an OPEN shift's opening floats, POS
+// terminal links, and attendant assignments (#843).
+shiftsRouter.patch(
+  '/:id/setup',
+  writePolicyGuard('PATCH /shifts/:id/setup'),
+  validateJson(updateOpenShiftSetupBodySchema),
+  async (c) => {
+    const user = c.var.user;
+    if (!canAny(user, ['shifts.open', 'shifts.editActive'])) {
+      return c.json(
+        {
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Insufficient permissions to edit shift setup' },
+        },
+        403,
+      );
+    }
+    const shiftId = c.req.param('id');
+    if (!isUuid(shiftId)) {
+      return c.json(
+        { success: false, error: { code: 'NOT_FOUND', message: 'Shift not found' } },
+        404,
+      );
+    }
+    const body = await c.req.json().catch(() => ({}));
+    const db = c.var.db;
+    const auth = await authorizeShiftStation(db, user, shiftId);
+    if (!auth.authorized) {
+      return c.json(
+        { success: false, error: { code: 'FORBIDDEN', message: 'No access to this station' } },
+        403,
+      );
+    }
+    if (!auth.stationId) {
+      return c.json(
+        { success: false, error: { code: 'NOT_FOUND', message: 'Shift not found' } },
+        404,
+      );
+    }
+    const stationId = auth.stationId;
+    const result = await runInTransaction(db, async (tx, events) => {
+      await lockStationInventory(tx, user.organizationId, stationId);
+      return new UpdateOpenShiftSetup({
+        references: new DrizzleTenantReferenceReader(tx),
+        shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
+        setup: new DrizzleOpenShiftSetupRepository(tx),
+        dispensers: new DrizzleDispenserRepository(tx),
+        staff: new DrizzleStaffDirectory(tx),
+        events,
+      }).execute({ ...body, shiftId }, buildContext(user, { stationId }));
+    });
+    return sendResult(c, result);
+  },
+);
+
 // PUT /api/shifts/readings
 shiftsRouter.put(
   '/readings',
@@ -1778,6 +1899,59 @@ shiftsRouter.post(
       if (r.success && body?.shiftId)
         await new LedgerPostingService(tx).reverseShiftClose(body.shiftId);
       return r;
+    });
+    return sendResult(c, result);
+  },
+);
+
+// POST /api/shifts/:id/cancel
+shiftsRouter.post(
+  '/:id/cancel',
+  writePolicyGuard('POST /shifts/:id/cancel'),
+  validateJson(cancelShiftBodySchema),
+  async (c) => {
+    const user = c.var.user;
+    if (!can(user, 'shifts.open')) {
+      return c.json(
+        {
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Insufficient permissions to cancel a shift' },
+        },
+        403,
+      );
+    }
+    const shiftId = c.req.param('id');
+    if (!isUuid(shiftId)) {
+      return c.json(
+        { success: false, error: { code: 'NOT_FOUND', message: 'Shift not found' } },
+        404,
+      );
+    }
+    const body = await c.req.json().catch(() => ({}));
+    const db = c.var.db;
+    const auth = await authorizeShiftStation(db, user, shiftId);
+    if (!auth.authorized) {
+      return c.json(
+        { success: false, error: { code: 'FORBIDDEN', message: 'No access to this station' } },
+        403,
+      );
+    }
+    if (!auth.stationId) {
+      return c.json(
+        { success: false, error: { code: 'NOT_FOUND', message: 'Shift not found' } },
+        404,
+      );
+    }
+    const stationId = auth.stationId;
+    const result = await runInTransaction(db, async (tx, events) => {
+      await lockStationInventory(tx, user.organizationId, stationId);
+      return new CancelShift({
+        shifts: new DrizzleShiftRepository(tx),
+        businessDays: new DrizzleBusinessDayRepository(tx),
+        shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
+        cancelState: new DrizzleCancelShiftStateReader(tx),
+        events,
+      }).execute({ shiftId, reason: body?.reason }, buildContext(user, { stationId }));
     });
     return sendResult(c, result);
   },
@@ -2006,6 +2180,7 @@ shiftsRouter.get('/shift-summaries', async (c) => {
       and(
         eq(schema.shifts.stationId, stationId),
         eq(schema.shifts.organizationId, user.organizationId),
+        ne(schema.shifts.status, 'CANCELLED'),
         ...(before ? [lt(schema.shiftSummaries.generatedAt, before)] : []),
       ),
     )
@@ -2041,6 +2216,7 @@ shiftsRouter.get('/shift-summaries/:shiftId', async (c) => {
       and(
         eq(schema.shiftSummaries.shiftId, c.req.param('shiftId')),
         eq(schema.shifts.organizationId, user.organizationId),
+        ne(schema.shifts.status, 'CANCELLED'),
       ),
     )
     .limit(1);

@@ -29,6 +29,12 @@ export const WRITE_POLICY_DECLARATIONS: WritePolicyRegistry = declareWritePolici
     rationale: 'A new Shift is new work, not the completion of open work.',
   },
   {
+    operation: 'PATCH /shifts/:id/setup',
+    restricted: 'FINISH_OPEN_WORK',
+    rationale:
+      'Correcting an open Shift’s float, terminal links, or attendant assignment lets the station reconcile and close it accurately.',
+  },
+  {
     operation: 'PUT /shifts/readings',
     restricted: 'FINISH_OPEN_WORK',
     rationale: 'Nozzle readings are how the open Shift is reconciled and closed.',
@@ -54,6 +60,12 @@ export const WRITE_POLICY_DECLARATIONS: WritePolicyRegistry = declareWritePolici
     operation: 'POST /shifts/reopen',
     restricted: 'BLOCKED',
     rationale: 'Reopening a sealed Shift is an administrative correction, not finishing open work.',
+  },
+  {
+    operation: 'POST /shifts/:id/cancel',
+    restricted: 'FINISH_OPEN_WORK',
+    rationale:
+      'Cancelling an empty open shift clears a mistaken start so the Business Day can still be closed cleanly.',
   },
   {
     operation: 'POST /shifts/business-day/open',

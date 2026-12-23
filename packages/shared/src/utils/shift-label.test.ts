@@ -77,6 +77,19 @@ describe('deriveShiftSequences', () => {
     expect(deriveShiftSequences(wholeDay).get('c')).toBe(3);
     expect(deriveShiftSequences(surviving).get('c')).toBe(2);
   });
+
+  it('excludes CANCELLED empty shifts so re-opening keeps the same slot', () => {
+    const seq = deriveShiftSequences([
+      { id: 'cancelled-1', openedAt: '2026-09-17T06:00:00Z', status: 'CANCELLED' },
+      { id: 'reopened-1', openedAt: '2026-09-17T06:15:00Z', status: 'OPEN' },
+      { id: 'cancelled-2', openedAt: '2026-09-17T13:55:00Z', status: 'CANCELLED' },
+      { id: 'shift-2', openedAt: '2026-09-17T14:00:00Z', status: 'CLOSED' },
+    ]);
+    expect(seq.has('cancelled-1')).toBe(false);
+    expect(seq.has('cancelled-2')).toBe(false);
+    expect(seq.get('reopened-1')).toBe(1);
+    expect(seq.get('shift-2')).toBe(2);
+  });
 });
 
 describe('numbering resets each business day', () => {
