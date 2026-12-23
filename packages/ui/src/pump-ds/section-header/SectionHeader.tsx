@@ -5,8 +5,12 @@ import { ControlBar, type ControlBarSlots } from '../control-bar/ControlBar.js';
 export interface SectionHeaderProps {
   /** Section title, rendered 12px semibold uppercase muted (FORECOURT, FUELS, MONEY). */
   title: string;
+  /** Inline element immediately beside the title (e.g. an `InfoTip`). */
+  titleAddon?: React.ReactNode;
   /** 12px muted context line next to the title ("Shift 2 · 6 DUs"). */
   subtitle?: React.ReactNode;
+  /** Right-aligned inline slot (e.g. section total + `+ Add` action). */
+  trailing?: React.ReactNode;
   /** Right-aligned link ("Workspace ›"). Omit when the role has no destination. */
   action?: { label: string; onClick: () => void };
   /**
@@ -27,7 +31,9 @@ export interface SectionHeaderProps {
  */
 export const SectionHeader: React.FC<SectionHeaderProps> = ({
   title,
+  titleAddon,
   subtitle,
+  trailing,
   action,
   controls,
 }) => (
@@ -35,20 +41,28 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
     className={
       controls
         ? 'flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1.5 px-0.5'
-        : 'flex items-baseline gap-2 px-0.5'
+        : titleAddon != null || trailing != null
+          ? 'flex min-h-7 items-center gap-2 px-0.5'
+          : 'flex items-baseline gap-2 px-0.5'
     }
     data-testid={`section-header-${title.toLowerCase().replace(/\s+/g, '-')}`}
   >
     <h2 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">{title}</h2>
+    {titleAddon}
     {subtitle != null && subtitle !== '' && (
       <span className="min-w-0 truncate text-[12px] text-ink-muted">{subtitle}</span>
     )}
     {controls && <ControlBar {...controls} className="ml-auto justify-end" />}
+    {trailing != null && (
+      <div className={cn(!controls && 'ml-auto', 'flex shrink-0 items-center gap-2')}>
+        {trailing}
+      </div>
+    )}
     {action && (
       <button
         type="button"
         className={cn(
-          !controls && 'ml-auto',
+          !controls && trailing == null && 'ml-auto',
           'shrink-0 text-[12px] font-medium text-brand hover:underline',
         )}
         onClick={action.onClick}

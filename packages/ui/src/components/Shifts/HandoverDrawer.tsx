@@ -11,6 +11,7 @@ import {
   Icon,
   Input,
   InteractiveTable,
+  Panel,
   SectionHeader,
   SegmentedControl,
   Select,
@@ -53,6 +54,7 @@ import { HandoverExpensesEditor } from './HandoverExpensesEditor.js';
 import { expensePreview, seedExpenses } from './handoverExpenses.js';
 import {
   acceptedHandoverRecon,
+  amount,
   handoverNozzles,
   handoverRecon,
   handoverReconInput,
@@ -978,6 +980,43 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
 
   // ── The Card & UPI table: one row per terminal assigned to this DU ───────
   const bothTerminalMethods = terminalCols.card && terminalCols.upi;
+  const terminalMethodColumn = (method: 'card' | 'upi'): TableColumn<any> => {
+    const isCard = method === 'card';
+    const header = isCard ? 'Card (₹)' : 'UPI (₹)';
+    const idPrefix = isCard ? 'tc' : 'tu';
+    const supportsKey = isCard ? 'supportsCard' : 'supportsUpi';
+    const values = isCard ? formValues.terminalCard : formValues.terminalUpi;
+    const fieldName = isCard ? 'terminalCard' : 'terminalUpi';
+    const unsupportedLabel = isCard ? 'No card' : 'No UPI';
+    const getVal = (t: any) => amount(values?.[t.terminalId]);
+    return {
+      id: method,
+      header,
+      kind: 'money',
+      sortable: false,
+      width: bothTerminalMethods ? '21%' : '28%',
+      value: getVal,
+      text: (t: any) => (t[supportsKey] ? formatMoney(getVal(t)) : unsupportedLabel),
+      cell: (t: any) =>
+        t[supportsKey] ? (
+          <div className="flex justify-end">
+            <Input
+              id={`${idPrefix}-${t.terminalId}`}
+              aria-label={`${header}, ${t.label}`}
+              inputSize="sm"
+              type="number"
+              step="any"
+              min="0"
+              placeholder="0"
+              className="w-28 text-right font-mono"
+              {...register(`${fieldName}.${t.terminalId}`)}
+            />
+          </div>
+        ) : (
+          <span className="text-[12px] text-ink-faint">{unsupportedLabel}</span>
+        ),
+    };
+  };
   const terminalColumns: TableColumn<any>[] = [
     {
       id: 'machine',
@@ -986,6 +1025,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
       sortable: false,
       width: bothTerminalMethods ? '40%' : undefined,
       value: (t) => t.label,
+      text: (t) => (t.provider ? `${t.label} · ${t.provider}` : t.label),
       cell: (t) => (
         <div className="min-w-0 truncate">
           <span className="font-semibold text-ink-strong">{t.label}</span>
@@ -993,66 +1033,8 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
         </div>
       ),
     },
-    ...(terminalCols.card
-      ? [
-          {
-            id: 'card',
-            header: 'Card (₹)',
-            kind: 'money' as const,
-            sortable: false,
-            width: bothTerminalMethods ? '21%' : '28%',
-            value: (t: any) => Number(formValues.terminalCard?.[t.terminalId] ?? 0),
-            cell: (t: any) =>
-              t.supportsCard ? (
-                <div className="flex justify-end">
-                  <Input
-                    id={`tc-${t.terminalId}`}
-                    aria-label={`Card (₹), ${t.label}`}
-                    inputSize="sm"
-                    type="number"
-                    step="any"
-                    min="0"
-                    placeholder="0"
-                    className="w-28 text-right font-mono"
-                    {...register(`terminalCard.${t.terminalId}`)}
-                  />
-                </div>
-              ) : (
-                <span className="text-[12px] text-ink-faint">No card</span>
-              ),
-          },
-        ]
-      : []),
-    ...(terminalCols.upi
-      ? [
-          {
-            id: 'upi',
-            header: 'UPI (₹)',
-            kind: 'money' as const,
-            sortable: false,
-            width: bothTerminalMethods ? '21%' : '28%',
-            value: (t: any) => Number(formValues.terminalUpi?.[t.terminalId] ?? 0),
-            cell: (t: any) =>
-              t.supportsUpi ? (
-                <div className="flex justify-end">
-                  <Input
-                    id={`tu-${t.terminalId}`}
-                    aria-label={`UPI (₹), ${t.label}`}
-                    inputSize="sm"
-                    type="number"
-                    step="any"
-                    min="0"
-                    placeholder="0"
-                    className="w-28 text-right font-mono"
-                    {...register(`terminalUpi.${t.terminalId}`)}
-                  />
-                </div>
-              ) : (
-                <span className="text-[12px] text-ink-faint">No UPI</span>
-              ),
-          },
-        ]
-      : []),
+    ...(terminalCols.card ? [terminalMethodColumn('card')] : []),
+    ...(terminalCols.upi ? [terminalMethodColumn('upi')] : []),
     ...(bothTerminalMethods
       ? [
           {
@@ -1061,9 +1043,10 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
             kind: 'money' as const,
             sortable: false,
             width: '18%',
+            // Matches handoverReconInput: sum unconditionally so row and footer totals never diverge.
             value: (t: any) =>
-              (t.supportsCard ? Number(formValues.terminalCard?.[t.terminalId] ?? 0) : 0) +
-              (t.supportsUpi ? Number(formValues.terminalUpi?.[t.terminalId] ?? 0) : 0),
+              amount(formValues.terminalCard?.[t.terminalId]) +
+              amount(formValues.terminalUpi?.[t.terminalId]),
           },
         ]
       : []),
@@ -1146,7 +1129,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
               subtitle={hasTerminals ? 'Batch totals per machine' : undefined}
             />
             {hasTerminals ? (
-              <div className="overflow-hidden rounded-card border border-border-soft bg-surface">
+              <Panel flush>
                 <InteractiveTable
                   bare
                   dense
@@ -1165,7 +1148,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
                     },
                   }}
                 />
-              </div>
+              </Panel>
             ) : aggregateAllowed ? (
               <div className="flex flex-col gap-1">
                 <div className="grid grid-cols-2 gap-3">
@@ -1210,39 +1193,40 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
 
           {/* 3. Customer sales (on-account fuel) for this DU */}
           <section className="flex flex-col gap-2" aria-label="Customer sales">
-            <div className="flex min-h-7 items-center gap-1.5 px-0.5">
-              <h2 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">
-                Customer sales
-              </h2>
-              <InfoTip label="About customer sales">
-                Fuel billed to a customer's account (Credit / Fleet / Regular receivable) or paid by
-                an OMC fleet card (settled to the CMS account — not a receivable). Each line is
-                recorded immediately; the fuel is already metered, so it sits on the declared side.
-              </InfoTip>
-              <span className="min-w-0 truncate text-[12px] text-ink-muted">
-                Receivables, not cash
-              </span>
-              <div className="ml-auto flex shrink-0 items-center gap-2">
-                {creditTotal + omcTotal > 0 && (
-                  <span className="font-mono text-[13px] tabular-nums text-ink-strong">
-                    {formatMoney(creditTotal + omcTotal)}
-                  </span>
-                )}
-                {!ccOpen && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    className="text-brand"
-                    leftIcon={<Icon name="plus" size="xs" />}
-                    aria-label="Add customer sale"
-                    onClick={() => setCcOpen(true)}
-                  >
-                    Add
-                  </Button>
-                )}
-              </div>
-            </div>
+            <SectionHeader
+              title="Customer sales"
+              titleAddon={
+                <InfoTip label="About customer sales">
+                  Fuel billed to a customer's account (Credit / Fleet / Regular receivable) or paid
+                  by an OMC fleet card (settled to the CMS account — not a receivable). Each line is
+                  recorded immediately; the fuel is already metered, so it sits on the declared
+                  side.
+                </InfoTip>
+              }
+              subtitle="Receivables, not cash"
+              trailing={
+                <>
+                  {creditTotal + omcTotal > 0 && (
+                    <span className="font-mono text-[13px] tabular-nums text-ink-strong">
+                      {formatMoney(creditTotal + omcTotal)}
+                    </span>
+                  )}
+                  {!ccOpen && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      className="text-brand"
+                      leftIcon={<Icon name="plus" size="xs" />}
+                      aria-label="Add customer sale"
+                      onClick={() => setCcOpen(true)}
+                    >
+                      Add
+                    </Button>
+                  )}
+                </>
+              }
+            />
 
             {volumeOverages.length > 0 && (
               <CloseNote tone="warning">
@@ -1468,26 +1452,24 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
 
           {/* 5. Cash handed over, and drops */}
           <section className="flex flex-col gap-2" aria-label="Cash">
-            <div className="flex min-h-7 items-center gap-2 px-0.5">
-              <h2 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">
-                Cash
-              </h2>
-              <span className="min-w-0 truncate text-[12px] text-ink-muted">
-                Count includes the float
-              </span>
-              {!hasDrops && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  className="ml-auto shrink-0 text-brand"
-                  leftIcon={<Icon name="plus" size="xs" />}
-                  onClick={() => setHasDrops(true)}
-                >
-                  Add drop
-                </Button>
-              )}
-            </div>
+            <SectionHeader
+              title="Cash"
+              subtitle="Count includes the float"
+              trailing={
+                !hasDrops ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    className="text-brand"
+                    leftIcon={<Icon name="plus" size="xs" />}
+                    onClick={() => setHasDrops(true)}
+                  >
+                    Add drop
+                  </Button>
+                ) : undefined
+              }
+            />
             <div className="grid grid-cols-2 gap-3">
               <div className="flex min-w-0 flex-col gap-0.5">
                 <FieldLabel htmlFor="handover-cash">Cash handed over (₹)</FieldLabel>
@@ -1570,7 +1552,6 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
                       iconOnly
                       aria-label="Remove cash drop"
                       title="Remove cash drop"
-                      leftIcon={<Icon name="x" size="xs" />}
                       onClick={() => {
                         setHasDrops(false);
                         setValue('cashDrops', '', {
@@ -1578,7 +1559,9 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
                           shouldDirty: true,
                         });
                       }}
-                    />
+                    >
+                      <Icon name="x" size="xs" />
+                    </Button>
                   </div>
                 </div>
                 <FieldError message={errors.cashDrops?.message} />

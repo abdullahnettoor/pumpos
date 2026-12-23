@@ -143,7 +143,8 @@ export interface HandoverReconFormInput {
   openingFloat: number;
 }
 
-const amount = (v: unknown) => {
+/** Coerce an unknown form figure to a finite number, defaulting to 0. */
+export const amount = (v: unknown): number => {
   const n = Number(v ?? 0);
   return Number.isFinite(n) ? n : 0;
 };

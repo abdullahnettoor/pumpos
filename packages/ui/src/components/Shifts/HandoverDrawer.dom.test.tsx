@@ -955,7 +955,6 @@ describe('HandoverDrawer', () => {
       />,
     );
 
-    expect(screen.queryByText('None this shift.')).toBeNull();
     expect(screen.getByText('No UPI')).toBeDefined();
     const card1 = screen.getByLabelText('Card (₹), Card / UPI 1') as HTMLInputElement;
     const upi1 = screen.getByLabelText('UPI (₹), Card / UPI 1') as HTMLInputElement;
@@ -975,6 +974,44 @@ describe('HandoverDrawer', () => {
     expect(footer.textContent).toContain('₹1,700.00');
     expect(footer.textContent).toContain('₹300.00');
     expect(footer.textContent).toContain('₹2,000.00');
+  });
+
+  it('keeps row and footer totals aligned when a saved amount sits on a disabled method', () => {
+    renderWithProviders(
+      <HandoverDrawer
+        {...baseProps({
+          stationHasConfiguredTerminals: true,
+          existingHandover: {
+            cashHandedOver: '0',
+            terminalEntries: [{ terminalId: 't-card-only', cardAmount: 400, upiAmount: 100 }],
+          },
+          terminals: [
+            {
+              terminalId: 't-both',
+              duId: 'du-1',
+              label: 'POS 1',
+              supportsCard: true,
+              supportsUpi: true,
+            },
+            {
+              terminalId: 't-card-only',
+              duId: 'du-1',
+              label: 'POS 2',
+              supportsCard: true,
+              supportsUpi: false,
+            },
+          ],
+        })}
+      />,
+    );
+    const table = screen.getByLabelText('Card (₹), POS 2').closest('table')!;
+    expect(table.querySelectorAll('tbody tr')[1].textContent).toContain('₹500.00');
+    expect(table.querySelector('tfoot')!.textContent).toContain('₹500.00');
+  });
+
+  it('omits "None this shift." copy when Customer sales and Expenses are empty', () => {
+    renderWithProviders(<HandoverDrawer {...baseProps()} />);
+    expect(screen.queryByText('None this shift.')).toBeNull();
   });
 
   describe('inline opening float edit (#841)', () => {
