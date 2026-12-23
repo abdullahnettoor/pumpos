@@ -244,6 +244,48 @@ function setup(
 }
 
 describe('RecordHandover', () => {
+  const categoryId = '10000000-0000-4000-8000-000000000001';
+  const productId = '10000000-0000-4000-8000-000000000002';
+  const own = { mode: 'STOCK_OWN_USE', categoryId, productId, quantity: 5 } as const;
+  function expenseSetup() {
+    const source = handoverContext({ expenseCategoryIds: [categoryId] });
+    source.nozzleReadings[0].productId = productId;
+    source.nozzleReadings[0].unitPrice = '100';
+    return setup(source);
+  }
+  it('stages both modes separately from drops and replaces them on resave', async () => {
+    const { useCase, handovers } = expenseSetup();
+    const ctx = context();
+    const saved = await useCase.execute(
+      {
+        ...command(),
+        cashDrops: 50,
+        cashHandedOver: 325,
+        expenses: [own, { mode: 'CASH_DRAWER', categoryId, amount: 25 }],
+      },
+      ctx,
+    );
+    expect(saved).toMatchObject({
+      success: true,
+      data: { drawerExpenseTotal: 25, ownUseTotal: 500, varianceAmount: 0, cashDrops: 50 },
+    });
+    expect(handovers.current?.expenses).toMatchObject([
+      { productId, nozzleId: 'nozzle-1', unitPrice: 100, amount: 500 },
+      { amount: 25 },
+    ]);
+    expect(await useCase.execute({ ...command(), expenses: [] }, ctx)).toMatchObject({
+      success: true,
+      data: { replaced: true, expectedCash: 900 },
+    });
+    expect(handovers.current?.expenses).toEqual([]);
+  });
+  it('rejects cumulative own use above the nine non-testing litres and foreign categories', async () => {
+    const { useCase, handovers } = expenseSetup();
+    for (const expenses of [[own, own], [{ ...own, categoryId: productId }]]) {
+      expect((await useCase.execute({ ...command(), expenses }, context())).success).toBe(false);
+    }
+    expect(handovers.current).toBeNull();
+  });
   describe('product cash on an attendant holding two DUs (#419)', () => {
     const handOver = (duId: 'du-1' | 'du-2', cashHandedOver: number) => {
       const { useCase } = setup(twoDuContext(duId));

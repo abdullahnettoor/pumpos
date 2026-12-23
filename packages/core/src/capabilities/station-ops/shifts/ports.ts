@@ -1,3 +1,4 @@
+import type { HandoverExpense, HandoverExpenseInput } from '@pump/shared';
 import type { Repository } from '../../../kernel/index.js';
 
 export type ShiftStatus = 'OPEN' | 'CLOSED' | 'LOCKED' | 'CANCELLED';
@@ -80,6 +81,7 @@ export interface NozzleReadingRepository {
 }
 
 export interface HandoverNozzleReading extends NozzleReading {
+  productId?: string;
   organizationId: string;
   stationId: string;
   duId: string;
@@ -98,6 +100,9 @@ export interface HandoverTerminal {
 }
 
 export interface HandoverContext {
+  expenseCategoryIds?: string[];
+  merchandisePrices?: Record<string, number>;
+  expenses?: HandoverExpense[];
   attendant: {
     id: string;
     organizationId: string;
@@ -143,6 +148,7 @@ export interface HandoverContextReader {
     shiftId: string,
     attendantId: string,
     duId: string,
+    expenses?: HandoverExpenseInput[],
   ): Promise<HandoverContext>;
 }
 
@@ -162,7 +168,10 @@ export interface AttendantHandover {
   /** Drawer Reconciliation inputs (ADR 0005, #278). */
   openingFloat: string;
   cashDrops: string;
-  /** openingFloat + DU cash sales − cashDrops. */
+  expenses?: HandoverExpense[];
+  drawerExpenseTotal?: number;
+  ownUseTotal?: number;
+  /** openingFloat + DU cash sales − cashDrops − drawerExpenseTotal. */
   expectedCash: string;
   /** cashHandedOver − expectedCash. */
   varianceAmount: string;
@@ -198,6 +207,8 @@ export interface HandoverRepository {
   replaceCurrent(
     handover: AttendantHandover,
     terminalEntries: HandoverTerminalEntry[],
+    /** Omit to preserve staged rows when editing only the drawer declaration. */
+    expenseActorId?: string,
   ): Promise<{
     handover: AttendantHandover;
     terminalEntries: HandoverTerminalEntry[];
@@ -212,7 +223,8 @@ export interface HandoverRepository {
  * Shift and never enter the reconciliation (ADR 0005).
  */
 export interface ShiftReconciliationTotals {
-  /** True cash sales (Opening Floats excluded; Cash Drops added back). */
+  drawerExpenseTotal?: number;
+  /** Declared sales after drawer spending (floats excluded; safe drops added back). */
   cashSales: number;
   /** Σ Opening Floats: the Shift's opening cash. */
   openingFloat: number;
@@ -239,6 +251,8 @@ export interface DrawerReconciliation {
   /** Null until the Attendant hands over. */
   cashSales: number | null;
   cashDrops: number;
+  drawerExpenseTotal?: number;
+  ownUseTotal?: number;
   expectedCash: number | null;
   cashHandedOver: number | null;
   /** Attendant variance: declared + drops − expected. Null until handed over. */
@@ -279,6 +293,8 @@ export interface CreditSalesReader {
  * port reads each cost a round-trip while the station advisory lock was held.
  */
 export interface CloseShiftContext {
+  timeZone?: string;
+  expenses?: HandoverExpense[];
   shift: Shift | null;
   readings: NozzleReading[];
   nozzles: { id: string; productId: string; tankId: string | null }[];

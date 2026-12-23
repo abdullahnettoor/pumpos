@@ -1,6 +1,21 @@
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
+import type { HandoverExpense } from '@pump/shared';
 import type { DbExecutor } from '@pump/db';
 import type { CreditSaleRecord, DrawerReconciliation, ShiftReconciliationTotals } from '@pump/core';
+
+export function handoverExpensesJson(
+  org: string | SQL,
+  station: string | SQL,
+  shift: string,
+  filter: SQL = sql`true`,
+) {
+  return sql<HandoverExpense[]>`COALESCE((SELECT jsonb_agg(jsonb_build_object(
+    'id',he.id,'mode',he.mode,'categoryId',he.category_id,'amount',he.amount,
+    'note',he.note,'productId',he.product_id,'nozzleId',he.nozzle_id,'quantity',he.quantity,
+    'unitPrice',he.unit_price,'vehicleNumber',he.vehicle_number,'postedExpenseId',he.posted_expense_id
+    ) ORDER BY he.created_at,he.id) FROM handover_expenses he
+    WHERE he.organization_id=${org} AND he.station_id=${station} AND he.shift_id=${shift} AND ${filter}),'[]'::jsonb)`;
+}
 
 /**
  * Shift-scoped money/reading SQL shared by the consolidated statements
@@ -36,6 +51,8 @@ export function reconTotalsJson(shiftId: string) {
         'duName', du.name,
         'openingFloat', sa.opening_float::float8,
         'cashDrops', COALESCE(h.cash_drops, 0)::float8,
+        'drawerExpenseTotal',COALESCE(h.drawer_expense_total,0),
+        'ownUseTotal',COALESCE(h.own_use_total,0),
         'expectedCash', h.expected_cash::float8,
         'cashHandedOver', h.cash_handed_over::float8,
         'variance', h.variance_amount::float8,
@@ -114,14 +131,16 @@ export function assembleReconTotals(raw: Record<string, any>): ShiftReconciliati
     }))
     .sort((a, b) => b.amount - a.amount);
 
+  const drawers = ((raw.drawers as Array<Record<string, any>>) ?? []).map(toDrawer);
   return {
+    drawerExpenseTotal: drawers.reduce((s, d) => s + (d.drawerExpenseTotal ?? 0), 0),
     cashSales: handoverCount > 0 ? handoverCash + nonHandoverMerchCash : merchCashSales,
     handoverCash: handoverCount > 0 ? handoverCash : 0,
     merchCashOutsideHandover: handoverCount > 0 ? nonHandoverMerchCash : merchCashSales,
     merchCashOutsideHandoverBreakdown,
     openingFloat: Number(raw.opening_float ?? 0),
     handoverCashDrops: Number(raw.handover_cash_drops ?? 0),
-    drawers: ((raw.drawers as Array<Record<string, any>>) ?? []).map(toDrawer),
+    drawers,
   };
 }
 
@@ -137,7 +156,12 @@ function toDrawer(d: Record<string, any>): DrawerReconciliation {
     duCode: d.duCode ?? null,
     duName: d.duName ?? null,
     openingFloat,
-    cashSales: expectedCash == null ? null : expectedCash - openingFloat + cashDrops,
+    drawerExpenseTotal: Number(d.drawerExpenseTotal ?? 0),
+    ownUseTotal: Number(d.ownUseTotal ?? 0),
+    cashSales:
+      expectedCash == null
+        ? null
+        : expectedCash - openingFloat + cashDrops + Number(d.drawerExpenseTotal ?? 0),
     cashDrops,
     expectedCash,
     cashHandedOver: handedOver ? Number(d.cashHandedOver ?? 0) : null,

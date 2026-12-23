@@ -40,6 +40,10 @@ export function composeDssr(
   let testingVolume = 0;
   let netVolume = 0;
   let fuelSalesValue = 0;
+  let ownUseVolume = 0,
+    ownUseAmount = 0,
+    drawerExpenseTotal = 0;
+  let recorded = true;
   let totalCashVariance = 0;
   // Cash the Drawers took for sales, floats excluded (Σ declared + drops − float).
   let cashSales = 0;
@@ -71,6 +75,13 @@ export function composeDssr(
 
   for (const s of source.shiftSummaries) {
     const snap = s.snapshot as Record<string, any>;
+    if (snap.ownUseVolume == null || snap.ownUseAmount == null || snap.drawerExpenseTotal == null)
+      recorded = false;
+    else {
+      ownUseVolume += Number(snap.ownUseVolume);
+      ownUseAmount += Number(snap.ownUseAmount);
+      drawerExpenseTotal += Number(snap.drawerExpenseTotal);
+    }
     const sGross = Number(snap.totalVolume ?? 0);
     const sTesting = Number(snap.totalTesting ?? 0);
     const sNet = Number(snap.totalNetVolume ?? sGross - sTesting);
@@ -344,6 +355,13 @@ export function composeDssr(
 
   return {
     shiftsIncluded: source.shiftSummaries.length,
+    ...(recorded
+      ? {
+          ownUseVolume: roundQty(ownUseVolume),
+          ownUseAmount: round2(ownUseAmount),
+          drawerExpenseTotal: round2(drawerExpenseTotal),
+        }
+      : {}),
     fuel: {
       // `totalVolume` kept = gross, for back-compat; net drives sales value.
       totalVolume: grossVolume,

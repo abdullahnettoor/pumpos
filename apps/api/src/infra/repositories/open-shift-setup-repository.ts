@@ -57,6 +57,7 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
             'upiHandedOver', h.upi_handed_over::float8,
             'creditHandedOver', h.credit_handed_over::float8,
             'cashDrops', h.cash_drops::float8,
+            'drawerExpenseTotal', h.drawer_expense_total,'ownUseTotal', h.own_use_total,
             'cashHandedOver', h.cash_handed_over::float8,
             'expectedCash', h.expected_cash::float8,
             'varianceAmount', h.variance_amount::float8,
@@ -316,6 +317,21 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
         )
         .returning({ id: schema.attendantHandovers.id });
       handovers += updatedHandovers.length;
+      if (updatedHandovers.length) {
+        const t = schema.handoverExpenses;
+        await this.db
+          .update(t)
+          .set({ attendantId: move.toUserId })
+          .where(
+            and(
+              eq(t.organizationId, organizationId),
+              eq(t.stationId, stationId),
+              eq(t.shiftId, shiftId),
+              eq(t.duId, move.duId),
+              eq(t.attendantId, move.fromUserId),
+            ),
+          );
+      }
 
       const updatedCt = await this.db
         .update(schema.customerTransactions)

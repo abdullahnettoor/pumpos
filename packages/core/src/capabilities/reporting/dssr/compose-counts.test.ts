@@ -16,6 +16,31 @@ const emptySource = (overrides: Partial<DssrSourceData> = {}): DssrSourceData =>
 });
 
 describe('composeDssr document counts and per-shift fuel value (#391)', () => {
+  it('sums drawer spending and own use separately from customer sales', () => {
+    const snapshot = {
+      totalVolume: 10,
+      totalTesting: 1,
+      totalNetVolume: 7,
+      totalFuelSalesValue: 700,
+      ownUseVolume: 2,
+      ownUseAmount: 225,
+      drawerExpenseTotal: 30,
+    };
+    const shifts = [1, 2].map((i) => ({ shiftId: String(i), shiftSequence: i, snapshot }));
+    expect(composeDssr(emptySource({ shiftSummaries: shifts }))).toMatchObject({
+      ownUseVolume: 4,
+      ownUseAmount: 450,
+      drawerExpenseTotal: 60,
+      fuel: { totalNetVolume: 14, totalSalesValue: 1400 },
+    });
+    expect(
+      composeDssr(
+        emptySource({
+          shiftSummaries: [...shifts, { shiftId: 'old', shiftSequence: 3, snapshot: {} }],
+        }),
+      ),
+    ).not.toHaveProperty('ownUseAmount');
+  });
   it('counts credit slips and purchases alongside their totals', () => {
     const d = composeDssr(
       emptySource({

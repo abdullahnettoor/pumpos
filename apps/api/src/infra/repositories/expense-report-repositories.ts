@@ -1,10 +1,54 @@
-import { and, asc, eq, gte, isNull, lte, ne, or } from 'drizzle-orm';
+import { and, sql, eq, gte, isNull, lte, ne, or } from 'drizzle-orm';
+import { QueryBuilder } from 'drizzle-orm/pg-core';
 import { schema, type DbClient } from '@pump/db';
 import type { ExpenseReportReader, ExpenseReportSource, ExpenseReportSourceLine } from '@pump/core';
 import { categoryKindOf, num } from '@pump/shared';
 
 const FALLBACK_HEAD = 'General';
 const FALLBACK_ACCOUNT = 'Funding account';
+
+/** Internal consumption follows the Business Day and only becomes reportable at close. */
+function ownUseLines(org: string, station: string, from: string, to: string) {
+  const { handoverExpenses: e, shifts: s, businessDays: d, expenseCategories: c } = schema;
+  return new QueryBuilder()
+    .select({
+      id: e.id,
+      date: d.businessDate,
+      headId: e.categoryId,
+      head: c.name,
+      type: c.kind,
+      legacyType: c.nature,
+      payee: sql<string>`concat_ws(' · ',${e.vehicleNumber},${e.note})`,
+      accountId: sql<string>`null::uuid`,
+      account: sql<string>`null::text`,
+      amount: e.amount,
+      mode: e.mode,
+    })
+    .from(e)
+    .innerJoin(
+      s,
+      and(
+        eq(s.id, e.shiftId),
+        eq(s.organizationId, org),
+        eq(s.stationId, station),
+        or(eq(s.status, 'CLOSED'), eq(s.status, 'LOCKED')),
+      ),
+    )
+    .innerJoin(
+      d,
+      and(eq(d.id, s.businessDayId), eq(d.organizationId, org), eq(d.stationId, station)),
+    )
+    .innerJoin(c, and(eq(c.id, e.categoryId), eq(c.organizationId, org)))
+    .where(
+      and(
+        eq(e.organizationId, org),
+        eq(e.stationId, station),
+        eq(e.mode, 'STOCK_OWN_USE'),
+        gte(d.businessDate, from),
+        lte(d.businessDate, to),
+      ),
+    );
+}
 
 function text(value: unknown, fallback = ''): string {
   return typeof value === 'string' && value.trim() ? value : fallback;
@@ -24,7 +68,6 @@ export class DrizzleExpenseReportReader implements ExpenseReportReader {
       .select({
         id: schema.expenses.id,
         date: schema.expenses.entryDate,
-        createdAt: schema.expenses.createdAt,
         headId: schema.expenses.categoryId,
         head: schema.expenseCategories.name,
         type: schema.expenseCategories.kind,
@@ -33,6 +76,9 @@ export class DrizzleExpenseReportReader implements ExpenseReportReader {
         accountId: schema.expenses.fundingAccountId,
         account: schema.financialAccounts.name,
         amount: schema.expenses.amount,
+        mode: sql<
+          'CASH_DRAWER' | 'STOCK_OWN_USE' | null
+        >`case when ${schema.expenses.metadata}->>'source'='HANDOVER_CASH_DRAWER' then 'CASH_DRAWER' end`,
       })
       .from(schema.expenses)
       .leftJoin(
@@ -62,11 +108,7 @@ export class DrizzleExpenseReportReader implements ExpenseReportReader {
           ne(schema.expenses.status, 'VOIDED'),
         ),
       )
-      .orderBy(
-        asc(schema.expenses.entryDate),
-        asc(schema.expenses.createdAt),
-        asc(schema.expenses.id),
-      );
+      .unionAll(ownUseLines(query.organizationId, query.stationId, query.from, query.to));
 
     const entries: ExpenseReportSourceLine[] = rows.map((row) => ({
       id: row.id,
@@ -75,7 +117,8 @@ export class DrizzleExpenseReportReader implements ExpenseReportReader {
       head: text(row.head, FALLBACK_HEAD),
       type: categoryKindOf(row.type ?? row.legacyType),
       payee: text(row.payee),
-      accountId: row.accountId,
+      ...(row.mode ? { mode: row.mode } : {}),
+      accountId: row.accountId ?? '',
       account: text(row.account, FALLBACK_ACCOUNT),
       amount: num(row.amount),
     }));

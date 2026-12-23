@@ -15,6 +15,22 @@ const input = (over: Partial<DrawerReconciliationInput> = {}): DrawerReconciliat
 });
 
 describe('reconcileDrawer', () => {
+  it('separates discounts and own use from cash spent and dropped', () => {
+    expect(
+      reconcileDrawer(
+        input({
+          openingFloat: 100,
+          expectedFuelSales: 1000,
+          merchandiseCash: 50,
+          discounts: 10,
+          ownUse: 150,
+          drawerExpenses: 30,
+          cashDrops: 500,
+          cashHandedOver: 460,
+        }),
+      ),
+    ).toMatchObject({ cashSales: 890, expectedCash: 460, varianceAmount: 0 });
+  });
   it('expects float + cash sales − drops in the pouch', () => {
     const r = reconcileDrawer(
       input({

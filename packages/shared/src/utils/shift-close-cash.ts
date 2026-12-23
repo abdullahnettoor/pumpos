@@ -75,6 +75,7 @@ export function computeShiftCloseCash<D extends CloseCashDrawer>(
     openingFloat: number;
     cashSales: number;
     handoverCashDrops: number;
+    drawerExpenseTotal?: number;
     drawers: D[];
   },
   closingCash: number,
@@ -110,7 +111,8 @@ export function computeShiftCloseCash<D extends CloseCashDrawer>(
     attendantVariance,
     drawerCloseCashDrops: round2(named),
     unassignedCloseCashDrops: round2(unassigned),
-    cashSales: round2(totals.cashSales + named),
+    // The office counts only cash received. Recover drawer spending for the ledger.
+    cashSales: round2(totals.cashSales + named + (totals.drawerExpenseTotal ?? 0)),
     expectedDrawerCash,
     cashVariance: round2(closingCash - expectedDrawerCash),
   };
@@ -167,6 +169,7 @@ export interface CloseCashRecon<D extends CloseCashDrawer = CloseCashDrawer> {
   openingFloat?: number | string | null;
   cashSales?: number | string | null;
   handoverCashDrops?: number | string | null;
+  drawerExpenseTotal?: number | string | null;
   drawers?: D[] | null;
 }
 
@@ -212,6 +215,7 @@ export function buildCloseCashSummary<D extends CloseCashDrawer>(input: {
     openingFloat: Number(recon.openingFloat || 0),
     cashSales: Number(recon.cashSales || 0),
     handoverCashDrops: Number(recon.handoverCashDrops || 0),
+    drawerExpenseTotal: Number(recon.drawerExpenseTotal || 0),
     drawers: Array.isArray(recon.drawers) ? recon.drawers : [],
   };
   const closeCash = computeShiftCloseCash(

@@ -538,6 +538,8 @@ describe.skipIf(!CONNECTION)('CloseShift consolidated path against real Postgres
         openingFloat: 500,
         cashSales: 5000,
         cashDrops: 1000,
+        drawerExpenseTotal: 0,
+        ownUseTotal: 0,
         expectedCash: 4500,
         cashHandedOver: 4500,
         variance: 0,

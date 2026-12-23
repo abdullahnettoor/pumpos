@@ -33,6 +33,22 @@ const sourceLine = (overrides: Partial<ExpenseReportSourceLine>): ExpenseReportS
   ...overrides,
 });
 
+it('includes internal consumption under the selected head without attributing it to cash', () => {
+  const entries = [
+    sourceLine({}),
+    sourceLine({ id: 'own', mode: 'STOCK_OWN_USE', amount: 250, accountId: '', account: '' }),
+  ];
+  const report = composeExpenseReport(entries, query({ headId: H1 }), 'now');
+  expect(report.entries[1]).toMatchObject({
+    mode: 'STOCK_OWN_USE',
+    account: 'Internal consumption (non-cash)',
+  });
+  expect(report.totals.grand).toBe(1450);
+  expect(composeExpenseReport(entries, query({ fundingAccountId: A1 }), 'now').totals.grand).toBe(
+    1200,
+  );
+});
+
 const SOURCE: ExpenseReportSourceLine[] = [
   sourceLine({ id: 'e1', headId: H1, head: 'Generator Diesel', type: 'DIRECT', amount: 1200 }),
   sourceLine({

@@ -13,8 +13,9 @@ export interface ExpenseReportQuery {
   fundingAccountId?: string;
 }
 
-/** One Expense Office Record in the report, dated by Entry Date. */
+/** Office expenses use Entry Date; stock consumed internally uses the Business Date. */
 export interface ExpenseReportEntry {
+  mode?: 'STOCK_OWN_USE' | 'CASH_DRAWER';
   id: string;
   date: string;
   headId: string;

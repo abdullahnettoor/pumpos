@@ -305,8 +305,8 @@ even when paid at a pump terminal.
 _Avoid_: receipt, payment-in
 
 **Expense**:
-Money paid out. An Office Record; cash Expenses come from Cash in Hand, never
-the Drawer.
+Money paid out. An Office Record. Cash spent from a Drawer is staged at
+Handover and posted from Cash in Hand on the Shift close Entry Date.
 _Avoid_: cost, spend
 
 **Income**:
@@ -409,7 +409,8 @@ compared against expected drawer cash to produce the cash Variance.
 _Avoid_: cash stated, declared amount
 
 **Drawer Reconciliation**:
-Per Drawer, at Handover: `Opening Float + DU cash sales − Cash Drops`,
+Per Drawer, at Handover: `Opening Float + DU cash sales − drawer expenses − Cash Drops`
+(DU cash sales exclude discounts and own use at selling price),
 compared with the cash handed over (attendant variance). At Shift close the
 office's expected cash is Σ declared cash (less unnamed close drops), compared
 with the office count (office count variance). The two levels are separate (#287). Office money, card/UPI and credit never enter it. Cash the office takes from a Drawer is a

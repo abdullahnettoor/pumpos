@@ -1,12 +1,13 @@
 import { and, eq, gte, lte, ne, sql } from 'drizzle-orm';
 import { schema, type DbClient } from '@pump/db';
+import { DrizzleExpenseReportReader } from './expense-report-repositories.js';
 import {
   composeDssr,
   type ProfitLossStatementReader,
   type ProfitLossStatementReadQuery,
   type ProfitLossStatementSource,
 } from '@pump/core';
-import { categoryKindOf, num, round2 } from '@pump/shared';
+import { num, round2 } from '@pump/shared';
 import { DrizzleDssrDataReader } from './reporting-repositories.js';
 
 const FALLBACK_HEAD = 'General';
@@ -126,32 +127,12 @@ export class DrizzleProfitLossReportReader implements ProfitLossStatementReader 
               ne(schema.otherIncome.status, 'VOIDED'),
             ),
           ),
-        this.db
-          .select({
-            date: schema.expenses.entryDate,
-            headId: schema.expenses.categoryId,
-            headName: schema.expenseCategories.name,
-            kind: schema.expenseCategories.kind,
-            legacyKind: schema.expenseCategories.nature,
-            amount: schema.expenses.amount,
-          })
-          .from(schema.expenses)
-          .leftJoin(
-            schema.expenseCategories,
-            and(
-              eq(schema.expenseCategories.id, schema.expenses.categoryId),
-              eq(schema.expenseCategories.organizationId, org),
-            ),
-          )
-          .where(
-            and(
-              eq(schema.expenses.organizationId, org),
-              eq(schema.expenses.stationId, stationId),
-              gte(schema.expenses.entryDate, previousFrom),
-              lte(schema.expenses.entryDate, to),
-              ne(schema.expenses.status, 'VOIDED'),
-            ),
-          ),
+        new DrizzleExpenseReportReader(this.db).read({
+          organizationId: org,
+          stationId,
+          from: previousFrom,
+          to,
+        }),
         this.db
           .select({
             id: schema.products.id,
@@ -199,11 +180,11 @@ export class DrizzleProfitLossReportReader implements ProfitLossStatementReader 
       };
     });
 
-    const expenseLines = expenseRows.map((row) => ({
+    const expenseLines = expenseRows.entries.map((row) => ({
       date: row.date,
       headId: row.headId,
-      headName: text(row.headName, FALLBACK_HEAD),
-      kind: categoryKindOf(row.kind ?? row.legacyKind),
+      headName: row.head,
+      kind: row.type,
       amount: round2(num(row.amount)),
     }));
 
