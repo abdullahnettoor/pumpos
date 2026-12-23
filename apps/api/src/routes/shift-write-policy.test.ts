@@ -31,6 +31,7 @@ const CLOSE_PATH: ReadonlyArray<[string, string, string]> = [
   ['POST', '/shifts/handovers', 'the attendant hands over cash and card takings'],
   ['POST', '/shifts/close', 'drawer accountability has to be settled'],
   ['POST', '/shifts/lock', 'sealing a closed Shift completes it'],
+  ['POST', '/shifts/shift-1/cancel', 'clearing an empty open Shift unblocks closing the day'],
   ['POST', '/shifts/business-day/close', 'the day must be closable or stock never reconciles'],
 ];
 
@@ -153,6 +154,7 @@ describe('the family is completely covered', () => {
       'POST /shifts/handovers': 'FINISH_OPEN_WORK',
       'POST /shifts/close': 'FINISH_OPEN_WORK',
       'POST /shifts/lock': 'FINISH_OPEN_WORK',
+      'POST /shifts/:id/cancel': 'FINISH_OPEN_WORK',
       'POST /shifts/business-day/close': 'FINISH_OPEN_WORK',
       'POST /shifts/open': 'BLOCKED',
       'POST /shifts/reopen': 'BLOCKED',

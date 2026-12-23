@@ -1,4 +1,4 @@
-import { and, eq, ne, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import { schema, type DbExecutor } from '@pump/db';
 import { productCategoryOf, type ProductType } from '@pump/shared';
 import { dssrFuelSalesValue, dssrNetVolume, dssrProductSalesValue } from '../dssr-snapshot-sql.js';
@@ -94,7 +94,12 @@ export class DrizzleDssrDataReader implements DssrDataReader {
       .from(schema.shiftSummaries)
       .innerJoin(schema.shifts, eq(schema.shiftSummaries.shiftId, schema.shifts.id))
       .leftJoin(schema.shiftTemplates, eq(schema.shiftTemplates.id, schema.shifts.shiftTemplateId))
-      .where(eq(schema.shifts.businessDayId, businessDayId));
+      .where(
+        and(
+          eq(schema.shifts.businessDayId, businessDayId),
+          inArray(schema.shifts.status, ['CLOSED', 'LOCKED']),
+        ),
+      );
 
     const purchaseRows = await this.db
       .select({ amount: schema.purchases.amount })
@@ -425,6 +430,7 @@ export class DrizzleBusinessDayListReader implements BusinessDayListReader {
         FROM shifts s
         JOIN shift_summaries ss ON ss.shift_id = s.id
         WHERE s.business_day_id IN (SELECT u.id FROM unsealed u)
+          AND s.status IN ('CLOSED', 'LOCKED')
         GROUP BY s.business_day_id
       ),
       sale_roll AS (

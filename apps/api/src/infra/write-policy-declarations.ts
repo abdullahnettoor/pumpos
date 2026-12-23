@@ -62,6 +62,12 @@ export const WRITE_POLICY_DECLARATIONS: WritePolicyRegistry = declareWritePolici
     rationale: 'Reopening a sealed Shift is an administrative correction, not finishing open work.',
   },
   {
+    operation: 'POST /shifts/:id/cancel',
+    restricted: 'FINISH_OPEN_WORK',
+    rationale:
+      'Cancelling an empty open shift clears a mistaken start so the Business Day can still be closed cleanly.',
+  },
+  {
     operation: 'POST /shifts/business-day/open',
     restricted: 'BLOCKED',
     rationale:
