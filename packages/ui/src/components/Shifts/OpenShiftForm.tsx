@@ -4,6 +4,8 @@ import { Controller } from 'react-hook-form';
 import { Info, Play } from 'lucide-react';
 import { Panel, Button, Chip, DatePickerButton, Form } from '../../pump-ds/index.js';
 import { Field, Select, NumberInput } from '../primitives/Field.js';
+import { InfoTip } from '../primitives/InfoTip.js';
+import { Switch } from '../primitives/Toggle.js';
 import { formatBusinessDate, inr } from '../../utils/format.js';
 import type { BusinessDayStatusItem } from '../../services/cloud.js';
 import { businessDateSettings, compareByDispenserThenNozzle, dispenserLabel } from '@pump/shared';
@@ -50,6 +52,10 @@ interface OpenShiftFormProps {
   onStaffAssignmentChange: (duId: string, userId: string) => void;
   /** Opening Float per dispenser Drawer (ADR 0005). */
   onOpeningFloatChange: (duId: string, openingFloat: number) => void;
+  /** In-service dispensers explicitly marked off for this shift (#848). */
+  skippedDuIds?: ReadonlySet<string>;
+  /** Toggle a dispenser ON (running this shift) or OFF (off this shift) (#848). */
+  onToggleDuRunning?: (duId: string, running: boolean) => void;
   initialReadings: { nozzleId: string; openingReading: number }[];
   onInitialReadingChange: (nozzleId: string, value: number) => void;
   isOpening: boolean;
@@ -125,6 +131,8 @@ const DispenserAssignmentCard: React.FC<{
   assignedUserId: string;
   openingFloat: number;
   previousFloat?: number | null;
+  isRunning?: boolean;
+  onToggleRunning?: (duId: string, running: boolean) => void;
   terminalAssignments: { terminalId: string; duId: string }[];
   onStaffAssignmentChange: (duId: string, userId: string) => void;
   onOpeningFloatChange: (duId: string, openingFloat: number) => void;
@@ -137,6 +145,8 @@ const DispenserAssignmentCard: React.FC<{
   assignedUserId,
   openingFloat,
   previousFloat = null,
+  isRunning = true,
+  onToggleRunning,
   terminalAssignments,
   onStaffAssignmentChange,
   onOpeningFloatChange,
@@ -154,98 +164,120 @@ const DispenserAssignmentCard: React.FC<{
   };
 
   return (
-    <Panel title={label} role="group" aria-label={label}>
-      {/* `htmlFor` + `id` are not decoration here: every card renders an
-          identically-labelled "Attendant" select, so without the association
-          the dispenser's name is the only thing distinguishing them and
-          nothing carries it to the control. */}
-      <Field label="Attendant" htmlFor={`attendant-${du.id}`}>
-        <Select
-          id={`attendant-${du.id}`}
-          value={assignedUserId}
-          onChange={(e) => onStaffAssignmentChange(du.id, e.target.value)}
-        >
-          <option value="">— Unassigned —</option>
-          {staff?.map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.fullName}
-              {u.role ? ` (${u.role})` : ''}
-            </option>
-          ))}
-        </Select>
-      </Field>
-      {assignedUserId && (
-        <Field label="Opening float (₹)" htmlFor={`float-${du.id}`}>
-          <NumberInput
-            id={`float-${du.id}`}
-            min="0"
-            // Blank for 0/unset so the operator types into an empty box; submit
-            // still sends 0 (#302).
-            value={Number.isFinite(openingFloat) && openingFloat !== 0 ? openingFloat : ''}
-            placeholder="0"
-            invalid={openingFloat < 0}
-            onChange={(e) => {
-              const v = e.target.value === '' ? 0 : Number(e.target.value);
-              onOpeningFloatChange(du.id, Number.isFinite(v) && v >= 0 ? v : 0);
-            }}
+    <Panel
+      title={label}
+      role="group"
+      aria-label={label}
+      action={
+        onToggleRunning ? (
+          <Switch
+            id={`running-${du.id}`}
+            checked={isRunning}
+            label={isRunning ? 'Running this shift' : 'Off this shift'}
+            onChange={(e) => onToggleRunning(du.id, e.target.checked)}
           />
-          {floatWarning && (
-            <span
-              role="status"
-              data-testid={`float-warning-${du.id}`}
-              className="mt-1 block text-[12px] text-warning-fg"
-            >
-              {floatWarning}
-            </span>
-          )}
-        </Field>
-      )}
-
-      {terminals && terminals.length > 0 && (
-        <div className="mt-2.5">
-          {mine.length > 0 && (
-            <div className="mb-2 flex flex-wrap gap-1.5">
-              {mine.map((term) => (
-                <Chip
-                  key={term.id}
-                  size="sm"
-                  tone="info"
-                  variant="soft"
-                  // Detaching returns it to the shift-wide pool, which is where
-                  // an unassigned POS lives — it is never removed from the shift.
-                  onRemove={() => onTerminalAssignmentChange(term.id, '')}
-                  removeLabel={`Detach ${term.label} from ${label}`}
-                >
-                  {terminalLabel(term)}
-                </Chip>
-              ))}
-            </div>
-          )}
-          <Field label="Attach POS" htmlFor={`attach-pos-${du.id}`}>
+        ) : undefined
+      }
+    >
+      {!isRunning ? (
+        <p className="m-0 text-[12px] text-ink-muted">
+          Off this shift — no attendant, float, or nozzle readings will be recorded for this pump.
+        </p>
+      ) : (
+        <>
+          {/* `htmlFor` + `id` are not decoration here: every card renders an
+              identically-labelled "Attendant" select, so without the association
+              the dispenser's name is the only thing distinguishing them and
+              nothing carries it to the control. */}
+          <Field label="Attendant" htmlFor={`attendant-${du.id}`}>
             <Select
-              id={`attach-pos-${du.id}`}
-              value=""
-              onChange={(e) => {
-                if (e.target.value) onTerminalAssignmentChange(e.target.value, du.id);
-              }}
+              id={`attendant-${du.id}`}
+              value={assignedUserId}
+              onChange={(e) => onStaffAssignmentChange(du.id, e.target.value)}
             >
-              <option value="">
-                {mine.length > 0 ? '— Attach another POS —' : '— No POS attached —'}
-              </option>
-              {attachable.map((term) => {
-                // A POS already on another pump is offered, but never silently:
-                // moving it is one step, and the option says where it is now.
-                const heldBy = nameOfDu(duIdOf(term.id));
-                return (
-                  <option key={term.id} value={term.id}>
-                    {terminalLabel(term)}
-                    {heldBy ? ` — on ${heldBy}` : ''}
-                  </option>
-                );
-              })}
+              <option value="">— Unassigned —</option>
+              {staff?.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.fullName}
+                  {u.role ? ` (${u.role})` : ''}
+                </option>
+              ))}
             </Select>
           </Field>
-        </div>
+          {assignedUserId && (
+            <Field label="Opening float (₹)" htmlFor={`float-${du.id}`}>
+              <NumberInput
+                id={`float-${du.id}`}
+                min="0"
+                // Blank for 0/unset so the operator types into an empty box; submit
+                // still sends 0 (#302).
+                value={Number.isFinite(openingFloat) && openingFloat !== 0 ? openingFloat : ''}
+                placeholder="0"
+                invalid={openingFloat < 0}
+                onChange={(e) => {
+                  const v = e.target.value === '' ? 0 : Number(e.target.value);
+                  onOpeningFloatChange(du.id, Number.isFinite(v) && v >= 0 ? v : 0);
+                }}
+              />
+              {floatWarning && (
+                <span
+                  role="status"
+                  data-testid={`float-warning-${du.id}`}
+                  className="mt-1 block text-[12px] text-warning-fg"
+                >
+                  {floatWarning}
+                </span>
+              )}
+            </Field>
+          )}
+
+          {terminals && terminals.length > 0 && (
+            <div className="mt-2.5">
+              {mine.length > 0 && (
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {mine.map((term) => (
+                    <Chip
+                      key={term.id}
+                      size="sm"
+                      tone="info"
+                      variant="soft"
+                      // Detaching returns it to the shift-wide pool, which is where
+                      // an unassigned POS lives — it is never removed from the shift.
+                      onRemove={() => onTerminalAssignmentChange(term.id, '')}
+                      removeLabel={`Detach ${term.label} from ${label}`}
+                    >
+                      {terminalLabel(term)}
+                    </Chip>
+                  ))}
+                </div>
+              )}
+              <Field label="Attach POS" htmlFor={`attach-pos-${du.id}`}>
+                <Select
+                  id={`attach-pos-${du.id}`}
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) onTerminalAssignmentChange(e.target.value, du.id);
+                  }}
+                >
+                  <option value="">
+                    {mine.length > 0 ? '— Attach another POS —' : '— No POS attached —'}
+                  </option>
+                  {attachable.map((term) => {
+                    // A POS already on another pump is offered, but never silently:
+                    // moving it is one step, and the option says where it is now.
+                    const heldBy = nameOfDu(duIdOf(term.id));
+                    return (
+                      <option key={term.id} value={term.id}>
+                        {terminalLabel(term)}
+                        {heldBy ? ` — on ${heldBy}` : ''}
+                      </option>
+                    );
+                  })}
+                </Select>
+              </Field>
+            </div>
+          )}
+        </>
       )}
     </Panel>
   );
@@ -273,6 +305,8 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
   staffAssignments,
   onStaffAssignmentChange,
   onOpeningFloatChange,
+  skippedDuIds,
+  onToggleDuRunning,
   initialReadings,
   onInitialReadingChange,
   isOpening,
@@ -301,27 +335,25 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
   }, [dispensers, terminals, terminalAssignments]);
 
   /**
-   * Dispensers being offered with nobody on them.
+   * Running dispensers being offered with nobody on them.
    *
-   * This blocks the open rather than warning, because it is not correctable
-   * afterwards: `shift_staff_assignments` is written only by `OpenShift`, and
-   * no route adds one to a shift that is already running. An unassigned
-   * dispenser therefore cannot be handed over for the life of that shift, and
-   * the only way out is to close and re-open, discarding the opening
-   * readings (#258).
-   *
-   * There is deliberately no "skip this pump for now" here. A pump nobody is
-   * working is a pump that is not in use, which is what the dispenser's own
-   * MAINTENANCE status already means — and the shift-status read filters those
-   * out, so one never reaches this form. A short-staffed shift spreads one
-   * attendant across several pumps instead.
+   * Skipped dispensers (explicitly toggled "Off this shift") are excluded from
+   * this check and will receive no nozzle readings on the shift (#848). At
+   * least one in-service dispenser must stay running.
    */
+  const activeDispensers = useMemo(
+    () => (dispensers ?? []).filter((du: any) => !skippedDuIds?.has(du.id)),
+    [dispensers, skippedDuIds],
+  );
+  const allDispensersOff = (dispensers?.length ?? 0) > 0 && activeDispensers.length === 0;
   const unattendedDispensers = useMemo(
     () =>
-      (dispensers ?? []).filter(
-        (du: any) => !staffAssignments.find((a) => a.duId === du.id)?.userId,
-      ),
-    [dispensers, staffAssignments],
+      activeDispensers.filter((du: any) => !staffAssignments.find((a) => a.duId === du.id)?.userId),
+    [activeDispensers, staffAssignments],
+  );
+  const activeNozzles = useMemo(
+    () => (nozzles ?? []).filter((n: any) => !skippedDuIds?.has(n.duId)),
+    [nozzles, skippedDuIds],
   );
   const [customDateMode, setCustomDateMode] = useState(false);
   // The date the business-day query follows: whatever the operator picked, else
@@ -391,8 +423,8 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
   // Unknown until the rates load: the server decides, so nothing is blocked
   // on rates this screen has not read.
   const rateBlock = useMemo(
-    () => (fuels.pricingQ.data ? fuelsBlockingOpen(nozzles ?? [], fuels.rows) : null),
-    [fuels.pricingQ.data, fuels.rows, nozzles],
+    () => (fuels.pricingQ.data ? fuelsBlockingOpen(activeNozzles, fuels.rows) : null),
+    [fuels.pricingQ.data, fuels.rows, activeNozzles],
   );
   const withoutRate = useMemo(() => new Set(rateBlock?.productIds ?? []), [rateBlock]);
   const serverRefusal =
@@ -425,7 +457,12 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
             </Field>
             <Field
               label="Shift business date"
-              hint="Known open Business Days are listed first. Choose Custom business date for another eligible date."
+              labelAction={
+                <InfoTip label="About shift business date" placement="bottom">
+                  Known open Business Days are listed first. Choose Custom business date for another
+                  eligible date.
+                </InfoTip>
+              }
             >
               <Select
                 value={dateChoice}
@@ -452,12 +489,11 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
                 <option value="custom">Custom business date</option>
               </Select>
             </Field>
-            {dateChoice === 'custom' && (
-              <Field
-                label="Custom business date"
-                messageId={customDateHintId}
-                error={errors.businessDate?.message}
-                hint={
+            {dateChoice === 'custom' &&
+              (() => {
+                const isBlockedState =
+                  businessDayState === 'CLOSED' || businessDayState === 'UNAVAILABLE';
+                const customDateHint =
                   businessDayState === 'CLOSED'
                     ? 'Unavailable: this Business Day is closed. Choose an open or not-yet-created Business Date.'
                     : businessDayState === 'OPEN'
@@ -466,45 +502,64 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
                         ? 'The Business Day will be created when this Shift opens.'
                         : businessDayState === 'UNAVAILABLE'
                           ? 'Business Day status is unavailable. Check the connection and retry.'
-                          : 'Checking the Business Day lifecycle state.'
-                }
-              >
-                <Controller
-                  control={control}
-                  name="businessDate"
-                  render={({ field }) => (
-                    <DatePickerButton
-                      ref={field.ref}
-                      variant="field"
-                      aria-label="Custom business date"
-                      aria-describedby={
-                        futureDate ? `${customDateHintId} ${futureDateId}` : customDateHintId
-                      }
-                      value={field.value ?? ''}
-                      max={currentBusinessDate}
-                      invalid={!!errors.businessDate}
-                      onBlur={field.onBlur}
-                      onChange={(date) => {
-                        setPickedBusinessDate(date);
-                        field.onChange(date);
-                        // Checked on each pick, as the native field was.
-                        void trigger('businessDate');
-                      }}
+                          : 'Checking the Business Day lifecycle state.';
+                return (
+                  <Field
+                    label="Custom business date"
+                    labelAction={
+                      !isBlockedState ? (
+                        <InfoTip label="About custom business date" placement="bottom">
+                          {customDateHint}
+                        </InfoTip>
+                      ) : undefined
+                    }
+                    messageId={isBlockedState || errors.businessDate ? customDateHintId : undefined}
+                    error={errors.businessDate?.message}
+                    hint={isBlockedState ? customDateHint : undefined}
+                  >
+                    <Controller
+                      control={control}
+                      name="businessDate"
+                      render={({ field }) => (
+                        <DatePickerButton
+                          ref={field.ref}
+                          variant="field"
+                          aria-label="Custom business date"
+                          aria-describedby={
+                            futureDate
+                              ? isBlockedState || errors.businessDate
+                                ? `${customDateHintId} ${futureDateId}`
+                                : futureDateId
+                              : isBlockedState || errors.businessDate
+                                ? customDateHintId
+                                : undefined
+                          }
+                          value={field.value ?? ''}
+                          max={currentBusinessDate}
+                          invalid={!!errors.businessDate}
+                          onBlur={field.onBlur}
+                          onChange={(date) => {
+                            setPickedBusinessDate(date);
+                            field.onChange(date);
+                            // Checked on each pick, as the native field was.
+                            void trigger('businessDate');
+                          }}
+                        />
+                      )}
                     />
-                  )}
-                />
-                {futureDate && (
-                  <div id={futureDateId} className="mt-1.25 text-[12px] text-danger-fg">
-                    Unavailable: future Business Dates cannot be used to open a Shift.
-                  </div>
-                )}
-              </Field>
-            )}
+                    {futureDate && (
+                      <div id={futureDateId} className="mt-1.25 text-[12px] text-danger-fg">
+                        Unavailable: future Business Dates cannot be used to open a Shift.
+                      </div>
+                    )}
+                  </Field>
+                );
+              })()}
             <Field label="Opening cash (Σ floats)">
               <div className="py-1.5 font-mono">
                 {inr(
                   staffAssignments
-                    .filter((a) => a.userId)
+                    .filter((a) => a.userId && !skippedDuIds?.has(a.duId))
                     .reduce((sum, a) => sum + (a.openingFloat || 0), 0),
                 )}
               </div>
@@ -527,7 +582,7 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
           }
         />
 
-        {!lastShift && nozzles && nozzles.length > 0 && (
+        {!lastShift && activeNozzles.length > 0 && (
           <Panel title="Opening nozzle readings">
             <div className="mb-3 flex items-start gap-2 rounded-input bg-info-bg px-3 py-2.5 text-[12px] text-info-fg">
               <Info size={14} className="mt-0.25 shrink-0" />
@@ -537,7 +592,7 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
               </span>
             </div>
             <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3.5">
-              {[...nozzles]
+              {[...activeNozzles]
                 .sort(compareByDispenserThenNozzle(dispenserLabel, (n: any) => n.name))
                 .map((nz: any) => {
                   const initial = initialReadings.find((r) => r.nozzleId === nz.id);
@@ -566,8 +621,8 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
           <section>
             <h3 className={sectionHeading}>Dispenser assignment</h3>
             <p className={sectionNote}>
-              Who is on each pump, and which POS is with them. Every pump in service needs an
-              attendant. A POS is optional, and one left shift-wide is shared across pumps.
+              Who is on each pump, and which POS is with them. Every running pump needs an attendant
+              — toggle a healthy pump off if it is closed for this shift.
             </p>
             <div className="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-3">
               {dispensers.map((du: any) => (
@@ -584,6 +639,8 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
                     lastShiftSummary,
                     dispenserCount: dispensers.length,
                   })}
+                  isRunning={!skippedDuIds?.has(du.id)}
+                  onToggleRunning={onToggleDuRunning}
                   terminalAssignments={terminalAssignments}
                   onStaffAssignmentChange={onStaffAssignmentChange}
                   onOpeningFloatChange={onOpeningFloatChange}
@@ -621,7 +678,12 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
         )}
 
         <div className="flex items-center justify-end gap-3">
-          {unattendedDispensers.length > 0 && (
+          {allDispensersOff && (
+            <p role="alert" className={cn(sectionNote, 'mb-0 text-right')}>
+              At least one dispenser must be running this shift.
+            </p>
+          )}
+          {!allDispensersOff && unattendedDispensers.length > 0 && (
             <p
               // A blocking validation message: announced, and the only stable
               // handle on it — the text spans several nodes.
@@ -633,9 +695,8 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
               {unattendedDispensers
                 .map((du: any) => dispenserLabel({ duCode: du.code, duName: du.name }))
                 .join(', ')}{' '}
-              {unattendedDispensers.length === 1 ? 'needs an attendant' : 'need an attendant'} — a
-              dispenser cannot be assigned one after the shift opens. Put a pump that is not in use
-              into maintenance instead.
+              {unattendedDispensers.length === 1 ? 'needs an attendant' : 'need an attendant'} —
+              assign one or toggle the pump off for this shift.
             </p>
           )}
           {(rateBlock || serverRefusal) && (
@@ -659,6 +720,7 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
               businessDayState === 'CLOSED' ||
               businessDayState === 'UNKNOWN' ||
               businessDayState === 'UNAVAILABLE' ||
+              allDispensersOff ||
               unattendedDispensers.length > 0 ||
               rateBlock != null
             }

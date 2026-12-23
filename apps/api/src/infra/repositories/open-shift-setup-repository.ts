@@ -104,7 +104,17 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
             JOIN shifts sh ON sh.id = ct.shift_id AND sh.organization_id = ${organizationId} AND sh.station_id = ${stationId}
             WHERE ct.shift_id = ${shiftId} AND ct.attendant_id IS NOT NULL AND ct.du_id IS NOT NULL
             GROUP BY ct.attendant_id, ct.du_id
-          ) t), '[]'::jsonb) AS customer_txn_counts
+          ) t), '[]'::jsonb) AS customer_txn_counts,
+        COALESCE((SELECT jsonb_agg(DISTINCT ct.du_id)
+          FROM customer_transactions ct
+          JOIN shifts sh ON sh.id = ct.shift_id AND sh.organization_id = ${organizationId} AND sh.station_id = ${stationId}
+          WHERE ct.shift_id = ${shiftId} AND ct.du_id IS NOT NULL), '[]'::jsonb) AS customer_txn_du_ids,
+        COALESCE((SELECT jsonb_agg(DISTINCT nz.du_id)
+          FROM nozzle_readings nr
+          JOIN shifts sh ON sh.id = nr.shift_id AND sh.organization_id = ${organizationId} AND sh.station_id = ${stationId}
+          JOIN nozzles nz ON nz.id = nr.nozzle_id AND nz.organization_id = ${organizationId} AND nz.station_id = ${stationId}
+          WHERE nr.shift_id = ${shiftId}
+            AND (nr.closing_reading <> nr.opening_reading OR nr.testing_volume <> 0)), '[]'::jsonb) AS dirty_nozzle_reading_du_ids
     `)) as unknown as [Record<string, any>];
 
     const salesCountsByAttendant = new Map<string, number>();
@@ -129,6 +139,10 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
         (row.non_zero_terminal_entries as ShiftSetupSnapshot['nonZeroTerminalEntries']) ?? [],
       salesCountsByAttendant,
       customerTxnCountsByUserDu,
+      customerTxnDuIds: new Set(((row.customer_txn_du_ids as string[]) ?? []).filter(Boolean)),
+      dirtyNozzleReadingDuIds: new Set(
+        ((row.dirty_nozzle_reading_du_ids as string[]) ?? []).filter(Boolean),
+      ),
     };
   }
 
@@ -328,6 +342,41 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
     }
 
     return { handovers, sales, customerTransactions };
+  }
+
+  async deleteUntouchedNozzleReadingsForDus(
+    organizationId: string,
+    stationId: string,
+    shiftId: string,
+    duIds: string[],
+  ): Promise<void> {
+    if (duIds.length === 0) return;
+    const owned = await this.verifyShiftOwned(organizationId, shiftId, stationId);
+    if (!owned) return;
+
+    const nozzleRows = await this.db
+      .select({ id: schema.nozzles.id })
+      .from(schema.nozzles)
+      .where(
+        and(
+          eq(schema.nozzles.organizationId, organizationId),
+          eq(schema.nozzles.stationId, stationId),
+          inArray(schema.nozzles.duId, duIds),
+        ),
+      );
+    const nozzleIds = nozzleRows.map((n) => n.id);
+    if (nozzleIds.length === 0) return;
+
+    await this.db
+      .delete(schema.nozzleReadings)
+      .where(
+        and(
+          eq(schema.nozzleReadings.shiftId, shiftId),
+          inArray(schema.nozzleReadings.nozzleId, nozzleIds),
+          sql`${schema.nozzleReadings.closingReading} = ${schema.nozzleReadings.openingReading}`,
+          sql`${schema.nozzleReadings.testingVolume} = 0`,
+        ),
+      );
   }
 
   private async verifyShiftOwned(

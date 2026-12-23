@@ -221,4 +221,74 @@ describe('EditShiftSetupDrawer', () => {
 
     await waitFor(() => expect(screen.getByText('Terminal has declared entries')).toBeDefined());
   });
+
+  describe('per-shift DU toggle (#848)', () => {
+    it('allows turning off an untouched active DU and detaches its terminal', async () => {
+      mount(defaultShift({ isZeroState: false }));
+
+      const du1Switch = document.getElementById('setup-running-du-1') as HTMLInputElement;
+      const du2Switch = document.getElementById('setup-running-du-2') as HTMLInputElement;
+      // DU-1 has recorded activity -> disabled.
+      expect(du1Switch.disabled).toBe(true);
+      // DU-2 is untouched -> enabled.
+      expect(du2Switch.disabled).toBe(false);
+
+      fireEvent.click(du2Switch);
+      fireEvent.change(screen.getByLabelText(/Reason/i), {
+        target: { value: 'Closing DU-2 for low traffic' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save setup' }));
+
+      await waitFor(() => expect(updateShiftSetup).toHaveBeenCalledTimes(1));
+      expect(updateShiftSetup.mock.calls[0][1]).toMatchObject({
+        reason: 'Closing DU-2 for low traffic',
+        staffAssignments: [{ duId: 'du-1', userId: 'u-1', openingFloat: 2000 }],
+        terminalLinks: [
+          { terminalId: 't-1', duId: 'du-1' },
+          { terminalId: 't-2', duId: null },
+        ],
+      });
+    });
+
+    it('allows activating a previously skipped DU mid-shift and assigning an attendant', async () => {
+      mount(
+        defaultShift({
+          isZeroState: true,
+          staffAssignments: [
+            {
+              duId: 'du-1',
+              duCode: 'DU-1',
+              userId: 'u-1',
+              userName: 'Abu Huraira',
+              openingFloat: '2000',
+              activity: {
+                handoverExists: false,
+                creditOmcSalesCount: 0,
+                merchandiseSalesCount: 0,
+                totalCount: 0,
+              },
+            },
+          ],
+          terminalLinks: [{ terminalId: 't-1', duId: 'du-1', label: 'POS A' }],
+          handovers: [],
+        }),
+      );
+
+      const du2Switch = document.getElementById('setup-running-du-2') as HTMLInputElement;
+      expect(du2Switch.checked).toBe(false);
+
+      fireEvent.click(du2Switch);
+      const du2Select = document.getElementById('setup-attendant-du-2') as HTMLSelectElement;
+      fireEvent.change(du2Select, { target: { value: 'u-2' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save setup' }));
+
+      await waitFor(() => expect(updateShiftSetup).toHaveBeenCalledTimes(1));
+      expect(updateShiftSetup.mock.calls[0][1]).toMatchObject({
+        staffAssignments: [
+          { duId: 'du-1', userId: 'u-1', openingFloat: 2000 },
+          { duId: 'du-2', userId: 'u-2', openingFloat: 0 },
+        ],
+      });
+    });
+  });
 });

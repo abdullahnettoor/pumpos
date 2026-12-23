@@ -1682,6 +1682,10 @@ shiftsRouter.patch(
         setup: new DrizzleOpenShiftSetupRepository(tx),
         dispensers: new DrizzleDispenserRepository(tx),
         staff: new DrizzleStaffDirectory(tx),
+        nozzles: new DrizzleNozzleRepository(tx),
+        nozzleReadings: new DrizzleNozzleReadingRepository(tx),
+        fuelPrices: new DrizzleFuelPriceRepository(tx),
+        fuels: new DrizzleFuelNameReader(tx),
         events,
       }).execute({ ...body, shiftId }, buildContext(user, { stationId }));
     });

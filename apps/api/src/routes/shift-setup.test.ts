@@ -137,8 +137,23 @@ function makePatchDb(opts: {
     ledgerEntries: number;
     stockMovements: number;
   };
+  inServiceDuIds?: string[];
+  staffAssignments?: Array<{
+    id: string;
+    userId: string;
+    duId: string;
+    openingFloat: number;
+    duCode: string;
+    duName: string;
+  }>;
+  customerTxnDuIds?: string[];
+  dirtyNozzleReadingDuIds?: string[];
+  /** Override select queues inside the transaction after gate.discover + listInServiceIds. */
+  afterValidateSelects?: unknown[][];
 }) {
   let txCount = 0;
+  let deleteCount = 0;
+  const insertedValues: unknown[] = [];
   const selectQueue: unknown[][] = [
     ...healthyAccessReads(),
     // route shift lookup
@@ -180,11 +195,13 @@ function makePatchDb(opts: {
       // gate.discover
       [{ shift: shiftRow, businessDay: dayRow }],
       // listInServiceIds (dispensers)
-      [{ id: DU1_ID }],
-      // verifyShiftOwned (replaceStaffAssignments)
-      [{ id: SHIFT_ID }],
-      // existing shift_staff_assignments
-      [{ id: 'sa-1', duId: DU1_ID }],
+      (opts.inServiceDuIds ?? [DU1_ID]).map((id) => ({ id })),
+      ...(opts.afterValidateSelects ?? [
+        // verifyShiftOwned (replaceStaffAssignments)
+        [{ id: SHIFT_ID }],
+        // existing shift_staff_assignments
+        [{ id: 'sa-1', duId: DU1_ID }],
+      ]),
     ];
     const txExecuteQueue: unknown[][] = [
       // lockStationInventory
@@ -216,7 +233,7 @@ function makePatchDb(opts: {
             ledgerEntries: 0,
             stockMovements: 0,
           },
-          staff_assignments: [
+          staff_assignments: opts.staffAssignments ?? [
             {
               id: 'sa-1',
               userId: USER1_ID,
@@ -231,6 +248,8 @@ function makePatchDb(opts: {
           non_zero_terminal_entries: [],
           sales_counts: [],
           customer_txn_counts: [],
+          customer_txn_du_ids: opts.customerTxnDuIds ?? [],
+          dirty_nozzle_reading_du_ids: opts.dirtyNozzleReadingDuIds ?? [],
         },
       ],
       // StaffDirectory.findAssignableUserIds
@@ -239,9 +258,19 @@ function makePatchDb(opts: {
     return {
       select: () => chainable(txSelectQueue.shift() ?? []),
       execute: async () => txExecuteQueue.shift() ?? [],
-      insert: () => chainable([]),
+      insert: () => {
+        const c = chainable([]);
+        c.values = (vals: unknown) => {
+          insertedValues.push(vals);
+          return c;
+        };
+        return c;
+      },
       update: () => chainable([]),
-      delete: () => chainable([]),
+      delete: () => {
+        deleteCount += 1;
+        return chainable([]);
+      },
     };
   };
   const db = {
@@ -252,7 +281,12 @@ function makePatchDb(opts: {
       return fn(makeTxDb());
     },
   };
-  return { db, getTxCount: () => txCount };
+  return {
+    db,
+    getTxCount: () => txCount,
+    getDeleteCount: () => deleteCount,
+    insertedValues,
+  };
 }
 
 describe('PATCH /shifts/:id/setup', () => {
@@ -396,6 +430,170 @@ describe('PATCH /shifts/:id/setup', () => {
     });
     expect(mismatch.status).toBe(409);
     expect(getTxCount()).toBe(1);
+  });
+
+  it('rejects deactivating a DU with dirty nozzle readings or unattributed customer transactions (#848)', async () => {
+    const du2Id = '00000000-0000-4000-8000-000000000031';
+    const { db } = makePatchDb({
+      inServiceDuIds: [DU1_ID, du2Id],
+      staffAssignments: [
+        {
+          id: 'sa-1',
+          userId: USER1_ID,
+          duId: DU1_ID,
+          openingFloat: 2000,
+          duCode: 'DU1',
+          duName: 'Pump 1',
+        },
+        {
+          id: 'sa-2',
+          userId: USER1_ID,
+          duId: du2Id,
+          openingFloat: 1000,
+          duCode: 'DU2',
+          duName: 'Pump 2',
+        },
+      ],
+      customerTxnDuIds: [du2Id],
+      dirtyNozzleReadingDuIds: [du2Id],
+    });
+    const res = await makeTestApp({ role: 'Manager', db }).request(`/shifts/${SHIFT_ID}/setup`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        staffAssignments: [{ duId: DU1_ID, userId: USER1_ID, openingFloat: 2000 }],
+      }),
+    });
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as any;
+    expect(body).toMatchObject({ success: false, error: { code: 'CONFLICT' } });
+    expect(body.error.message).toMatch(/credit\/OMC sales/);
+    expect(body.error.message).toMatch(/nozzle readings/);
+  });
+
+  it('deactivates an untouched DU and deletes its untouched nozzle readings (#848)', async () => {
+    const du2Id = '00000000-0000-4000-8000-000000000031';
+    const nozzle2Id = '00000000-0000-4000-8000-000000000062';
+    const { db, getDeleteCount } = makePatchDb({
+      inServiceDuIds: [DU1_ID, du2Id],
+      staffAssignments: [
+        {
+          id: 'sa-1',
+          userId: USER1_ID,
+          duId: DU1_ID,
+          openingFloat: 2000,
+          duCode: 'DU1',
+          duName: 'Pump 1',
+        },
+        {
+          id: 'sa-2',
+          userId: USER1_ID,
+          duId: du2Id,
+          openingFloat: 1000,
+          duCode: 'DU2',
+          duName: 'Pump 2',
+        },
+      ],
+      afterValidateSelects: [
+        // deleteUntouchedNozzleReadingsForDus: verifyShiftOwned
+        [{ id: SHIFT_ID }],
+        // deleteUntouchedNozzleReadingsForDus: nozzles on DU2
+        [{ id: nozzle2Id }],
+        // replaceStaffAssignments: verifyShiftOwned
+        [{ id: SHIFT_ID }],
+        // replaceStaffAssignments: existing shift_staff_assignments
+        [
+          { id: 'sa-1', duId: DU1_ID },
+          { id: 'sa-2', duId: du2Id },
+        ],
+      ],
+    });
+    const res = await makeTestApp({ role: 'Manager', db }).request(`/shifts/${SHIFT_ID}/setup`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        staffAssignments: [{ duId: DU1_ID, userId: USER1_ID, openingFloat: 2000 }],
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.success).toBe(true);
+    expect(body.data.staffAssignments).toEqual([
+      { duId: DU1_ID, userId: USER1_ID, openingFloat: 2000 },
+    ]);
+    // 1 delete for untouched nozzle_readings + 1 delete for removed shift_staff_assignments row.
+    expect(getDeleteCount()).toBe(2);
+  });
+
+  it('activates a skipped DU mid-shift and seeds its nozzle readings from last closing (#848)', async () => {
+    const du2Id = '00000000-0000-4000-8000-000000000031';
+    const nozzle2Id = '00000000-0000-4000-8000-000000000062';
+    const productId = '00000000-0000-4000-8000-000000000071';
+    const { db, insertedValues } = makePatchDb({
+      inServiceDuIds: [DU1_ID, du2Id],
+      afterValidateSelects: [
+        // nozzles.listByStation
+        [
+          {
+            id: nozzle2Id,
+            organizationId: 'org-1',
+            stationId: STATION_ID,
+            duId: du2Id,
+            tankId: 'tk-2',
+            productId,
+            name: 'N2',
+            currentReading: '500',
+            createdAt: new Date('2026-08-01T00:00:00.000Z'),
+            updatedAt: new Date('2026-08-01T00:00:00.000Z'),
+          },
+        ],
+        // fuelPrices.listByStation
+        [
+          {
+            id: 'fp-1',
+            organizationId: 'org-1',
+            stationId: STATION_ID,
+            productId,
+            price: '90.5',
+            effectiveFrom: new Date('2026-08-01T00:00:00.000Z'),
+            createdAt: new Date('2026-08-01T00:00:00.000Z'),
+          },
+        ],
+        // nozzleReadings.lastClosingByNozzleIds
+        [{ nozzleId: nozzle2Id, closingReading: '640' }],
+        // replaceStaffAssignments: verifyShiftOwned
+        [{ id: SHIFT_ID }],
+        // replaceStaffAssignments: existing shift_staff_assignments
+        [{ id: 'sa-1', duId: DU1_ID }],
+      ],
+    });
+    const res = await makeTestApp({ role: 'Manager', db }).request(`/shifts/${SHIFT_ID}/setup`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        staffAssignments: [
+          { duId: DU1_ID, userId: USER1_ID, openingFloat: 2000 },
+          { duId: du2Id, userId: USER1_ID, openingFloat: 500 },
+        ],
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.success).toBe(true);
+    expect(body.data.staffAssignments).toEqual([
+      { duId: DU1_ID, userId: USER1_ID, openingFloat: 2000 },
+      { duId: du2Id, userId: USER1_ID, openingFloat: 500 },
+    ]);
+    // First insert is the seeded nozzle_readings batch from lastClosingByNozzleIds.
+    const seededBatch = insertedValues[0] as Array<Record<string, unknown>>;
+    expect(seededBatch).toHaveLength(1);
+    expect(seededBatch[0]).toMatchObject({
+      shiftId: SHIFT_ID,
+      nozzleId: nozzle2Id,
+      openingReading: '640',
+      closingReading: '640',
+      unitPrice: '90.5',
+    });
   });
 });
 

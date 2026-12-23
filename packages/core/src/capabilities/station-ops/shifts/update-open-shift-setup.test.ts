@@ -139,6 +139,7 @@ class FakeSetupRepo implements OpenShiftSetupRepository {
   replacedTerminals: Array<{ terminalId: string; duId: string | null }> | null = null;
   handoverUpdates: ShiftSetupHandoverUpdate[] = [];
   reattributionMoves: ShiftSetupReattribution[] = [];
+  deletedReadingDus: string[][] = [];
 
   constructor(
     private readonly snapshot: ShiftSetupSnapshot,
@@ -196,6 +197,15 @@ class FakeSetupRepo implements OpenShiftSetupRepository {
     }
     return { handovers, sales, customerTransactions };
   }
+
+  async deleteUntouchedNozzleReadingsForDus(
+    _orgId: string,
+    _stationId: string,
+    _shiftId: string,
+    duIds: string[],
+  ): Promise<void> {
+    this.deletedReadingDus.push(duIds);
+  }
 }
 
 function zeroStateSnapshot(overrides: Partial<ShiftSetupSnapshot> = {}): ShiftSetupSnapshot {
@@ -230,7 +240,33 @@ function zeroStateSnapshot(overrides: Partial<ShiftSetupSnapshot> = {}): ShiftSe
     nonZeroTerminalEntries: [],
     salesCountsByAttendant: new Map(),
     customerTxnCountsByUserDu: new Map(),
+    customerTxnDuIds: new Set(),
+    dirtyNozzleReadingDuIds: new Set(),
     ...overrides,
+  };
+}
+
+function defaultNozzleDeps() {
+  return {
+    nozzles: {
+      findById: async () => null,
+      save: async () => {},
+      deleteById: async () => true,
+      listByStation: async () => [],
+    },
+    nozzleReadings: {
+      lastClosingByNozzleIds: async () => new Map<string, number>(),
+      saveMany: async () => {},
+      listByShift: async () => [],
+      updateClosingMany: async () => {},
+    },
+    fuelPrices: {
+      save: async () => {},
+      listByStation: async () => [],
+    },
+    fuels: {
+      findNames: async () => new Map<string, string>(),
+    },
   };
 }
 
@@ -264,6 +300,7 @@ function buildUseCase(
         return new Set(userIds.filter((id) => allowed.includes(id)));
       },
     },
+    ...defaultNozzleDeps(),
     events,
   });
   return { useCase, gate, setup, store };
@@ -326,6 +363,8 @@ describe('UpdateOpenShiftSetup', () => {
       reason: null,
       isZeroState: true,
       reattributedCounts: { handovers: 0, sales: 0, customerTransactions: 0 },
+      activatedDuIds: [],
+      deactivatedDuIds: [],
     });
   });
 
@@ -700,18 +739,18 @@ describe('UpdateOpenShiftSetup', () => {
     });
   });
 
-  it('validates that every in-service DU retains an attendant and the new user is assignable', async () => {
+  it('validates that at least one in-service DU remains active and every assigned user is assignable', async () => {
     const { useCase } = buildUseCase({ assignableUserIds: ['u-1', 'u-2'] });
 
-    const missingDu = await useCase.execute(
+    const noDus = await useCase.execute(
       {
         shiftId: 'sh-1',
-        staffAssignments: [{ duId: 'du-1', userId: 'u-1', openingFloat: 2000 }],
+        staffAssignments: [],
       },
       makeCtx('Owner'),
     );
-    expect(missingDu.success).toBe(false);
-    if (!missingDu.success) expect(missingDu.error.code).toBe('VALIDATION_ERROR');
+    expect(noDus.success).toBe(false);
+    if (!noDus.success) expect(noDus.error.code).toBe('VALIDATION_ERROR');
 
     const badUser = await useCase.execute(
       {
@@ -863,5 +902,213 @@ describe('UpdateOpenShiftSetup', () => {
         customerTransactions: 0,
       });
     }
+  });
+
+  describe('mid-shift DU activation & deactivation (#848)', () => {
+    it('activates a skipped DU mid-shift, seeding its nozzle readings from last closing', async () => {
+      const savedReadings: any[] = [];
+      const gate = new FakeGate(makeShift(), makeDay());
+      const setup = new FakeSetupRepo(
+        zeroStateSnapshot({
+          staffAssignments: [
+            {
+              id: 'sa-1',
+              userId: 'u-1',
+              duId: 'du-1',
+              openingFloat: 2000,
+              duCode: 'DU1',
+              duName: 'Pump 1',
+            },
+          ],
+          terminalLinks: [],
+        }),
+      );
+      const store = new InMemoryEventStore();
+      const events = new InProcessEventDispatcher({ store });
+      const useCase = new UpdateOpenShiftSetup({
+        references: new FakeReferences(),
+        shiftWriteGate: gate,
+        setup,
+        dispensers: { listInServiceIds: async () => ['du-1', 'du-2'] },
+        staff: {
+          findAssignableUserIds: async (_org, _st, ids) => new Set(ids),
+        },
+        nozzles: {
+          findById: async () => null,
+          save: async () => {},
+          deleteById: async () => true,
+          listByStation: async () => [
+            {
+              id: 'n-1',
+              organizationId: 'org-1',
+              stationId: 'st-1',
+              duId: 'du-1',
+              tankId: 'tk-1',
+              productId: 'pet',
+              name: 'N1',
+              currentReading: '100',
+              createdAt: '',
+              updatedAt: '',
+            },
+            {
+              id: 'n-2',
+              organizationId: 'org-1',
+              stationId: 'st-1',
+              duId: 'du-2',
+              tankId: 'tk-2',
+              productId: 'dsl',
+              name: 'N2',
+              currentReading: '500',
+              createdAt: '',
+              updatedAt: '',
+            },
+          ],
+        },
+        nozzleReadings: {
+          lastClosingByNozzleIds: async () => new Map([['n-2', 640]]),
+          saveMany: async (rows) => {
+            savedReadings.push(...rows);
+          },
+          listByShift: async () => [],
+          updateClosingMany: async () => {},
+        },
+        fuelPrices: {
+          save: async () => {},
+          listByStation: async () => [
+            {
+              id: 'p-dsl',
+              organizationId: 'org-1',
+              stationId: 'st-1',
+              productId: 'dsl',
+              price: '90.5',
+              effectiveFrom: '2026-08-01',
+              createdAt: '2026-08-01',
+            },
+          ],
+        },
+        fuels: {
+          findNames: async () => new Map([['dsl', 'Diesel']]),
+        },
+        events,
+      });
+
+      const res = await useCase.execute(
+        {
+          shiftId: 'sh-1',
+          staffAssignments: [
+            { duId: 'du-1', userId: 'u-1', openingFloat: 2000 },
+            { duId: 'du-2', userId: 'u-2', openingFloat: 500 },
+          ],
+        },
+        makeCtx('Manager'),
+      );
+
+      expect(res.success).toBe(true);
+      expect(savedReadings).toHaveLength(1);
+      expect(savedReadings[0]).toMatchObject({
+        shiftId: 'sh-1',
+        nozzleId: 'n-2',
+        openingReading: '640',
+        closingReading: '640',
+        unitPrice: '90.5',
+      });
+      const ev = store.events.find((e) => e.eventType === BusinessEvents.SHIFT_SETUP_UPDATED);
+      expect(ev?.payload).toMatchObject({ activatedDuIds: ['du-2'], deactivatedDuIds: [] });
+    });
+
+    it('deactivates an untouched DU mid-shift and deletes its untouched readings', async () => {
+      const setup = new FakeSetupRepo(zeroStateSnapshot({ terminalLinks: [] }));
+      const store = new InMemoryEventStore();
+      const events = new InProcessEventDispatcher({ store });
+      const useCase = new UpdateOpenShiftSetup({
+        references: new FakeReferences(),
+        shiftWriteGate: new FakeGate(makeShift(), makeDay()),
+        setup,
+        dispensers: { listInServiceIds: async () => ['du-1', 'du-2'] },
+        staff: { findAssignableUserIds: async (_org, _st, ids) => new Set(ids) },
+        ...defaultNozzleDeps(),
+        events,
+      });
+
+      const res = await useCase.execute(
+        {
+          shiftId: 'sh-1',
+          staffAssignments: [{ duId: 'du-1', userId: 'u-1', openingFloat: 2000 }],
+        },
+        makeCtx('Manager'),
+      );
+
+      expect(res.success).toBe(true);
+      expect(setup.deletedReadingDus).toEqual([['du-2']]);
+      expect(setup.replacedAssignments).toEqual([
+        { userId: 'u-1', duId: 'du-1', openingFloat: '2000' },
+      ]);
+      const ev = store.events.find((e) => e.eventType === BusinessEvents.SHIFT_SETUP_UPDATED);
+      expect(ev?.payload).toMatchObject({ activatedDuIds: [], deactivatedDuIds: ['du-2'] });
+    });
+
+    it('refuses to deactivate the last remaining active DU', async () => {
+      const { useCase } = buildUseCase();
+      const res = await useCase.execute(
+        {
+          shiftId: 'sh-1',
+          staffAssignments: [],
+        },
+        makeCtx('Manager'),
+      );
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error.code).toBe('VALIDATION_ERROR');
+        expect(res.error.message).toMatch(/at least one dispenser/i);
+      }
+    });
+
+    it('refuses to deactivate a DU with dirty nozzle readings or recorded activity', async () => {
+      const snapshot = zeroStateSnapshot({
+        activity: {
+          handovers: 0,
+          sales: 0,
+          customerTransactions: 0,
+          ledgerEntries: 0,
+          stockMovements: 0,
+        },
+        terminalLinks: [],
+        dirtyNozzleReadingDuIds: new Set(['du-2']),
+      });
+      const { useCase } = buildUseCase({ snapshot });
+      const res = await useCase.execute(
+        {
+          shiftId: 'sh-1',
+          staffAssignments: [{ duId: 'du-1', userId: 'u-1', openingFloat: 2000 }],
+        },
+        makeCtx('Manager'),
+      );
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error.code).toBe('CONFLICT');
+        expect(res.error.message).toMatch(/nozzle readings/i);
+      }
+    });
+
+    it('refuses to deactivate a DU with customer_transactions even when attendant_id is null', async () => {
+      const snapshot = zeroStateSnapshot({
+        terminalLinks: [],
+        customerTxnCountsByUserDu: new Map(),
+        customerTxnDuIds: new Set(['du-2']),
+      });
+      const { useCase } = buildUseCase({ snapshot });
+      const res = await useCase.execute(
+        {
+          shiftId: 'sh-1',
+          staffAssignments: [{ duId: 'du-1', userId: 'u-1', openingFloat: 2000 }],
+        },
+        makeCtx('Manager'),
+      );
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error.code).toBe('CONFLICT');
+        expect(res.error.message).toMatch(/credit\/OMC sales/i);
+      }
+    });
   });
 });

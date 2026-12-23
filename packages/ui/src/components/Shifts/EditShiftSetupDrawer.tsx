@@ -3,7 +3,7 @@ import { dispenserLabel } from '@pump/shared';
 import { Drawer } from '../Drawer.js';
 import { Banner } from '../primitives/Banner.js';
 import { Field, NumberInput, Select, Textarea } from '../primitives/Field.js';
-import { Checkbox } from '../primitives/Toggle.js';
+import { Checkbox, Switch } from '../primitives/Toggle.js';
 import { Tooltip } from '../primitives/Tooltip.js';
 import { useToast } from '../primitives/ToastProvider.js';
 import { Button, Chip, Form, Icon, Panel } from '../../pump-ds/index.js';
@@ -11,6 +11,7 @@ import { useUpdateOpenShiftSetupMutation } from '../../query/hooks.js';
 import { useKeyedSave } from '../../office-records/useKeyedSave.js';
 import type { UpdateOpenShiftSetupPayload } from '../../services/cloud.js';
 import { inr } from '../../utils/format.js';
+import { clearDuFromSetup } from './openShiftAssignments.js';
 import {
   describeReattribution,
   detectReassignments,
@@ -64,6 +65,12 @@ export interface EditShiftSetupDrawerProps {
         cardAmount?: number | string | null;
         upiAmount?: number | string | null;
       }> | null;
+    }> | null;
+    nozzleReadings?: Array<{
+      duId?: string | null;
+      openingReading?: number | string | null;
+      closingReading?: number | string | null;
+      testingVolume?: number | string | null;
     }> | null;
   };
   dispensers: DispenserOption[];
@@ -131,6 +138,16 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
     }),
   );
 
+  // Track which in-service DUs are running this shift (#848).
+  // Previously skipped DUs start OFF; currently assigned DUs start ON.
+  const [runningByDu, setRunningByDu] = useState<Record<string, boolean>>(() => {
+    const map: Record<string, boolean> = {};
+    for (const du of duList) {
+      map[du.id] = currentAssignments.some((a) => a.duId === du.id);
+    }
+    return map;
+  });
+
   const [terminalLinks, setTerminalLinks] = useState<Array<{ terminalId: string; duId: string }>>(
     () => {
       const byTerm = new Map(currentTerminalLinks.map((l) => [l.terminalId, l.duId ?? '']));
@@ -164,19 +181,61 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
     [currentTerminalLinks, shift.handovers],
   );
 
+  // DUs with recorded activity (handover, sales, or touched readings) cannot be turned off (#848).
+  const activeActivityReasonByDu = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const du of duList) {
+      const existing = currentAssignments.find((a) => a.duId === du.id);
+      if (!existing) continue;
+      const hasHandover = shift.handovers?.some((h) => h.duId === du.id) ?? false;
+      const hasActivity = (existing.activity?.totalCount ?? 0) > 0;
+      const hasDirtyReading = (shift.nozzleReadings ?? []).some(
+        (r) =>
+          r.duId === du.id &&
+          (Number(r.closingReading ?? 0) !== Number(r.openingReading ?? 0) ||
+            Number(r.testingVolume ?? 0) !== 0),
+      );
+      if (hasHandover || hasActivity || hasDirtyReading) {
+        map.set(du.id, 'Has recorded activity this shift');
+      }
+    }
+    return map;
+  }, [duList, currentAssignments, shift.handovers, shift.nozzleReadings]);
+
+  const activeDus = useMemo(
+    () => duList.filter((du) => runningByDu[du.id] !== false),
+    [duList, runningByDu],
+  );
+  const activeAssignments = useMemo(
+    () => assignments.filter((a) => runningByDu[a.duId] !== false),
+    [assignments, runningByDu],
+  );
+  const allDusOff = duList.length > 0 && activeDus.length === 0;
+
   const pendingReassignments = useMemo(
-    () => detectReassignments(currentAssignments, assignments, staffNameById),
-    [currentAssignments, assignments, staffNameById],
+    () => detectReassignments(currentAssignments, activeAssignments, staffNameById),
+    [currentAssignments, activeAssignments, staffNameById],
   );
 
   const unattendedDus = useMemo(
-    () => duList.filter((du) => !assignments.find((a) => a.duId === du.id)?.userId),
-    [duList, assignments],
+    () => activeDus.filter((du) => !assignments.find((a) => a.duId === du.id)?.userId),
+    [activeDus, assignments],
   );
 
-  const totalOpeningCash = assignments
+  const totalOpeningCash = activeAssignments
     .filter((a) => a.userId)
     .reduce((sum, a) => sum + (a.openingFloat || 0), 0);
+
+  const handleToggleRunning = (duId: string, running: boolean) => {
+    setRunningByDu((prev) => ({ ...prev, [duId]: running }));
+    if (!running) {
+      const cleared = clearDuFromSetup(duId, assignments, terminalLinks);
+      setAssignments(cleared.assignments);
+      setTerminalLinks(cleared.terminalLinks);
+    }
+    setReattributeConfirmed(false);
+    setError(null);
+  };
 
   const handleStaffChange = (duId: string, userId: string) => {
     setAssignments((prev) => prev.map((a) => (a.duId === duId ? { ...a, userId } : a)));
@@ -225,8 +284,13 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
     setError(null);
     setReasonError(null);
 
+    if (allDusOff) {
+      setError('At least one dispenser must remain active on this shift.');
+      return;
+    }
+
     if (unattendedDus.length > 0) {
-      setError('Every dispenser in service must have an assigned attendant.');
+      setError('Every running dispenser must have an assigned attendant.');
       return;
     }
 
@@ -243,7 +307,7 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
 
     const payload: UpdateOpenShiftSetupPayload = {
       reason: trimmedReason || null,
-      staffAssignments: assignments.map((a) => ({
+      staffAssignments: activeAssignments.map((a) => ({
         duId: a.duId,
         userId: a.userId,
         openingFloat: a.openingFloat,
@@ -308,6 +372,7 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
               loading={updateSetup.isPending}
               disabled={
                 updateSetup.isPending ||
+                allDusOff ||
                 unattendedDus.length > 0 ||
                 (pendingReassignments.length > 0 && !reattributeConfirmed)
               }
@@ -325,6 +390,16 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
           const duLabelText = `Dispenser ${dispenserLabel({ duCode: du.code, duName: du.name })}`;
           const row = assignments.find((a) => a.duId === du.id);
           const openingFloat = row?.openingFloat ?? 0;
+          const isRunning = runningByDu[du.id] !== false;
+          const wasActive = currentAssignments.some((a) => a.duId === du.id);
+          const activityBlock = activeActivityReasonByDu.get(du.id) ?? null;
+          const isLastActive = isRunning && activeDus.length <= 1;
+          const toggleDisabled = isRunning && (activityBlock !== null || isLastActive);
+          const toggleNote = activityBlock
+            ? activityBlock
+            : isLastActive
+              ? 'At least one dispenser must stay active'
+              : null;
           const prevFloat = previousShiftFloatForDu(du.id, {
             lastShift,
             lastShiftSummary,
@@ -336,113 +411,143 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
           const attachable = terminals.filter((t) => terminalDuOf(t.id) !== du.id);
 
           return (
-            <Panel key={du.id} title={duLabelText} role="group" aria-label={duLabelText}>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field label="Attendant" htmlFor={`setup-attendant-${du.id}`}>
-                  <Select
-                    id={`setup-attendant-${du.id}`}
-                    value={row?.userId ?? ''}
-                    onChange={(e) => handleStaffChange(du.id, e.target.value)}
-                  >
-                    <option value="">— Unassigned —</option>
-                    {staff.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.fullName}
-                        {u.role ? ` (${u.role})` : ''}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label="Opening float (₹)" htmlFor={`setup-float-${du.id}`}>
-                  <NumberInput
-                    id={`setup-float-${du.id}`}
-                    min="0"
-                    value={Number.isFinite(openingFloat) && openingFloat !== 0 ? openingFloat : ''}
-                    placeholder="0"
-                    onChange={(e) => handleFloatChange(du.id, e.target.value)}
-                  />
-                  {floatWarning && (
-                    <span className="mt-1 block text-[12px] text-warning-fg">{floatWarning}</span>
-                  )}
-                </Field>
-              </div>
+            <Panel
+              key={du.id}
+              title={duLabelText}
+              role="group"
+              aria-label={duLabelText}
+              action={
+                <Switch
+                  id={`setup-running-${du.id}`}
+                  checked={isRunning}
+                  disabled={toggleDisabled}
+                  label={isRunning ? 'Running this shift' : 'Off this shift'}
+                  onChange={(e) => handleToggleRunning(du.id, e.target.checked)}
+                />
+              }
+            >
+              {toggleNote && <p className="mb-2.5 mt-0 text-[12px] text-ink-muted">{toggleNote}</p>}
 
-              {terminals.length > 0 && (
-                <div className="mt-3 border-t border-border-soft pt-3">
-                  {mine.length > 0 && (
-                    <div className="mb-2 flex flex-wrap gap-1.5">
-                      {mine.map((term) => {
-                        const detachBlocked = isTerminalMoveBlocked(
-                          term.id,
-                          currentDuOf(term.id),
-                          null,
-                          blockedTerminals,
-                        );
-                        if (detachBlocked) {
-                          return (
-                            <Tooltip
-                              key={term.id}
-                              content="Clear card/UPI entries on the saved handover before detaching or moving this terminal."
-                            >
-                              <span className="inline-flex">
-                                <Chip size="sm" tone="info" variant="soft">
-                                  {terminalLabel(term)}
-                                  <Icon
-                                    name="lock"
-                                    size="xs"
-                                    className="ml-1 text-ink-muted"
-                                    aria-label="Locked due to saved handover entries"
-                                  />
-                                </Chip>
-                              </span>
-                            </Tooltip>
-                          );
+              {!isRunning ? (
+                <p className="m-0 text-[12px] text-ink-muted">
+                  {wasActive
+                    ? 'Off this shift — untouched nozzle readings will be removed when saved.'
+                    : 'Off this shift — toggle on to assign an attendant and seed opening readings.'}
+                </p>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Field label="Attendant" htmlFor={`setup-attendant-${du.id}`}>
+                      <Select
+                        id={`setup-attendant-${du.id}`}
+                        value={row?.userId ?? ''}
+                        onChange={(e) => handleStaffChange(du.id, e.target.value)}
+                      >
+                        <option value="">— Unassigned —</option>
+                        {staff.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.fullName}
+                            {u.role ? ` (${u.role})` : ''}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <Field label="Opening float (₹)" htmlFor={`setup-float-${du.id}`}>
+                      <NumberInput
+                        id={`setup-float-${du.id}`}
+                        min="0"
+                        value={
+                          Number.isFinite(openingFloat) && openingFloat !== 0 ? openingFloat : ''
                         }
-                        return (
-                          <Chip
-                            key={term.id}
-                            size="sm"
-                            tone="info"
-                            variant="soft"
-                            onRemove={() => handleTerminalChange(term.id, '')}
-                            removeLabel={`Detach ${term.label} from ${duLabelText}`}
-                          >
-                            {terminalLabel(term)}
-                          </Chip>
-                        );
-                      })}
+                        placeholder="0"
+                        onChange={(e) => handleFloatChange(du.id, e.target.value)}
+                      />
+                      {floatWarning && (
+                        <span className="mt-1 block text-[12px] text-warning-fg">
+                          {floatWarning}
+                        </span>
+                      )}
+                    </Field>
+                  </div>
+
+                  {terminals.length > 0 && (
+                    <div className="mt-3 border-t border-border-soft pt-3">
+                      {mine.length > 0 && (
+                        <div className="mb-2 flex flex-wrap gap-1.5">
+                          {mine.map((term) => {
+                            const detachBlocked = isTerminalMoveBlocked(
+                              term.id,
+                              currentDuOf(term.id),
+                              null,
+                              blockedTerminals,
+                            );
+                            if (detachBlocked) {
+                              return (
+                                <Tooltip
+                                  key={term.id}
+                                  content="Clear card/UPI entries on the saved handover before detaching or moving this terminal."
+                                >
+                                  <span className="inline-flex">
+                                    <Chip size="sm" tone="info" variant="soft">
+                                      {terminalLabel(term)}
+                                      <Icon
+                                        name="lock"
+                                        size="xs"
+                                        className="ml-1 text-ink-muted"
+                                        aria-label="Locked due to saved handover entries"
+                                      />
+                                    </Chip>
+                                  </span>
+                                </Tooltip>
+                              );
+                            }
+                            return (
+                              <Chip
+                                key={term.id}
+                                size="sm"
+                                tone="info"
+                                variant="soft"
+                                onRemove={() => handleTerminalChange(term.id, '')}
+                                removeLabel={`Detach ${term.label} from ${duLabelText}`}
+                              >
+                                {terminalLabel(term)}
+                              </Chip>
+                            );
+                          })}
+                        </div>
+                      )}
+                      <Field label="Attach POS" htmlFor={`setup-pos-${du.id}`}>
+                        <Select
+                          id={`setup-pos-${du.id}`}
+                          value=""
+                          onChange={(e) => {
+                            if (e.target.value) handleTerminalChange(e.target.value, du.id);
+                          }}
+                        >
+                          <option value="">
+                            {mine.length > 0 ? '— Attach another POS —' : '— No POS attached —'}
+                          </option>
+                          {attachable.map((term) => {
+                            const heldBy = duNameOf(terminalDuOf(term.id));
+                            const moveBlocked = isTerminalMoveBlocked(
+                              term.id,
+                              currentDuOf(term.id),
+                              du.id,
+                              blockedTerminals,
+                            );
+                            return (
+                              <option key={term.id} value={term.id} disabled={moveBlocked}>
+                                {terminalLabel(term)}
+                                {heldBy ? ` — on ${heldBy}` : ' — shared'}
+                                {moveBlocked ? ' (clear handover entries first)' : ''}
+                              </option>
+                            );
+                          })}
+                        </Select>
+                      </Field>
                     </div>
                   )}
-                  <Field label="Attach POS" htmlFor={`setup-pos-${du.id}`}>
-                    <Select
-                      id={`setup-pos-${du.id}`}
-                      value=""
-                      onChange={(e) => {
-                        if (e.target.value) handleTerminalChange(e.target.value, du.id);
-                      }}
-                    >
-                      <option value="">
-                        {mine.length > 0 ? '— Attach another POS —' : '— No POS attached —'}
-                      </option>
-                      {attachable.map((term) => {
-                        const heldBy = duNameOf(terminalDuOf(term.id));
-                        const moveBlocked = isTerminalMoveBlocked(
-                          term.id,
-                          currentDuOf(term.id),
-                          du.id,
-                          blockedTerminals,
-                        );
-                        return (
-                          <option key={term.id} value={term.id} disabled={moveBlocked}>
-                            {terminalLabel(term)}
-                            {heldBy ? ` — on ${heldBy}` : ' — shared'}
-                            {moveBlocked ? ' (clear handover entries first)' : ''}
-                          </option>
-                        );
-                      })}
-                    </Select>
-                  </Field>
-                </div>
+                </>
               )}
             </Panel>
           );
