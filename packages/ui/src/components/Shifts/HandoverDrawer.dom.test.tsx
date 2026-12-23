@@ -213,33 +213,36 @@ describe('HandoverDrawer', () => {
     setReading(NOZZLE_A, '1050');
     setField('cashHandedOver', '4650');
     const change = (label: RegExp, value: string) =>
-      fireEvent.change(screen.getAllByLabelText(label).at(-1)!, { target: { value } });
-    const add = () => {
-      fireEvent.click(screen.getByText('+ Add expense / own use'));
-      change(/^Expense category/, NOZZLE_B);
-    };
-    expect(screen.queryByLabelText(/^Expense mode/)).toBeNull();
-    add();
-    expect(saveButton().disabled).toBe(true);
-    change(/^Amount \(₹\)/, '40');
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    expect(screen.queryByRole('radiogroup', { name: 'Expense mode' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Add expense \/ own use/ }));
+    const addEntryBtn = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Add entry' });
+    expect(addEntryBtn().disabled).toBe(true);
+    change(/^Expense category/, NOZZLE_B);
     change(/^Amount \(₹\)/, '50');
+    expect(addEntryBtn().disabled).toBe(false);
+    fireEvent.click(addEntryBtn());
     expect(rowValue('Expenses paid from drawer')).toBe('−₹50.00');
-    add();
-    change(/^Expense mode/, 'STOCK_OWN_USE');
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Fuel / stock own use' }));
     expect(screen.queryByText(/Car Wash/)).toBeNull();
     expect(screen.queryByText(/Bulk Grease/)).toBeNull();
+    change(/^Expense category/, NOZZLE_B);
     change(/^Fuel or product/, NOZZLE_A);
-    change(/^Quantity/, '1');
-    expect(rowValue('Own use')).toBe('−₹100.00');
     change(/^Quantity/, '2');
-    add();
-    change(/^Expense mode/, 'STOCK_OWN_USE');
+    fireEvent.click(addEntryBtn());
+    expect(rowValue('Own use (fuel)')).toBe('−₹200.00');
+
+    change(/^Expense category/, NOZZLE_B);
     change(/^Fuel or product/, NOZZLE_C);
     change(/^Quantity/, '3');
+    fireEvent.click(addEntryBtn());
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
     fireEvent.click(screen.getByRole('button', { name: /Add cash drop/ }));
     setField('cashDrops', '100');
     expect(rowValue('Cash drops')).toBe('−₹100.00');
-    expect(rowValue('Own use')).toBe('−₹200.00');
+    expect(rowValue('Own use (fuel)')).toBe('−₹200.00');
     expect(rowValue('Product own use')).toBe('₹75.00');
     expect(rowValue('Expected in drawer')).toBe('₹4,650.00');
     expect(variance().textContent).toBe('Balanced');
@@ -271,6 +274,7 @@ describe('HandoverDrawer', () => {
         })}
       />,
     );
+    fireEvent.click(screen.getByRole('button', { name: /Generator/ }));
     expect(screen.getByLabelText<HTMLSelectElement>(/^Fuel or product/).value).toBe('prod-petrol');
   });
 
@@ -287,7 +291,7 @@ describe('HandoverDrawer', () => {
       />,
     );
     setReading(NOZZLE_A, '1050');
-    expect(screen.getByDisplayValue('50')).toBeDefined();
+    expect(screen.getByText('Paid from drawer')).toBeDefined();
     setField('cashDrops', '100');
     expect(rowValue('Expected in drawer')).toBe('₹4,850.00');
     fireEvent.click(saveButton());
@@ -318,8 +322,12 @@ describe('HandoverDrawer', () => {
       />,
     );
     setReading(NOZZLE_A, '1050');
+    fireEvent.click(screen.getByRole('button', { name: /Paid from drawer/ }));
     fireEvent.change(screen.getByLabelText('Amount (₹)'), { target: { value: '65.50' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save entry' }));
+    fireEvent.click(screen.getByRole('button', { name: /Oil/ }));
     fireEvent.change(screen.getByLabelText('Quantity for own use'), { target: { value: '2.125' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save entry' }));
     expect(rowValue('Product own use')).toBe('₹53.13');
     fireEvent.click(saveButton());
     await waitFor(() => expect(mutateAsync).toHaveBeenCalled());

@@ -201,33 +201,32 @@ describe('HandoverPanel (mobile)', () => {
     });
 
     it('edits and removes cash and own use and keeps merchandise out of expected cash', async () => {
+      products.data = [{ id: OIL, name: 'Oil', productType: 'LUBRICANT', sellingPrice: 25 }];
       withClient(<HandoverPanel />);
-      const editor = within(screen.getByRole('region', { name: 'Expenses & own use' }));
-      const change = (label: RegExp, value: string) =>
-        fireEvent.change(editor.getAllByLabelText(label).at(-1)!, { target: { value } });
       fireEvent.change(screen.getByLabelText(/N1 · Petrol/), { target: { value: '1050' } });
       fireEvent.change(screen.getByLabelText(/^Cash \(₹\)/), { target: { value: '4650' } });
-      const add = () => {
-        fireEvent.click(screen.getByText('+ Add expense / own use'));
-        change(/^Expense category/, CATEGORY);
-      };
-      expect(screen.queryByLabelText(/^Expense mode/)).toBeNull();
-      add();
-      change(/^Amount \(₹\)/, '40');
-      change(/^Amount \(₹\)/, '50');
+
+      fireEvent.click(screen.getByRole('button', { name: /Expenses & own use/ }));
+      fireEvent.click(screen.getByRole('button', { name: '+ Cash expense' }));
+      fireEvent.change(screen.getByLabelText(/^Expense category/), { target: { value: CATEGORY } });
+      fireEvent.change(screen.getByLabelText(/^Amount \(₹\)/), { target: { value: '50' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add entry' }));
       expect(screen.getByText(/Expenses paid from drawer/).textContent).toContain('−₹50.00');
-      add();
-      change(/^Expense mode/, 'STOCK_OWN_USE');
-      change(/^Fuel or product/, NOZZLE);
-      change(/^Quantity/, '1');
-      change(/^Quantity/, '2');
-      change(/^Vehicle no\./, 'KL01');
-      expect(screen.getByText(/Own use \(fuel/).textContent).toContain('−₹200.00');
+
+      fireEvent.click(screen.getByRole('button', { name: '+ Fuel / stock' }));
+      fireEvent.change(screen.getByLabelText(/^Expense category/), { target: { value: CATEGORY } });
+      fireEvent.change(screen.getByLabelText(/^Fuel or product/), { target: { value: NOZZLE } });
+      fireEvent.change(screen.getByLabelText('Quantity for own use'), { target: { value: '2' } });
+      fireEvent.change(screen.getByLabelText(/^Vehicle no\./), { target: { value: 'KL01' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add entry' }));
+      expect(screen.getByText(/Own use \(fuel\)/).textContent).toContain('−₹200.00');
+
       fireEvent.change(screen.getByLabelText(/^Cash drops/), { target: { value: '100' } });
-      add();
-      change(/^Expense mode/, 'STOCK_OWN_USE');
-      change(/^Fuel or product/, OIL);
-      change(/^Quantity/, '3');
+      fireEvent.click(screen.getByRole('button', { name: '+ Fuel / stock' }));
+      fireEvent.change(screen.getByLabelText(/^Expense category/), { target: { value: CATEGORY } });
+      fireEvent.change(screen.getByLabelText(/^Fuel or product/), { target: { value: OIL } });
+      fireEvent.change(screen.getByLabelText('Quantity for own use'), { target: { value: '3' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add entry' }));
       expect(screen.getByText(/Product own use/).textContent).toContain('₹75.00');
       expect(screen.getByText(/Expected cash:/).textContent).toContain('₹4,650.00');
       const summary = within(screen.getByLabelText('Handover summary'));
@@ -285,7 +284,7 @@ describe('HandoverPanel (mobile)', () => {
         ],
       };
       withClient(<HandoverPanel />);
-      expect(screen.getByDisplayValue('50')).toBeDefined();
+      expect(screen.getByText(/1 entry · ₹50/)).toBeDefined();
       fireEvent.change(screen.getByLabelText(/N1 · Petrol/), { target: { value: '1050' } });
       fireEvent.change(screen.getByLabelText(/^Cash drops/), { target: { value: '100' } });
       expect(screen.getByText(/Expected cash:/).textContent).toContain('₹4,850.00');

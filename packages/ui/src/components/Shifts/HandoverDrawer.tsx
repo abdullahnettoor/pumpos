@@ -1414,7 +1414,18 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
             )}
           </section>
 
-          {/* 4. Cash handed over, and drops */}
+          {/* 4. Expenses & own use (drawer cash spending + internal stock) */}
+          <HandoverExpensesEditor
+            value={expenses}
+            nozzles={nozzles}
+            disabled={submitting}
+            onChange={(next) => {
+              setExpenses(next);
+              setAcceptedResult(null);
+            }}
+          />
+
+          {/* 5. Cash handed over, and drops */}
           <section className="flex flex-col gap-2" aria-label="Cash">
             <SectionHeader title="Cash" subtitle="Count includes the float" />
             <div className="grid grid-cols-2 gap-3">
@@ -1516,15 +1527,6 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
             )}
           </section>
 
-          <HandoverExpensesEditor
-            value={expenses}
-            nozzles={nozzles}
-            disabled={submitting}
-            onChange={(next) => {
-              setExpenses(next);
-              setAcceptedResult(null);
-            }}
-          />
           <section className="flex flex-col gap-2" aria-label="Reconciliation">
             <SectionHeader
               title="Reconciliation"
@@ -1586,7 +1588,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
               <ReconLine label="Card · UPI" value={minus(recon.cardUpi)} />
               <ReconLine label="Credit · OMC card" value={minus(recon.creditOmc)} />
               {preview.ownUse > 0 && (
-                <ReconLine label="Own use (fuel / stock)" value={minus(preview.ownUse)} />
+                <ReconLine label="Own use (fuel)" value={minus(preview.ownUse)} />
               )}
               {preview.merchandise > 0 && (
                 <ReconLine
