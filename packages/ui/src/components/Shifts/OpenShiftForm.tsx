@@ -4,6 +4,7 @@ import { Controller } from 'react-hook-form';
 import { Info, Play } from 'lucide-react';
 import { Panel, Button, Chip, DatePickerButton, Form } from '../../pump-ds/index.js';
 import { Field, Select, NumberInput } from '../primitives/Field.js';
+import { InfoTip } from '../primitives/InfoTip.js';
 import { Switch } from '../primitives/Toggle.js';
 import { formatBusinessDate, inr } from '../../utils/format.js';
 import type { BusinessDayStatusItem } from '../../services/cloud.js';
@@ -163,17 +164,21 @@ const DispenserAssignmentCard: React.FC<{
   };
 
   return (
-    <Panel title={label} role="group" aria-label={label}>
-      {onToggleRunning && (
-        <div className="mb-3 flex items-center justify-between gap-2 border-b border-border-soft pb-2.5">
+    <Panel
+      title={label}
+      role="group"
+      aria-label={label}
+      action={
+        onToggleRunning ? (
           <Switch
             id={`running-${du.id}`}
             checked={isRunning}
             label={isRunning ? 'Running this shift' : 'Off this shift'}
             onChange={(e) => onToggleRunning(du.id, e.target.checked)}
           />
-        </div>
-      )}
+        ) : undefined
+      }
+    >
       {!isRunning ? (
         <p className="m-0 text-[12px] text-ink-muted">
           Off this shift — no attendant, float, or nozzle readings will be recorded for this pump.
@@ -452,7 +457,12 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
             </Field>
             <Field
               label="Shift business date"
-              hint="Known open Business Days are listed first. Choose Custom business date for another eligible date."
+              labelAction={
+                <InfoTip label="About shift business date" placement="bottom">
+                  Known open Business Days are listed first. Choose Custom business date for another
+                  eligible date.
+                </InfoTip>
+              }
             >
               <Select
                 value={dateChoice}

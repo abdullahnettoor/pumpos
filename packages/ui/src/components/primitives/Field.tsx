@@ -16,6 +16,8 @@ import React from 'react';
 
 export interface FieldProps {
   label?: string;
+  /** Optional inline element rendered beside the label (e.g. an `InfoTip`). */
+  labelAction?: React.ReactNode;
   htmlFor?: string;
   required?: boolean;
   /** Muted helper text shown under the control (hidden when `error` is set). */
@@ -34,6 +36,7 @@ export interface FieldProps {
 
 export const Field: React.FC<FieldProps> = ({
   label,
+  labelAction,
   htmlFor,
   required,
   hint,
@@ -44,20 +47,37 @@ export const Field: React.FC<FieldProps> = ({
   style,
 }) => (
   <div className={className} style={{ marginBottom: 'var(--space-4)', ...style }}>
-    {label && (
-      <label className="field-label" htmlFor={htmlFor}>
-        {label}
-        {required && (
-          <>
-            <span className="field-required" aria-hidden="true">
-              *
-            </span>
-            {/* The asterisk is visual; a screen reader hears the word. */}
-            <span className="sr-only"> (required)</span>
-          </>
-        )}
-      </label>
-    )}
+    {label &&
+      (labelAction ? (
+        <div className="mb-1 flex items-center gap-1.5">
+          <label className="field-label mb-0" htmlFor={htmlFor}>
+            {label}
+            {required && (
+              <>
+                <span className="field-required" aria-hidden="true">
+                  *
+                </span>
+                {/* The asterisk is visual; a screen reader hears the word. */}
+                <span className="sr-only"> (required)</span>
+              </>
+            )}
+          </label>
+          {labelAction}
+        </div>
+      ) : (
+        <label className="field-label" htmlFor={htmlFor}>
+          {label}
+          {required && (
+            <>
+              <span className="field-required" aria-hidden="true">
+                *
+              </span>
+              {/* The asterisk is visual; a screen reader hears the word. */}
+              <span className="sr-only"> (required)</span>
+            </>
+          )}
+        </label>
+      ))}
     {children}
     {error ? (
       <span id={messageId} className="field-error">

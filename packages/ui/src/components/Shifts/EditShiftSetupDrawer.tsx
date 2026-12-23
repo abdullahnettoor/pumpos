@@ -411,8 +411,12 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
           const attachable = terminals.filter((t) => terminalDuOf(t.id) !== du.id);
 
           return (
-            <Panel key={du.id} title={duLabelText} role="group" aria-label={duLabelText}>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border-soft pb-2.5">
+            <Panel
+              key={du.id}
+              title={duLabelText}
+              role="group"
+              aria-label={duLabelText}
+              action={
                 <Switch
                   id={`setup-running-${du.id}`}
                   checked={isRunning}
@@ -420,8 +424,9 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
                   label={isRunning ? 'Running this shift' : 'Off this shift'}
                   onChange={(e) => handleToggleRunning(du.id, e.target.checked)}
                 />
-                {toggleNote && <span className="text-[12px] text-ink-muted">{toggleNote}</span>}
-              </div>
+              }
+            >
+              {toggleNote && <p className="mb-2.5 mt-0 text-[12px] text-ink-muted">{toggleNote}</p>}
 
               {!isRunning ? (
                 <p className="m-0 text-[12px] text-ink-muted">
