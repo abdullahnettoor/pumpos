@@ -2,6 +2,7 @@ export * from './ports.js';
 export * from './resolve-shift-write.js';
 export * from './resolve-financial-anchor.js';
 export * from './open-shift.js';
+export * from './update-open-shift-setup.js';
 export * from './record-nozzle-readings.js';
 export * from './record-handover.js';
 export * from './close-shift.js';
