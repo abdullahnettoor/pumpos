@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../pump-ds/index.js';
 
@@ -24,10 +24,25 @@ export interface DrawerProps {
   flushBody?: boolean;
 }
 
-// Tracks the stack of currently-open drawers so that pressing Escape only
-// dismisses the topmost one (drawers can be nested, e.g. an inline "New
-// customer" drawer opened from within the handover drawer).
-const escapeStack: symbol[] = [];
+const DRAWER_BASE_Z_INDEX = 1000;
+
+// Tracks the stack of currently-open drawers so that:
+// 1. Pressing Escape only dismisses the topmost drawer.
+// 2. Each nested drawer gets a higher z-index pair (backdrop + container) so
+//    its scrim dims and blocks pointer events on the parent drawer behind it.
+const openStack: symbol[] = [];
+const stackListeners = new Set<() => void>();
+
+function notifyStack() {
+  for (const listener of stackListeners) listener();
+}
+
+function subscribeStack(listener: () => void): () => void {
+  stackListeners.add(listener);
+  return () => {
+    stackListeners.delete(listener);
+  };
+}
 
 export const Drawer: React.FC<DrawerProps> = ({
   isOpen,
@@ -41,35 +56,58 @@ export const Drawer: React.FC<DrawerProps> = ({
   subtitle,
   flushBody = false,
 }) => {
-  const idRef = useRef<symbol>(Symbol('drawer'));
+  const [id] = useState<symbol>(() => Symbol('drawer'));
+
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    openStack.push(id);
+    notifyStack();
+    return () => {
+      const i = openStack.lastIndexOf(id);
+      if (i >= 0) openStack.splice(i, 1);
+      notifyStack();
+    };
+  }, [isOpen, id]);
+
   useEffect(() => {
     if (!isOpen) return;
-    const id = idRef.current;
-    escapeStack.push(id);
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && escapeStack[escapeStack.length - 1] === id) {
+      if (e.key === 'Escape' && openStack[openStack.length - 1] === id) {
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      const i = escapeStack.lastIndexOf(id);
-      if (i >= 0) escapeStack.splice(i, 1);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, id, onClose]);
+
+  const depth = useSyncExternalStore(
+    subscribeStack,
+    () => Math.max(0, openStack.indexOf(id)),
+    () => 0,
+  );
 
   if (!isOpen) return null;
+
+  const backdropStyle = depth > 0 ? { zIndex: DRAWER_BASE_Z_INDEX + depth * 2 } : undefined;
+  const containerStyle: React.CSSProperties | undefined =
+    depth > 0 || width
+      ? {
+          ...(depth > 0 ? { zIndex: DRAWER_BASE_Z_INDEX + depth * 2 + 1 } : {}),
+          ...(width ? { maxWidth: `min(${width}px, 96vw)` } : {}),
+        }
+      : undefined;
 
   return createPortal(
     <>
       {/* Backdrop */}
-      <div className="drawer-backdrop" onClick={onClose} />
+      <div className="drawer-backdrop" style={backdropStyle} onClick={onClose} />
 
       {/* Drawer Canvas */}
       <div
         className={`drawer-container${widthVariant === 'default' ? '' : ` drawer-container--${widthVariant}`}`}
-        style={width ? { maxWidth: `min(${width}px, 96vw)` } : undefined}
+        style={containerStyle}
       >
         {/* Header */}
         <div className="drawer-header">
