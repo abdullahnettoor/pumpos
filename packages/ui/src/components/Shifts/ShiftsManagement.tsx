@@ -4,9 +4,11 @@ import { ROUTES, parseShiftCloseRoute } from '../../nav-intent/routes.js';
 import type { RouteNavigate } from '../../nav-intent/useRoutePath.js';
 import { useQueryClient } from '@tanstack/react-query';
 import { formatShortDay } from '../../utils/format.js';
-import { CloudShiftService } from '../../services/cloud.js';
+import { CloudShiftService, type CancelledShiftSetupSnapshot } from '../../services/cloud.js';
 import { ShiftSummaryView } from './ShiftSummaryView.js';
 import { HandoverDrawer } from './HandoverDrawer.js';
+import { EditShiftSetupDrawer } from './EditShiftSetupDrawer.js';
+import { CancelShiftDrawer } from './CancelShiftDrawer.js';
 import { handoverProductCash } from './handoverFigures.js';
 import { ShiftHistoryTab } from './ShiftHistoryTab.js';
 import { CloseShiftPage } from './CloseShiftPage.js';
@@ -48,7 +50,7 @@ import {
 } from '../../query/hooks.js';
 import type { PendingTankDipWorkflow } from '../../query/stockCountMutation.js';
 import { openQuickEntry, useQuickEntry, type QuickEntryType } from '../../quick-entry/store.js';
-import { businessDateSettings, can, Station } from '@pump/shared';
+import { businessDateSettings, can, canAny, Station } from '@pump/shared';
 import { principalFor } from '../../access/effectivePrincipal.js';
 import type { OpenShiftFormValues } from '@pump/shared';
 import { useStationBusinessDate } from '../../hooks/useStationBusinessDate.js';
@@ -218,12 +220,20 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   // The Open shift form's date follows the station's current Business Day: on
   // a station switch, and at Day Start unless a shift is open or "Start next"
   // pinned the date. Adjusted during render, so the form never shows the old day.
+  // Guard so a background status refresh right after "Cancel & Re-open" does
+  // not overwrite the pre-filled OpenShiftForm state (#841).
+  const [prefillFromCancel, setPrefillFromCancel] = useState(false);
+  const [editSetupOpen, setEditSetupOpen] = useState(false);
+  const [cancelShiftOpen, setCancelShiftOpen] = useState(false);
   const [dateSyncStationId, setDateSyncStationId] = useState(stationId);
   const [dateSyncBusinessDate, setDateSyncBusinessDate] = useState(currentBusinessDate);
   if (stationId !== dateSyncStationId) {
     setDateSyncStationId(stationId);
     setDateSyncBusinessDate(currentBusinessDate);
     setPreserveNextShiftDate(false);
+    setPrefillFromCancel(false);
+    setEditSetupOpen(false);
+    setCancelShiftOpen(false);
     setBusinessDate(currentBusinessDate);
   } else if (currentBusinessDate !== dateSyncBusinessDate) {
     setDateSyncBusinessDate(currentBusinessDate);
@@ -254,6 +264,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   const showOpenForm = (visible: boolean) => {
     openShiftKeys.current = null;
     setOpenRefusal(null);
+    if (!visible) setPrefillFromCancel(false);
     setOpenFormVisible(visible);
   };
   // Handover Drawer states
@@ -410,14 +421,16 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
       setPreserveNextShiftDate(false);
     }
 
-    if (statusData.templates && statusData.templates.length > 0) {
-      setSelectedTemplateId((prev: string) => prev || statusData.templates[0].id);
-    }
-    setStaffAssignments(seedStaffAssignments(statusData.dispensers));
-    if (statusData.terminals) {
-      setTerminalAssignments(
-        statusData.terminals.map((t: any) => ({ terminalId: t.id, duId: '' })),
-      );
+    if (!prefillFromCancel) {
+      if (statusData.templates && statusData.templates.length > 0) {
+        setSelectedTemplateId((prev: string) => prev || statusData.templates[0].id);
+      }
+      setStaffAssignments(seedStaffAssignments(statusData.dispensers));
+      if (statusData.terminals) {
+        setTerminalAssignments(
+          statusData.terminals.map((t: any) => ({ terminalId: t.id, duId: '' })),
+        );
+      }
     }
     if (statusData.nozzles) {
       setInitialReadings(
@@ -529,6 +542,61 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   const activeShift = data?.activeShift ?? null;
   const lastShift = data?.lastShift ?? null;
   const lastShiftSummary = data?.lastShiftSummary ?? null;
+  const isZeroState = activeShift?.isZeroState === true;
+  const principal = principalFor(userRole);
+  const canEditSetup = activeShift
+    ? isZeroState
+      ? canAny(principal, ['shifts.open', 'shifts.editActive'])
+      : can(principal, 'shifts.editActive')
+    : false;
+  const canCancelShift = !!activeShift && isZeroState && can(principal, 'shifts.open');
+
+  const handleReopenWithSnapshot = (snapshot: CancelledShiftSetupSnapshot) => {
+    setPrefillFromCancel(true);
+    openShiftKeys.current = null;
+    setOpenRefusal(null);
+    setSelectedTemplateId(snapshot.shiftTemplateId);
+    setBusinessDate(snapshot.businessDate);
+    setPreserveNextShiftDate(true);
+
+    const assignByDu = new Map(snapshot.staffAssignments.map((a) => [a.duId, a]));
+    const dispensersList = (data?.dispensers ?? []) as Array<{ id: string }>;
+    const mergedAssignments = dispensersList.map((du) => {
+      const prev = assignByDu.get(du.id);
+      return {
+        duId: du.id,
+        userId: prev?.userId ?? '',
+        openingFloat: prev?.openingFloat ?? 0,
+      };
+    });
+    for (const prev of snapshot.staffAssignments) {
+      if (!mergedAssignments.some((a) => a.duId === prev.duId)) {
+        mergedAssignments.push({
+          duId: prev.duId,
+          userId: prev.userId,
+          openingFloat: prev.openingFloat,
+        });
+      }
+    }
+    setStaffAssignments(mergedAssignments);
+
+    const termById = new Map(snapshot.terminalLinks.map((l) => [l.terminalId, l.duId ?? '']));
+    const terminalsList = (data?.terminals ?? []) as Array<{ id: string }>;
+    const mergedTerminals = terminalsList.map((t) => ({
+      terminalId: t.id,
+      duId: termById.get(t.id) ?? '',
+    }));
+    for (const link of snapshot.terminalLinks) {
+      if (!mergedTerminals.some((t) => t.terminalId === link.terminalId)) {
+        mergedTerminals.push({ terminalId: link.terminalId, duId: link.duId ?? '' });
+      }
+    }
+    setTerminalAssignments(mergedTerminals);
+
+    setSelectedSubTab('today');
+    setOpenFormVisible(true);
+    refresh(() => loadShiftStatus({ throwOnError: true }), 'Shift cancelled.');
+  };
   const shiftScreenState: 'idle' | 'active' | 'closing' = activeShift
     ? flow.inProgress
       ? 'closing'
@@ -601,6 +669,9 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
               sa.duId === selectedHandoverAssignment.duId,
           )?.openingFloat ?? 0,
         )}
+        canEditSetup={canEditSetup}
+        isZeroState={isZeroState}
+        shiftStaffAssignments={activeShift.staffAssignments || []}
         merchandiseNonCash={(() => {
           const a = (activeShift.staffAssignments || []).find(
             (sa: any) => sa.userId === selectedHandoverAssignment.userId,
@@ -888,6 +959,8 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
                   onOpenHandover={openHandover}
                   onStartClose={startClose}
                   onViewLastSummary={viewLastShiftSummary}
+                  onEditSetup={canEditSetup ? () => setEditSetupOpen(true) : null}
+                  onCancelShift={canCancelShift ? () => setCancelShiftOpen(true) : null}
                   handoverWrites={handoverWrites}
                   money={money}
                   onRetryMoney={retryMoney}
@@ -905,6 +978,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
                   </div>
                   <OpenShiftForm
                     lastShift={lastShift}
+                    lastShiftSummary={lastShiftSummary}
                     stationId={selectedStation.id}
                     templates={data.templates}
                     dispensers={data.dispensers}
@@ -949,6 +1023,33 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
       </PageFrame>
 
       {handoverDrawer}
+      {activeShift && canEditSetup && (
+        <EditShiftSetupDrawer
+          isOpen={editSetupOpen}
+          onClose={() => setEditSetupOpen(false)}
+          stationId={stationId}
+          shift={activeShift}
+          dispensers={data?.dispensers ?? []}
+          staff={data?.staff ?? []}
+          terminals={data?.terminals ?? []}
+          lastShift={lastShift}
+          lastShiftSummary={lastShiftSummary}
+        />
+      )}
+      {activeShift && canCancelShift && (
+        <CancelShiftDrawer
+          isOpen={cancelShiftOpen}
+          onClose={() => setCancelShiftOpen(false)}
+          stationId={stationId}
+          shiftId={activeShift.id}
+          templateName={activeShift.templateName}
+          onCancelled={() => {
+            setCancelShiftOpen(false);
+            refresh(() => loadShiftStatus({ throwOnError: true }), 'Shift cancelled.');
+          }}
+          onReopenWithSnapshot={handleReopenWithSnapshot}
+        />
+      )}
     </>
   );
 };
