@@ -1,6 +1,14 @@
 import React from 'react';
 import { historicalShiftMessage, type ShiftStatusState } from '@pump/shared';
-import { Button, Icon, StatusChip } from '../../pump-ds/index.js';
+import {
+  Button,
+  Icon,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuTrigger,
+  StatusChip,
+} from '../../pump-ds/index.js';
 import { Banner } from '../primitives/Banner.js';
 import { formatClockInZone, formatElapsedSince, formatHHMM } from '../../utils/format.js';
 
@@ -19,6 +27,10 @@ export interface LiveShiftBarProps {
   closing: boolean;
   /** Opens the last closed shift's summary; omitted when there is none. */
   onViewLastSummary?: (() => void) | null;
+  /** Opens the Edit shift setup drawer when permitted (#841). */
+  onEditSetup?: (() => void) | null;
+  /** Opens the Cancel shift drawer (zero state only, #841). */
+  onCancelShift?: (() => void) | null;
 }
 
 /**
@@ -39,6 +51,8 @@ export const LiveShiftBar: React.FC<LiveShiftBarProps> = ({
   handoversExpected,
   closing,
   onViewLastSummary,
+  onEditSetup,
+  onCancelShift,
 }) => {
   const historical = historicalShiftMessage(businessDate, currentBusinessDate);
   const end = formatHHMM(scheduledEndTime);
@@ -77,16 +91,52 @@ export const LiveShiftBar: React.FC<LiveShiftBarProps> = ({
             {handoversRecorded} of {handoversExpected}
           </span>
         </span>
-        {onViewLastSummary && (
-          <Button
-            className="ml-auto"
-            variant="ghost"
-            size="xs"
-            leftIcon={<Icon name="file-text" size="xs" aria-hidden="true" />}
-            onClick={onViewLastSummary}
-          >
-            Last shift summary
-          </Button>
+        {(onViewLastSummary || onEditSetup || onCancelShift) && (
+          <div className="ml-auto flex items-center gap-1.5">
+            {onEditSetup && (
+              <Button
+                variant="secondary"
+                size="xs"
+                leftIcon={<Icon name="edit" size="xs" aria-hidden="true" />}
+                onClick={onEditSetup}
+              >
+                Edit setup
+              </Button>
+            )}
+            {onViewLastSummary && (
+              <Button
+                variant="ghost"
+                size="xs"
+                leftIcon={<Icon name="file-text" size="xs" aria-hidden="true" />}
+                onClick={onViewLastSummary}
+              >
+                Last shift summary
+              </Button>
+            )}
+            {onCancelShift && (
+              <Menu>
+                <MenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    aria-label="More shift actions"
+                    rightIcon={<Icon name="chevron-down" size="xs" aria-hidden="true" />}
+                  >
+                    More
+                  </Button>
+                </MenuTrigger>
+                <MenuContent align="end" className="min-w-[180px]">
+                  <MenuItem
+                    tone="danger"
+                    icon={<Icon name="ban" size="sm" />}
+                    onSelect={onCancelShift}
+                  >
+                    Cancel shift
+                  </MenuItem>
+                </MenuContent>
+              </Menu>
+            )}
+          </div>
         )}
       </div>
       {historical && <Banner severity="warning">{historical}</Banner>}

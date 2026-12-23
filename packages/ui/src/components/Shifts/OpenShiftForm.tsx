@@ -29,9 +29,12 @@ import {
   scheduledChangesDuringShift,
   type ShiftTemplateTimes,
 } from './shiftRates.js';
+import { openingFloatWarning, previousShiftFloatForDu } from './openShiftSetupModel.js';
 
 interface OpenShiftFormProps {
   lastShift: any;
+  /** Stored summary of the previous shift, used for the opening-float typo warning (#841). */
+  lastShiftSummary?: any;
   stationId: string;
   templates: any[];
   dispensers: any[];
@@ -121,6 +124,7 @@ const DispenserAssignmentCard: React.FC<{
   terminals: TerminalOption[];
   assignedUserId: string;
   openingFloat: number;
+  previousFloat?: number | null;
   terminalAssignments: { terminalId: string; duId: string }[];
   onStaffAssignmentChange: (duId: string, userId: string) => void;
   onOpeningFloatChange: (duId: string, openingFloat: number) => void;
@@ -132,11 +136,13 @@ const DispenserAssignmentCard: React.FC<{
   terminals,
   assignedUserId,
   openingFloat,
+  previousFloat = null,
   terminalAssignments,
   onStaffAssignmentChange,
   onOpeningFloatChange,
   onTerminalAssignmentChange,
 }) => {
+  const floatWarning = openingFloatWarning(openingFloat, previousFloat);
   const label = `Dispenser ${dispenserLabel({ duCode: du.code, duName: du.name })}`;
   const duIdOf = (terminalId: string) =>
     terminalAssignments.find((t) => t.terminalId === terminalId)?.duId ?? '';
@@ -183,6 +189,15 @@ const DispenserAssignmentCard: React.FC<{
               onOpeningFloatChange(du.id, Number.isFinite(v) && v >= 0 ? v : 0);
             }}
           />
+          {floatWarning && (
+            <span
+              role="status"
+              data-testid={`float-warning-${du.id}`}
+              className="mt-1 block text-[12px] text-warning-fg"
+            >
+              {floatWarning}
+            </span>
+          )}
         </Field>
       )}
 
@@ -243,6 +258,7 @@ const DispenserAssignmentCard: React.FC<{
  */
 export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
   lastShift,
+  lastShiftSummary,
   stationId,
   templates,
   dispensers,
@@ -551,8 +567,7 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
             <h3 className={sectionHeading}>Dispenser assignment</h3>
             <p className={sectionNote}>
               Who is on each pump, and which POS is with them. Every pump in service needs an
-              attendant — it cannot be given one after the shift opens. A POS is optional, and one
-              left shift-wide is shared across pumps.
+              attendant. A POS is optional, and one left shift-wide is shared across pumps.
             </p>
             <div className="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-3">
               {dispensers.map((du: any) => (
@@ -564,6 +579,11 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
                   terminals={terminals}
                   assignedUserId={staffAssignments.find((a) => a.duId === du.id)?.userId ?? ''}
                   openingFloat={staffAssignments.find((a) => a.duId === du.id)?.openingFloat ?? 0}
+                  previousFloat={previousShiftFloatForDu(du.id, {
+                    lastShift,
+                    lastShiftSummary,
+                    dispenserCount: dispensers.length,
+                  })}
                   terminalAssignments={terminalAssignments}
                   onStaffAssignmentChange={onStaffAssignmentChange}
                   onOpeningFloatChange={onOpeningFloatChange}

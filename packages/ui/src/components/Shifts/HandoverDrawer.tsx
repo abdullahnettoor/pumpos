@@ -28,6 +28,7 @@ import {
   useCustomers,
   useMerchandiseHandovers,
   useMerchandiseSales,
+  useUpdateOpenShiftSetupMutation,
 } from '../../query/hooks.js';
 import {
   CloudTransactionService,
@@ -144,6 +145,18 @@ interface HandoverDrawerProps {
   merchandiseNonCash?: number;
   /** This Drawer's Opening Float, issued at shift open (ADR 0005). */
   openingFloat?: number;
+  /** Whether the operator may edit this open shift's setup inline (#841). */
+  canEditSetup?: boolean;
+  /** Whether the open shift still has zero operational activity (#841). */
+  isZeroState?: boolean;
+  /** Current shift's full staff assignments, preserved when updating this DU's float. */
+  shiftStaffAssignments?: Array<{
+    duId: string;
+    userId: string;
+    openingFloat?: number | string | null;
+  }>;
+  /** Called after an inline opening float edit is saved. */
+  onOpeningFloatUpdated?: (openingFloat: number) => void;
   /** Called after a credit line is added/voided so the parent can refetch status. */
   onCreditChanged?: () => void | Promise<void>;
   existingHandover: any;
@@ -220,6 +233,10 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
   productCashCountedIn = null,
   merchandiseNonCash = 0,
   openingFloat = 0,
+  canEditSetup = false,
+  isZeroState = false,
+  shiftStaffAssignments,
+  onOpeningFloatUpdated,
   onCreditChanged,
   existingHandover,
   onSaveSuccess,
@@ -240,7 +257,17 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
   const [keySession, setKeySession] = useState(() => officeSubmitKeys.session(keyScope));
   const renewKeySession = () => setKeySession(officeSubmitKeys.session(keyScope));
   const recordHandover = useRecordHandoverMutation();
+  const updateShiftSetup = useUpdateOpenShiftSetupMutation(stationId);
   const queryClient = useQueryClient();
+  const [floatOverride, setFloatOverride] = useState<number | null>(null);
+  const [floatEditOpen, setFloatEditOpen] = useState(false);
+  const [floatDraft, setFloatDraft] = useState('');
+  const [floatReason, setFloatReason] = useState('');
+  const [floatError, setFloatError] = useState<string | null>(null);
+  const [floatKeySession, setFloatKeySession] = useState(() =>
+    officeSubmitKeys.session(`shift:float:${shiftId}:${duId}`),
+  );
+  const effectiveOpeningFloat = floatOverride ?? (Number(openingFloat) || 0);
   // Denomination counts for the handover cash (held here so re-opening the
   // popover preserves them). Reset when the drawer opens.
   const [cashBreakdown, setCashBreakdown] = useState<CashBreakdown>(
@@ -697,7 +724,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
     omcLines,
     fuelSales: fuel.fuelSales,
     productCash: Number(merchandiseCash) || 0,
-    openingFloat: Number(openingFloat) || 0,
+    openingFloat: effectiveOpeningFloat,
   });
   const terminalCardTotal = reconInput.terminalCard;
   const terminalUpiTotal = reconInput.terminalUpi;
@@ -1528,7 +1555,167 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
               <ReconLine label="Card · UPI" value={minus(recon.cardUpi)} />
               <ReconLine label="Credit · OMC card" value={minus(recon.creditOmc)} />
               <ReconLine total label="Cash sales" value={formatMoney(recon.cashSales)} />
-              <ReconLine label="Opening float" value={plus(recon.openingFloat)} />
+              <ReconLine
+                label={
+                  <>
+                    Opening float
+                    {canEditSetup && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        className="h-6 px-1.5 text-brand"
+                        onClick={() => {
+                          setFloatDraft(
+                            effectiveOpeningFloat !== 0 ? String(effectiveOpeningFloat) : '',
+                          );
+                          setFloatReason('');
+                          setFloatError(null);
+                          setFloatKeySession(
+                            officeSubmitKeys.session(`shift:float:${shiftId}:${duId}`),
+                          );
+                          setFloatEditOpen((open) => !open);
+                        }}
+                      >
+                        Edit
+                        <span className="sr-only"> opening float for {userName}</span>
+                      </Button>
+                    )}
+                  </>
+                }
+                value={plus(recon.openingFloat)}
+              />
+              {floatEditOpen && (
+                <div
+                  className="flex flex-col gap-2 rounded-input border border-border-soft bg-surface-alt p-2.5"
+                  aria-label="Edit opening float"
+                >
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div className="flex flex-col gap-1">
+                      <FieldLabel htmlFor={`inline-float-${duId}`}>
+                        New opening float (₹)
+                      </FieldLabel>
+                      <Input
+                        id={`inline-float-${duId}`}
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="any"
+                        placeholder="0"
+                        value={floatDraft}
+                        onChange={(e) => {
+                          setFloatDraft(e.target.value);
+                          if (floatError) setFloatError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') e.preventDefault();
+                        }}
+                        className="font-mono tabular-nums"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <FieldLabel htmlFor={`inline-float-reason-${duId}`}>
+                        {isZeroState ? 'Reason (optional)' : 'Reason (required)'}
+                      </FieldLabel>
+                      <Input
+                        id={`inline-float-reason-${duId}`}
+                        type="text"
+                        placeholder={isZeroState ? 'Optional note' : 'Why are you changing this?'}
+                        value={floatReason}
+                        onChange={(e) => {
+                          setFloatReason(e.target.value);
+                          if (floatError) setFloatError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') e.preventDefault();
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <FieldError message={floatError ?? undefined} />
+                  <div className="flex items-center justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      disabled={updateShiftSetup.isPending}
+                      onClick={() => {
+                        setFloatEditOpen(false);
+                        setFloatError(null);
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="xs"
+                      loading={updateShiftSetup.isPending}
+                      disabled={updateShiftSetup.isPending}
+                      onClick={() => {
+                        const nextFloat = floatDraft.trim() === '' ? 0 : Number(floatDraft);
+                        if (!Number.isFinite(nextFloat) || nextFloat < 0) {
+                          setFloatError('Enter a valid non-negative opening float.');
+                          return;
+                        }
+                        const trimmedReason = floatReason.trim();
+                        if (!isZeroState && !trimmedReason) {
+                          setFloatError('Enter a reason to update an active shift.');
+                          return;
+                        }
+                        const baseAssignments =
+                          shiftStaffAssignments && shiftStaffAssignments.length > 0
+                            ? shiftStaffAssignments.map((a) => ({
+                                duId: a.duId,
+                                userId: a.userId,
+                                openingFloat:
+                                  a.duId === duId && a.userId === userId
+                                    ? nextFloat
+                                    : Number(a.openingFloat ?? 0) || 0,
+                              }))
+                            : [{ duId, userId, openingFloat: nextFloat }];
+                        const payload = {
+                          reason: trimmedReason || null,
+                          staffAssignments: baseAssignments,
+                        };
+                        void sendKeyed(floatKeySession, payload, (idempotencyKey) =>
+                          updateShiftSetup.mutateAsync({
+                            shiftId,
+                            payload,
+                            idempotencyKey,
+                          }),
+                        )
+                          .then((answer) => {
+                            setFloatOverride(nextFloat);
+                            if (acceptedResult) {
+                              const updated = answer.recalculatedHandovers.find(
+                                (h) => h.id === acceptedResult.handover.id,
+                              );
+                              if (updated) {
+                                setAcceptedResult({
+                                  ...acceptedResult,
+                                  openingFloat: Number(updated.openingFloat),
+                                  expectedCash: Number(updated.expectedCash),
+                                  varianceAmount: Number(updated.varianceAmount),
+                                });
+                              } else {
+                                setAcceptedResult(null);
+                              }
+                            }
+                            setFloatEditOpen(false);
+                            setFloatError(null);
+                            onOpeningFloatUpdated?.(nextFloat);
+                          })
+                          .catch((err: any) => {
+                            setFloatError(err?.message || 'Could not update opening float.');
+                          });
+                      }}
+                    >
+                      Save float
+                    </Button>
+                  </div>
+                </div>
+              )}
               <ReconLine label="Cash drops" value={minus(recon.drops)} />
               <ReconLine total label="Expected in drawer" value={formatMoney(recon.expected)} />
               <ReconLine label="Declared cash" value={formatMoney(recon.declaredCash)} />
