@@ -23,7 +23,7 @@ export function handoverExpenseLines(snapshot: {
   }
   if (drawerExpenseTotal != null && drawerExpenseTotal > 0) {
     lines.push({
-      label: 'Drawer expenses posted to Office Expenses',
+      label: 'Drawer expenses (Office)',
       value: formatMoney(drawerExpenseTotal),
     });
   }

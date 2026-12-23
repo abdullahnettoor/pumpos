@@ -122,9 +122,9 @@ describe('DailyDssrView (ADR 0005: sales-only)', () => {
     expect(screen.getByText('Own use').nextElementSibling?.textContent).toBe(
       '2.125 L fuel · ₹250.00 fuel / stock',
     );
-    expect(
-      screen.getByText('Drawer expenses posted to Office Expenses').nextElementSibling?.textContent,
-    ).toBe('₹45.00');
+    expect(screen.getByText('Drawer expenses (Office)').nextElementSibling?.textContent).toBe(
+      '₹45.00',
+    );
   });
   it('renders gross margin and ignores office keys left in old snapshots', () => {
     view({

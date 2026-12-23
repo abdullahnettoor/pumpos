@@ -4,7 +4,6 @@ import {
   useMyAssignment,
   expensePreview,
   seedExpenses,
-  HandoverExpensesEditor,
   useProducts,
   useCustomers,
   useAllVehicles,
@@ -21,6 +20,7 @@ import { TONE_TEXT } from '../ui/index.js';
 import { num } from '../lib/num.js';
 import { CashCountSheet } from './CashCountSheet.js';
 import { CustomerSaleForm } from './handover/CustomerSaleForm.js';
+import { ExpensesForm } from './handover/ExpensesForm.js';
 import { NumberField } from './handover/Fields.js';
 import { CalculatorIcon } from './handover/icons.js';
 import {
@@ -38,6 +38,7 @@ import {
   cashStep,
   collectHandoverErrors,
   creditStep,
+  expensesStep,
   fieldErrorMap,
   fieldId,
   merchTotal,
@@ -77,6 +78,7 @@ const STEP_TITLE: Record<StepId, string> = {
   credit: 'Credit & fuel-card sales',
   terminals: 'Card / UPI',
   products: 'Products sold',
+  expenses: 'Expenses & own use',
   cash: 'Cash handed over',
 };
 
@@ -534,6 +536,7 @@ export const HandoverPanel: React.FC<{
         const readings = readingsStep(du, form);
         const credits = creditStep(credit, omc);
         const terminals = terminalsStep(du, form, aggregateNonCashAllowed);
+        const expensesState = expensesStep(form.expenses);
         const cash = cashStep(form, recorded);
         // Products are recorded once per person, so they sit in the set of the DU
         // whose Drawer counts their cash (#419); the others say where it went.
@@ -629,16 +632,24 @@ export const HandoverPanel: React.FC<{
             {/* 4 · Products sold (once per person) */}
             {hasProducts ? productsCard(4) : null}
 
-            <HandoverExpensesEditor
-              value={form.expenses ?? seedExpenses()}
-              disabled={saving}
-              nozzles={du.nozzles}
-              onChange={(expenses) => editForm(du.duId, (f) => ({ ...f, expenses }))}
-            />
+            {/* 5 · Expenses & own use (drawer cash spending + internal stock) */}
+            <StepCard
+              index={hasProducts ? 5 : 4}
+              title={STEP_TITLE.expenses}
+              status={expensesState.status}
+              summary={expensesState.summary}
+            >
+              <ExpensesForm
+                value={form.expenses ?? seedExpenses()}
+                disabled={saving}
+                nozzles={du.nozzles}
+                onChange={(expenses) => editForm(du.duId, (f) => ({ ...f, expenses }))}
+              />
+            </StepCard>
 
             {/* Last · Cash handed over */}
             <StepCard
-              index={hasProducts ? 5 : 4}
+              index={hasProducts ? 6 : 5}
               title={STEP_TITLE.cash}
               status={cash.status}
               summary={cash.summary}
@@ -666,8 +677,8 @@ export const HandoverPanel: React.FC<{
               />
               {preview.ownUse > 0 && (
                 <p className="text-xs text-text-muted">
-                  Own use (fuel / stock) <span className="num">−{inr(preview.ownUse)}</span> ·
-                  deducted from cash sales
+                  Own use (fuel) <span className="num">−{inr(preview.ownUse)}</span> · deducted from
+                  cash sales
                 </p>
               )}
               {preview.merchandise > 0 && (

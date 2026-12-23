@@ -160,7 +160,7 @@ describe('HandoverPanel steps (mobile)', () => {
       expect(screen.getByRole('heading', { level: 2, name: 'DU 1 · D-1' })).toBeTruthy();
     });
 
-    it('shows the five steps of a DU in order', () => {
+    it('shows the six steps of a DU in order', () => {
       withClient(<HandoverPanel />);
       const titles = screen
         .getAllByRole('button')
@@ -171,6 +171,7 @@ describe('HandoverPanel steps (mobile)', () => {
         'Credit & fuel-card sales',
         'Card / UPI',
         'Products sold',
+        'Expenses & own use',
         'Cash handed over',
       ]);
     });
