@@ -249,3 +249,32 @@ describe('withCustomerSale / withoutCustomerSale', () => {
     expect(withoutCustomerSale(after, 'shift-1', 'ct-1')).toBe(after);
   });
 });
+
+describe('withUpdatedOpenShiftSetup (#848)', () => {
+  it('adds newly activated DUs and removes deactivated DUs immediately', () => {
+    const before = cachedStatus();
+    const after = withUpdatedOpenShiftSetup(
+      before,
+      {
+        shiftId: 'shift-1',
+        isZeroState: true,
+        reason: null,
+        staffAssignments: [
+          { duId: 'du-1', userId: 'u-ravi', openingFloat: 2000 },
+          { duId: 'du-3', userId: 'u-meena', openingFloat: 500 },
+        ],
+        terminalLinks: [],
+        recalculatedHandovers: [],
+        reattributedCounts: { handovers: 0, sales: 0, customerTransactions: 0 },
+      },
+      { staffNames: new Map([['u-meena', 'Meena']]) },
+    );
+    expect(after.activeShift.staffAssignments.map((a: any) => a.duId)).toEqual(['du-1', 'du-3']);
+    expect(after.activeShift.staffAssignments[1]).toMatchObject({
+      duId: 'du-3',
+      userId: 'u-meena',
+      openingFloat: '500',
+      userName: 'Meena',
+    });
+  });
+});

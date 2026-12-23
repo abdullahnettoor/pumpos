@@ -11,6 +11,7 @@ import { useUpdateOpenShiftSetupMutation } from '../../query/hooks.js';
 import { useKeyedSave } from '../../office-records/useKeyedSave.js';
 import type { UpdateOpenShiftSetupPayload } from '../../services/cloud.js';
 import { inr } from '../../utils/format.js';
+import { clearDuFromSetup } from './openShiftAssignments.js';
 import {
   describeReattribution,
   detectReassignments,
@@ -228,10 +229,9 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
   const handleToggleRunning = (duId: string, running: boolean) => {
     setRunningByDu((prev) => ({ ...prev, [duId]: running }));
     if (!running) {
-      setAssignments((prev) =>
-        prev.map((a) => (a.duId === duId ? { ...a, userId: '', openingFloat: 0 } : a)),
-      );
-      setTerminalLinks((prev) => prev.map((t) => (t.duId === duId ? { ...t, duId: '' } : t)));
+      const cleared = clearDuFromSetup(duId, assignments, terminalLinks);
+      setAssignments(cleared.assignments);
+      setTerminalLinks(cleared.terminalLinks);
     }
     setReattributeConfirmed(false);
     setError(null);

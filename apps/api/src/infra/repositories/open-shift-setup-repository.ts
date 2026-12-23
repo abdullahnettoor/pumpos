@@ -105,6 +105,10 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
             WHERE ct.shift_id = ${shiftId} AND ct.attendant_id IS NOT NULL AND ct.du_id IS NOT NULL
             GROUP BY ct.attendant_id, ct.du_id
           ) t), '[]'::jsonb) AS customer_txn_counts,
+        COALESCE((SELECT jsonb_agg(DISTINCT ct.du_id)
+          FROM customer_transactions ct
+          JOIN shifts sh ON sh.id = ct.shift_id AND sh.organization_id = ${organizationId} AND sh.station_id = ${stationId}
+          WHERE ct.shift_id = ${shiftId} AND ct.du_id IS NOT NULL), '[]'::jsonb) AS customer_txn_du_ids,
         COALESCE((SELECT jsonb_agg(DISTINCT nz.du_id)
           FROM nozzle_readings nr
           JOIN shifts sh ON sh.id = nr.shift_id AND sh.organization_id = ${organizationId} AND sh.station_id = ${stationId}
@@ -135,6 +139,7 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
         (row.non_zero_terminal_entries as ShiftSetupSnapshot['nonZeroTerminalEntries']) ?? [],
       salesCountsByAttendant,
       customerTxnCountsByUserDu,
+      customerTxnDuIds: new Set(((row.customer_txn_du_ids as string[]) ?? []).filter(Boolean)),
       dirtyNozzleReadingDuIds: new Set(
         ((row.dirty_nozzle_reading_du_ids as string[]) ?? []).filter(Boolean),
       ),

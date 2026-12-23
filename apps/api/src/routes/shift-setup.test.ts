@@ -137,6 +137,17 @@ function makePatchDb(opts: {
     ledgerEntries: number;
     stockMovements: number;
   };
+  inServiceDuIds?: string[];
+  staffAssignments?: Array<{
+    id: string;
+    userId: string;
+    duId: string;
+    openingFloat: number;
+    duCode: string;
+    duName: string;
+  }>;
+  customerTxnDuIds?: string[];
+  dirtyNozzleReadingDuIds?: string[];
 }) {
   let txCount = 0;
   const selectQueue: unknown[][] = [
@@ -180,7 +191,7 @@ function makePatchDb(opts: {
       // gate.discover
       [{ shift: shiftRow, businessDay: dayRow }],
       // listInServiceIds (dispensers)
-      [{ id: DU1_ID }],
+      (opts.inServiceDuIds ?? [DU1_ID]).map((id) => ({ id })),
       // verifyShiftOwned (replaceStaffAssignments)
       [{ id: SHIFT_ID }],
       // existing shift_staff_assignments
@@ -216,7 +227,7 @@ function makePatchDb(opts: {
             ledgerEntries: 0,
             stockMovements: 0,
           },
-          staff_assignments: [
+          staff_assignments: opts.staffAssignments ?? [
             {
               id: 'sa-1',
               userId: USER1_ID,
@@ -231,6 +242,8 @@ function makePatchDb(opts: {
           non_zero_terminal_entries: [],
           sales_counts: [],
           customer_txn_counts: [],
+          customer_txn_du_ids: opts.customerTxnDuIds ?? [],
+          dirty_nozzle_reading_du_ids: opts.dirtyNozzleReadingDuIds ?? [],
         },
       ],
       // StaffDirectory.findAssignableUserIds
@@ -396,6 +409,45 @@ describe('PATCH /shifts/:id/setup', () => {
     });
     expect(mismatch.status).toBe(409);
     expect(getTxCount()).toBe(1);
+  });
+
+  it('rejects deactivating a DU with dirty nozzle readings or unattributed customer transactions (#848)', async () => {
+    const du2Id = '00000000-0000-4000-8000-000000000031';
+    const { db } = makePatchDb({
+      inServiceDuIds: [DU1_ID, du2Id],
+      staffAssignments: [
+        {
+          id: 'sa-1',
+          userId: USER1_ID,
+          duId: DU1_ID,
+          openingFloat: 2000,
+          duCode: 'DU1',
+          duName: 'Pump 1',
+        },
+        {
+          id: 'sa-2',
+          userId: USER1_ID,
+          duId: du2Id,
+          openingFloat: 1000,
+          duCode: 'DU2',
+          duName: 'Pump 2',
+        },
+      ],
+      customerTxnDuIds: [du2Id],
+      dirtyNozzleReadingDuIds: [du2Id],
+    });
+    const res = await makeTestApp({ role: 'Manager', db }).request(`/shifts/${SHIFT_ID}/setup`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        staffAssignments: [{ duId: DU1_ID, userId: USER1_ID, openingFloat: 2000 }],
+      }),
+    });
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as any;
+    expect(body).toMatchObject({ success: false, error: { code: 'CONFLICT' } });
+    expect(body.error.message).toMatch(/credit\/OMC sales/);
+    expect(body.error.message).toMatch(/nozzle readings/);
   });
 });
 

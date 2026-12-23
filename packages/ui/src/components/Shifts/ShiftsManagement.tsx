@@ -15,7 +15,7 @@ import { CloseShiftPage } from './CloseShiftPage.js';
 import { ShiftCloseSuccess } from './ShiftCloseSuccess.js';
 import { BusinessDayTab } from './BusinessDayTab.js';
 import { seedStaffAssignments } from './seedStaffAssignments.js';
-import { buildOpenShiftAssignments } from './openShiftAssignments.js';
+import { buildOpenShiftAssignments, clearDuFromSetup } from './openShiftAssignments.js';
 import { OpenShiftForm } from './OpenShiftForm.js';
 import { noRateRefusal } from './shiftRates.js';
 import { LiveShiftView } from './LiveShiftView.js';
@@ -511,10 +511,9 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
       return next;
     });
     if (!running) {
-      setStaffAssignments((prev) =>
-        prev.map((a) => (a.duId === duId ? { ...a, userId: '', openingFloat: 0 } : a)),
-      );
-      setTerminalAssignments((prev) => prev.map((t) => (t.duId === duId ? { ...t, duId: '' } : t)));
+      const cleared = clearDuFromSetup(duId, staffAssignments, terminalAssignments);
+      setStaffAssignments(cleared.assignments);
+      setTerminalAssignments(cleared.terminalLinks);
     }
   };
 

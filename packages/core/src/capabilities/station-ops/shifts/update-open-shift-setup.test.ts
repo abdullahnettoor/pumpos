@@ -240,7 +240,33 @@ function zeroStateSnapshot(overrides: Partial<ShiftSetupSnapshot> = {}): ShiftSe
     nonZeroTerminalEntries: [],
     salesCountsByAttendant: new Map(),
     customerTxnCountsByUserDu: new Map(),
+    customerTxnDuIds: new Set(),
+    dirtyNozzleReadingDuIds: new Set(),
     ...overrides,
+  };
+}
+
+function defaultNozzleDeps() {
+  return {
+    nozzles: {
+      findById: async () => null,
+      save: async () => {},
+      deleteById: async () => true,
+      listByStation: async () => [],
+    },
+    nozzleReadings: {
+      lastClosingByNozzleIds: async () => new Map<string, number>(),
+      saveMany: async () => {},
+      listByShift: async () => [],
+      updateClosingMany: async () => {},
+    },
+    fuelPrices: {
+      save: async () => {},
+      listByStation: async () => [],
+    },
+    fuels: {
+      findNames: async () => new Map<string, string>(),
+    },
   };
 }
 
@@ -274,6 +300,7 @@ function buildUseCase(
         return new Set(userIds.filter((id) => allowed.includes(id)));
       },
     },
+    ...defaultNozzleDeps(),
     events,
   });
   return { useCase, gate, setup, store };
@@ -999,6 +1026,7 @@ describe('UpdateOpenShiftSetup', () => {
         setup,
         dispensers: { listInServiceIds: async () => ['du-1', 'du-2'] },
         staff: { findAssignableUserIds: async (_org, _st, ids) => new Set(ids) },
+        ...defaultNozzleDeps(),
         events,
       });
 
@@ -1059,6 +1087,27 @@ describe('UpdateOpenShiftSetup', () => {
       if (!res.success) {
         expect(res.error.code).toBe('CONFLICT');
         expect(res.error.message).toMatch(/nozzle readings/i);
+      }
+    });
+
+    it('refuses to deactivate a DU with customer_transactions even when attendant_id is null', async () => {
+      const snapshot = zeroStateSnapshot({
+        terminalLinks: [],
+        customerTxnCountsByUserDu: new Map(),
+        customerTxnDuIds: new Set(['du-2']),
+      });
+      const { useCase } = buildUseCase({ snapshot });
+      const res = await useCase.execute(
+        {
+          shiftId: 'sh-1',
+          staffAssignments: [{ duId: 'du-1', userId: 'u-1', openingFloat: 2000 }],
+        },
+        makeCtx('Manager'),
+      );
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error.code).toBe('CONFLICT');
+        expect(res.error.message).toMatch(/credit\/OMC sales/i);
       }
     });
   });

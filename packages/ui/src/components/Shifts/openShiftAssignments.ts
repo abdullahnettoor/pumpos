@@ -50,3 +50,23 @@ export function buildOpenShiftAssignments(
     ...(skipped.length > 0 ? { skippedDuIds: skipped } : {}),
   };
 }
+
+/**
+ * Clear a dispenser's attendant/float and detach its POS terminals back to
+ * shift-wide when it is toggled "Off this shift" (#848).
+ */
+export function clearDuFromSetup<
+  TAssign extends { duId: string; userId: string; openingFloat: number },
+  TTerm extends { terminalId: string; duId: string },
+>(
+  duId: string,
+  assignments: readonly TAssign[],
+  terminalLinks: readonly TTerm[],
+): { assignments: TAssign[]; terminalLinks: TTerm[] } {
+  return {
+    assignments: assignments.map((a) =>
+      a.duId === duId ? { ...a, userId: '', openingFloat: 0 } : a,
+    ),
+    terminalLinks: terminalLinks.map((t) => (t.duId === duId ? { ...t, duId: '' } : t)),
+  };
+}

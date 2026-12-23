@@ -1,10 +1,7 @@
 import {
   can,
   canAny,
-  currentFuelPriceByProduct,
   drawerProductCash,
-  fuelsWithoutRate,
-  noRateInEffectMessage,
   productCashDrawer,
   reconcileDrawer,
   updateOpenShiftSetupCommandSchema,
@@ -37,6 +34,7 @@ import {
   type NozzleReadingRepository,
   type ShiftActivityCounts,
 } from './ports.js';
+import { prepareSeededNozzleReadings } from './seed-nozzle-readings.js';
 import { resolveShiftBusinessDayWrite, type ShiftWriteGateReader } from './resolve-shift-write.js';
 
 export interface ShiftSetupAssignmentRow {
@@ -99,8 +97,10 @@ export interface ShiftSetupSnapshot {
   salesCountsByAttendant: Map<string, number>;
   /** Count of customer_transactions rows grouped by `${attendantId}::${duId}` for this shift. */
   customerTxnCountsByUserDu: Map<string, number>;
+  /** All dispenser IDs with any customer_transactions row on this shift, even when attendant_id is NULL (#848). */
+  customerTxnDuIds: Set<string>;
   /** Dispenser IDs whose nozzle_readings on this shift differ from opening or have testing volume (#848). */
-  dirtyNozzleReadingDuIds?: Set<string>;
+  dirtyNozzleReadingDuIds: Set<string>;
 }
 
 export interface ShiftSetupHandoverUpdate {
@@ -144,7 +144,7 @@ export interface OpenShiftSetupRepository {
     shiftId: string,
     moves: ShiftSetupReattribution[],
   ): Promise<ReattributionCounts>;
-  deleteUntouchedNozzleReadingsForDus?(
+  deleteUntouchedNozzleReadingsForDus(
     organizationId: string,
     stationId: string,
     shiftId: string,
@@ -178,10 +178,10 @@ export interface UpdateOpenShiftSetupDeps {
   dispensers: InServiceDispenserReader;
   staff: StaffDirectory;
   events: EventPublisher;
-  nozzles?: NozzleRepository;
-  nozzleReadings?: NozzleReadingRepository;
-  fuelPrices?: FuelPriceRepository;
-  fuels?: FuelNameReader;
+  nozzles: NozzleRepository;
+  nozzleReadings: NozzleReadingRepository;
+  fuelPrices: FuelPriceRepository;
+  fuels: FuelNameReader;
 }
 
 export interface ShiftSetupStateSnapshot {
@@ -316,17 +316,13 @@ export class UpdateOpenShiftSetup implements UseCase<
         : [];
 
     if (deactivatedDuIds.length > 0) {
-      const dirtyDuIds = snapshot.dirtyNozzleReadingDuIds ?? new Set<string>();
       for (const duId of deactivatedDuIds) {
         const prev = currentByDu.get(duId);
         const reasons: string[] = [];
         if (snapshot.handovers.some((h) => h.duId === duId)) {
           reasons.push('handover');
         }
-        const hasCustomerTxn = [...snapshot.customerTxnCountsByUserDu.entries()].some(
-          ([key, count]) => key.endsWith(`::${duId}`) && count > 0,
-        );
-        if (hasCustomerTxn) {
+        if (snapshot.customerTxnDuIds.has(duId)) {
           reasons.push('credit/OMC sales');
         }
         if (prev) {
@@ -340,7 +336,7 @@ export class UpdateOpenShiftSetup implements UseCase<
             reasons.push('product sales');
           }
         }
-        if (dirtyDuIds.has(duId)) {
+        if (snapshot.dirtyNozzleReadingDuIds.has(duId)) {
           reasons.push('nozzle readings');
         }
         if (reasons.length > 0) {
@@ -372,60 +368,25 @@ export class UpdateOpenShiftSetup implements UseCase<
     // Prepare nozzle readings for any newly activated (previously skipped) DUs (#848).
     let readingsToSeed: NozzleReading[] = [];
     if (activatedDuIds.length > 0) {
-      if (
-        !this.deps.nozzles ||
-        !this.deps.nozzleReadings ||
-        !this.deps.fuelPrices ||
-        !this.deps.fuels
-      ) {
-        return err(
-          invariantViolation(
-            'Activating a dispenser mid-shift requires nozzle and fuel price repositories',
-          ),
-        );
-      }
       const activatedSet = new Set(activatedDuIds);
       const allNozzles = await this.deps.nozzles.listByStation(ctx.organizationId, shift.stationId);
       const nozzlesToSeed = allNozzles.filter((n) => activatedSet.has(n.duId));
       if (nozzlesToSeed.length > 0) {
-        const now = ctx.clock.now();
-        const nowIso = now.toISOString();
-        const prices = await this.deps.fuelPrices.listByStation(
-          ctx.organizationId,
-          shift.stationId,
-          nowIso,
-        );
-        const currentPrice = currentFuelPriceByProduct(prices, now);
-        const unrated = fuelsWithoutRate(nozzlesToSeed, (productId) => currentPrice.has(productId));
-        if (unrated.length > 0) {
-          const names = await this.deps.fuels.findNames(ctx.organizationId, unrated);
-          const fuels = unrated
-            .map((id) => ({ id, name: names.get(id) ?? 'A fuel' }))
-            .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-          return err(
-            validationError(noRateInEffectMessage(fuels.map((f) => f.name)), {
-              productIds: fuels.map((f) => f.id),
-            }),
-          );
-        }
-        const lastClosing = await this.deps.nozzleReadings.lastClosingByNozzleIds(
-          nozzlesToSeed.map((n) => n.id),
-          ctx.organizationId,
-        );
-        readingsToSeed = nozzlesToSeed.map((n) => {
-          const opening = lastClosing.get(n.id) ?? Number(n.currentReading);
-          return {
-            id: ctx.ids.newId(),
-            shiftId: shift.id,
-            nozzleId: n.id,
-            openingReading: String(opening),
-            closingReading: String(opening),
-            volumeSold: '0',
-            testingVolume: '0',
-            unitPrice: currentPrice.get(n.productId)!.price,
-            createdAt: nowIso,
-          };
+        const seeded = await prepareSeededNozzleReadings({
+          organizationId: ctx.organizationId,
+          stationId: shift.stationId,
+          shiftId: shift.id,
+          nozzles: nozzlesToSeed,
+          now: ctx.clock.now(),
+          ids: ctx.ids,
+          deps: {
+            nozzleReadings: this.deps.nozzleReadings,
+            fuelPrices: this.deps.fuelPrices,
+            fuels: this.deps.fuels,
+          },
         });
+        if (!seeded.success) return seeded;
+        readingsToSeed = seeded.data;
       }
     }
 
@@ -576,7 +537,7 @@ export class UpdateOpenShiftSetup implements UseCase<
     };
 
     // 6. Persist atomically within the caller's transaction.
-    if (deactivatedDuIds.length > 0 && this.deps.setup.deleteUntouchedNozzleReadingsForDus) {
+    if (deactivatedDuIds.length > 0) {
       await this.deps.setup.deleteUntouchedNozzleReadingsForDus(
         ctx.organizationId,
         shift.stationId,
@@ -584,7 +545,7 @@ export class UpdateOpenShiftSetup implements UseCase<
         deactivatedDuIds,
       );
     }
-    if (readingsToSeed.length > 0 && this.deps.nozzleReadings) {
+    if (readingsToSeed.length > 0) {
       await this.deps.nozzleReadings.saveMany(readingsToSeed);
     }
     if (cmd.staffAssignments !== undefined) {

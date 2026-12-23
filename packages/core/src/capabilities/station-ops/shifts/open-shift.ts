@@ -1,11 +1,5 @@
 import { z } from 'zod';
-import {
-  currentFuelPriceByProduct,
-  fuelsWithoutRate,
-  isValidBusinessDate,
-  noRateInEffectMessage,
-  resolveBusinessDate,
-} from '@pump/shared';
+import { isValidBusinessDate, resolveBusinessDate } from '@pump/shared';
 import {
   BusinessEvents,
   conflictError,
@@ -28,13 +22,13 @@ import type { BusinessDay, BusinessDayWriteRepository } from '../business-days/i
 import type { NozzleRepository } from '../../station-setup/nozzles/index.js';
 import type { FuelPriceRepository } from '../../station-setup/pricing/index.js';
 import type {
-  NozzleReading,
   NozzleReadingRepository,
   Shift,
   ShiftRepository,
   StaffAssignmentInput,
   TerminalLinkInput,
 } from './ports.js';
+import { prepareSeededNozzleReadings } from './seed-nozzle-readings.js';
 
 export interface OpenShiftCommand {
   stationId: string;
@@ -264,35 +258,30 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
     const allNozzles = await this.deps.nozzles.listByStation(ctx.organizationId, cmd.stationId);
     const nozzles = allNozzles.filter((n) => assignedDuIds.has(n.duId));
 
-    // The rate each nozzle sells at for the whole shift: its fuel's price in
-    // effect now. A scheduled price, effective later, is not used (#619); the
-    // shift keeps its opening rate until it is closed.
-    const prices = await this.deps.fuelPrices.listByStation(
-      ctx.organizationId,
-      cmd.stationId,
-      nowIso,
-    );
-    const currentPrice = currentFuelPriceByProduct(prices, now);
-
-    /*
-     * A fuel with no rate in effect would sell at ₹0 for the whole shift, and
-     * every litre of it would read as the Attendant's surplus. Refused, before
-     * anything is written (#630). Only fuels on the nozzles above count: a
-     * fuel no running pump sells does not block the open.
-     */
-    const unrated = fuelsWithoutRate(nozzles, (productId) => currentPrice.has(productId));
-    if (unrated.length > 0) {
-      const names = await this.deps.fuels.findNames(ctx.organizationId, unrated);
-      // By name: the nozzle order is the database's, and the message should not vary.
-      const fuels = unrated
-        .map((id) => ({ id, name: names.get(id) ?? 'A fuel' }))
-        .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-      return err(
-        validationError(noRateInEffectMessage(fuels.map((f) => f.name)), {
-          productIds: fuels.map((f) => f.id),
-        }),
-      );
+    const initialByNozzle = new Map<string, number>();
+    for (const ir of cmd.initialReadings ?? []) {
+      initialByNozzle.set(ir.nozzleId, ir.openingReading);
     }
+
+    // Reserve shift id so seeded readings can be validated (incl. rate check, #630)
+    // before any Business Day or Shift rows are written.
+    const shiftId = ctx.ids.newId();
+    const readingsResult = await prepareSeededNozzleReadings({
+      organizationId: ctx.organizationId,
+      stationId: cmd.stationId,
+      shiftId,
+      nozzles,
+      now,
+      ids: ctx.ids,
+      initialReadings: initialByNozzle,
+      deps: {
+        nozzleReadings: this.deps.nozzleReadings,
+        fuelPrices: this.deps.fuelPrices,
+        fuels: this.deps.fuels,
+      },
+    });
+    if (!readingsResult.success) return readingsResult;
+    const readings = readingsResult.data;
 
     const events: DomainEvent[] = [];
 
@@ -363,7 +352,7 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
 
     // Create the shift.
     const shift: Shift = {
-      id: ctx.ids.newId(),
+      id: shiftId,
       organizationId: ctx.organizationId,
       stationId: cmd.stationId,
       businessDayId: businessDay.id,
@@ -389,32 +378,8 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
       await this.deps.shifts.addTerminalLinks(shift.id, cmd.terminalLinks);
     }
 
-    // Seed nozzle opening readings, for the dispensers actually in service.
-    if (nozzles.length > 0) {
-      const lastClosing = await this.deps.nozzleReadings.lastClosingByNozzleIds(
-        nozzles.map((n) => n.id),
-        ctx.organizationId,
-      );
-      const initialByNozzle = new Map<string, number>();
-      for (const ir of cmd.initialReadings ?? [])
-        initialByNozzle.set(ir.nozzleId, ir.openingReading);
-
-      const readings: NozzleReading[] = nozzles.map((n) => {
-        const opening =
-          lastClosing.get(n.id) ?? initialByNozzle.get(n.id) ?? Number(n.currentReading);
-        return {
-          id: ctx.ids.newId(),
-          shiftId: shift.id,
-          nozzleId: n.id,
-          openingReading: String(opening),
-          closingReading: String(opening),
-          volumeSold: '0',
-          testingVolume: '0',
-          // Every fuel here has a rate in effect: checked above.
-          unitPrice: currentPrice.get(n.productId)!.price,
-          createdAt: nowIso,
-        };
-      });
+    // Seed nozzle opening readings, for the active (assigned) dispensers.
+    if (readings.length > 0) {
       await this.deps.nozzleReadings.saveMany(readings);
     }
 
