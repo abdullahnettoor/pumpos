@@ -20,6 +20,7 @@ import {
 import {
   OpenShift,
   UpdateOpenShiftSetup,
+  isShiftInZeroState,
   RecordNozzleReadings,
   CloseShift,
   ReopenShift,
@@ -754,12 +755,7 @@ shiftsRouter.get('/status', async (c) => {
       ledgerEntries: Number(rawActivity.ledgerEntries ?? 0),
       stockMovements: Number(rawActivity.stockMovements ?? 0),
     };
-    const isZeroState =
-      activityCounts.handovers === 0 &&
-      activityCounts.sales === 0 &&
-      activityCounts.customerTransactions === 0 &&
-      activityCounts.ledgerEntries === 0 &&
-      activityCounts.stockMovements === 0;
+    const isZeroState = isShiftInZeroState(activityCounts);
     const salesCountByAttendant = new Map<string, number>();
     for (const r of (detail.sales_counts_by_attendant as Array<{
       attendantId: string;
@@ -1643,12 +1639,36 @@ shiftsRouter.post(
   },
 );
 
+const updateOpenShiftSetupBody = z
+  .object({
+    reason: z.string().nullable().optional(),
+    reattributeRecords: z.boolean().optional(),
+    staffAssignments: z
+      .array(
+        z.object({
+          duId: z.string().min(1),
+          userId: z.string().min(1),
+          openingFloat: z.coerce.number().min(0),
+        }),
+      )
+      .optional(),
+    terminalLinks: z
+      .array(
+        z.object({
+          terminalId: z.string().min(1),
+          duId: z.string().min(1).nullable().optional(),
+        }),
+      )
+      .optional(),
+  })
+  .strict();
+
 // PATCH /api/shifts/:id/setup — edit an OPEN shift's opening floats, POS
 // terminal links, and attendant assignments (#843).
 shiftsRouter.patch(
   '/:id/setup',
   writePolicyGuard('PATCH /shifts/:id/setup'),
-  validateJson(z.object({}).passthrough()),
+  validateJson(updateOpenShiftSetupBody),
   async (c) => {
     const user = c.var.user;
     if (!canAny(user, ['shifts.open', 'shifts.editActive'])) {

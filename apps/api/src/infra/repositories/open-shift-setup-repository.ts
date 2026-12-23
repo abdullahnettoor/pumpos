@@ -50,7 +50,7 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
           ))
           FROM shift_staff_assignments sa
           JOIN shifts sh ON sh.id = sa.shift_id AND sh.organization_id = ${organizationId} AND sh.station_id = ${stationId}
-          LEFT JOIN dispenser_units du ON du.id = sa.du_id AND du.organization_id = ${organizationId}
+          LEFT JOIN dispenser_units du ON du.id = sa.du_id AND du.organization_id = ${organizationId} AND du.station_id = ${stationId}
           WHERE sa.shift_id = ${shiftId}), '[]'::jsonb) AS staff_assignments,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'id', l.id,
@@ -256,6 +256,7 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
 
   async updateHandoverReconciliations(
     organizationId: string,
+    stationId: string,
     updates: ShiftSetupHandoverUpdate[],
   ): Promise<void> {
     for (const u of updates) {
@@ -270,6 +271,7 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
           and(
             eq(schema.attendantHandovers.id, u.id),
             eq(schema.attendantHandovers.organizationId, organizationId),
+            eq(schema.attendantHandovers.stationId, stationId),
           ),
         );
     }
@@ -277,11 +279,29 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
 
   async reattributeRecords(
     organizationId: string,
+    stationId: string,
     shiftId: string,
     moves: ShiftSetupReattribution[],
   ): Promise<ReattributionCounts> {
-    const owned = await this.verifyShiftOwned(organizationId, shiftId);
+    const owned = await this.verifyShiftOwned(organizationId, shiftId, stationId);
     if (!owned) return { handovers: 0, sales: 0, customerTransactions: 0 };
+
+    // Snapshot sales IDs per outgoing attendant BEFORE any UPDATE so swaps
+    // (e.g. DU1: A→B, DU2: B→A) cannot clobber each other sequentially.
+    const salesIdsByMove = new Map<ShiftSetupReattribution, string[]>();
+    for (const move of moves) {
+      if (!move.reattributeSales) continue;
+      const rows = await this.db
+        .select({ id: schema.sales.id })
+        .from(schema.sales)
+        .where(
+          and(eq(schema.sales.shiftId, shiftId), eq(schema.sales.attendantId, move.fromUserId)),
+        );
+      salesIdsByMove.set(
+        move,
+        rows.map((r) => r.id),
+      );
+    }
 
     let handovers = 0;
     let sales = 0;
@@ -294,6 +314,7 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
         .where(
           and(
             eq(schema.attendantHandovers.organizationId, organizationId),
+            eq(schema.attendantHandovers.stationId, stationId),
             eq(schema.attendantHandovers.shiftId, shiftId),
             eq(schema.attendantHandovers.duId, move.duId),
             eq(schema.attendantHandovers.userId, move.fromUserId),
@@ -315,13 +336,12 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
         .returning({ id: schema.customerTransactions.id });
       customerTransactions += updatedCt.length;
 
-      if (move.reattributeSales) {
+      const saleIds = salesIdsByMove.get(move);
+      if (saleIds && saleIds.length > 0) {
         const updatedSales = await this.db
           .update(schema.sales)
           .set({ attendantId: move.toUserId })
-          .where(
-            and(eq(schema.sales.shiftId, shiftId), eq(schema.sales.attendantId, move.fromUserId)),
-          )
+          .where(and(eq(schema.sales.shiftId, shiftId), inArray(schema.sales.id, saleIds)))
           .returning({ id: schema.sales.id });
         sales += updatedSales.length;
       }
@@ -330,11 +350,22 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
     return { handovers, sales, customerTransactions };
   }
 
-  private async verifyShiftOwned(organizationId: string, shiftId: string): Promise<boolean> {
+  private async verifyShiftOwned(
+    organizationId: string,
+    shiftId: string,
+    stationId?: string,
+  ): Promise<boolean> {
+    const conditions = [
+      eq(schema.shifts.id, shiftId),
+      eq(schema.shifts.organizationId, organizationId),
+    ];
+    if (stationId) {
+      conditions.push(eq(schema.shifts.stationId, stationId));
+    }
     const [row] = await this.db
       .select({ id: schema.shifts.id })
       .from(schema.shifts)
-      .where(and(eq(schema.shifts.id, shiftId), eq(schema.shifts.organizationId, organizationId)))
+      .where(and(...conditions))
       .limit(1);
     return Boolean(row);
   }

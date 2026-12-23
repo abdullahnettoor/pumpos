@@ -167,6 +167,7 @@ class FakeSetupRepo implements OpenShiftSetupRepository {
 
   async updateHandoverReconciliations(
     _orgId: string,
+    _stationId: string,
     updates: ShiftSetupHandoverUpdate[],
   ): Promise<void> {
     this.handoverUpdates.push(...updates);
@@ -174,6 +175,7 @@ class FakeSetupRepo implements OpenShiftSetupRepository {
 
   async reattributeRecords(
     _orgId: string,
+    _stationId: string,
     _shiftId: string,
     moves: ShiftSetupReattribution[],
   ): Promise<ReattributionCounts> {

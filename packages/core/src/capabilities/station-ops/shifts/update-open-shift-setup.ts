@@ -139,10 +139,12 @@ export interface OpenShiftSetupRepository {
   ): Promise<void>;
   updateHandoverReconciliations(
     organizationId: string,
+    stationId: string,
     updates: ShiftSetupHandoverUpdate[],
   ): Promise<void>;
   reattributeRecords(
     organizationId: string,
+    stationId: string,
     shiftId: string,
     moves: ShiftSetupReattribution[],
   ): Promise<ReattributionCounts>;
@@ -394,6 +396,8 @@ export class UpdateOpenShiftSetup implements UseCase<
     }
 
     // 4. Compute atomic handover recalculations for any DU whose opening float changed.
+    // Use post-edit DU ownership so simultaneous reassignment + float edit reflects
+    // the updated productCashDrawer assignment.
     const handoverUpdates: ShiftSetupHandoverUpdate[] = [];
     if (cmd.staffAssignments !== undefined) {
       for (const next of cmd.staffAssignments) {
@@ -404,11 +408,18 @@ export class UpdateOpenShiftSetup implements UseCase<
         if (!handover) continue;
         if (prev && prev.openingFloat === next.openingFloat) continue;
 
-        const attendantDus = snapshot.staffAssignments
-          .filter((a) => a.userId === handover.attendantId)
-          .map((a) => ({ duId: a.duId, duCode: a.duCode, duName: a.duName }));
+        const postEditAttendantDus = cmd.staffAssignments
+          .filter((a) => a.userId === next.userId)
+          .map((a) => {
+            const existing = currentByDu.get(a.duId);
+            return {
+              duId: a.duId,
+              duCode: existing?.duCode ?? null,
+              duName: existing?.duName ?? null,
+            };
+          });
         const merchandiseCash = drawerProductCash({
-          assignments: attendantDus,
+          assignments: postEditAttendantDus,
           duId: handover.duId,
           productCash: handover.merchandiseCash,
         });
@@ -476,10 +487,19 @@ export class UpdateOpenShiftSetup implements UseCase<
     }
     const reattributedCounts: ReattributionCounts =
       moves.length > 0
-        ? await this.deps.setup.reattributeRecords(ctx.organizationId, shift.id, moves)
+        ? await this.deps.setup.reattributeRecords(
+            ctx.organizationId,
+            shift.stationId,
+            shift.id,
+            moves,
+          )
         : { handovers: 0, sales: 0, customerTransactions: 0 };
     if (handoverUpdates.length > 0) {
-      await this.deps.setup.updateHandoverReconciliations(ctx.organizationId, handoverUpdates);
+      await this.deps.setup.updateHandoverReconciliations(
+        ctx.organizationId,
+        shift.stationId,
+        handoverUpdates,
+      );
     }
     if (nextTerminalLinks !== undefined) {
       await this.deps.setup.replaceTerminalLinks(ctx.organizationId, shift.id, nextTerminalLinks);
