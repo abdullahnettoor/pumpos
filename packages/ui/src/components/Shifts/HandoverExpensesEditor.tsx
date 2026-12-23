@@ -115,7 +115,7 @@ export function HandoverExpensesEditor({ value, onChange, disabled, nozzles }: P
         </h2>
         <span className="text-[12px] text-ink-muted">Drawer cash or internal stock</span>
         {sectionTotal > 0 && (
-          <span className="ml-auto font-mono text-[13px] text-ink-strong">
+          <span className="ml-auto font-mono text-[13px] tabular-nums text-ink-strong">
             {formatMoney(sectionTotal)}
           </span>
         )}
@@ -179,14 +179,18 @@ export function HandoverExpensesEditor({ value, onChange, disabled, nozzles }: P
         </Button>
       ) : (
         <DataSection
-          title="expense categories and products"
+          title={
+            draft.mode === 'STOCK_OWN_USE'
+              ? 'expense categories and products'
+              : 'expense categories'
+          }
           query={draft.mode === 'STOCK_OWN_USE' ? [categories, products] : categories}
           shape="bare"
           placeholderHeight={120}
           enabled
           isEmpty={heads.length === 0}
           empty={
-            <div className="flex items-center justify-between gap-2 rounded-input border border-border-soft bg-surface p-3">
+            <div className="flex items-center justify-between gap-2 rounded-card border border-border-soft bg-surface p-3">
               <p className="text-[12px] text-ink-muted">No expense categories available.</p>
               <Button type="button" variant="secondary" size="sm" onClick={closeForm}>
                 Done
@@ -197,7 +201,7 @@ export function HandoverExpensesEditor({ value, onChange, disabled, nozzles }: P
           <fieldset
             aria-label={editingKey ? 'Edit expense entry' : 'Add expense entry'}
             disabled={disabled}
-            className="flex min-w-0 flex-col gap-3 rounded-input border border-border-soft bg-surface p-3"
+            className="flex min-w-0 flex-col gap-3 rounded-card border border-border-soft bg-surface p-3"
           >
             <div className="flex flex-col gap-1">
               <span className="text-[12px] font-medium text-ink-muted">Expense mode</span>

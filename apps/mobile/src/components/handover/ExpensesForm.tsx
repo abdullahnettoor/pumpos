@@ -145,7 +145,11 @@ export const ExpensesForm: React.FC<{
         </div>
       ) : (
         <DataSection
-          title="expense categories and products"
+          title={
+            draft.mode === 'STOCK_OWN_USE'
+              ? 'expense categories and products'
+              : 'expense categories'
+          }
           query={draft.mode === 'STOCK_OWN_USE' ? [categories, products] : categories}
           shape="bare"
           placeholderHeight={120}
