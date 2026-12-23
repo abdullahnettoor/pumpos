@@ -49,6 +49,8 @@ import { DRAWER_KEY } from './liveShiftInputs.js';
 import { CloseNote } from './CloseShiftSteps.js';
 import { denominationCountError } from './closeShiftModel.js';
 import { HandoverProductSaleDrawer } from './HandoverProductSaleDrawer.js';
+import { HandoverExpensesEditor } from './HandoverExpensesEditor.js';
+import { expensePreview, seedExpenses } from './handoverExpenses.js';
 import {
   acceptedHandoverRecon,
   handoverNozzles,
@@ -159,7 +161,15 @@ interface HandoverDrawerProps {
   onOpeningFloatUpdated?: (openingFloat: number) => void;
   /** Called after a credit line is added/voided so the parent can refetch status. */
   onCreditChanged?: () => void | Promise<void>;
-  existingHandover: any;
+  existingHandover:
+    | (Partial<RecordHandoverResult['handover']> & {
+        terminalEntries?: RecordHandoverResult['terminalEntries'];
+        expenses?: RecordHandoverResult['expenses'];
+        drawerExpenseTotal?: string;
+        ownUseTotal?: string;
+      })
+    | null
+    | undefined;
   onSaveSuccess: () => void;
   /** Owner / Manager: a product sale line with no MRP offers Set MRP (#638). */
   canSetMrp?: boolean;
@@ -167,9 +177,8 @@ interface HandoverDrawerProps {
 
 /**
  * The Handover drawer (#534): one Drawer's nozzle readings, card / UPI
- * batches, customer sales, cash and drops, and the reconciliation that reads
- * expected = float + fuel cash + product cash − drops, with its variance in
- * the shared vocabulary.
+ * batches, customer sales, cash, drops and expenses. Expected cash is float
+ * plus cash sales (excluding metered own use) less drops and drawer spending.
  *
  * The body only exists while the drawer is open, so everything it prefills from
  * props is an initial value rather than something an effect has to push in and
@@ -275,6 +284,8 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
   );
   // Starts open only when editing a handover that already has drops (#304).
   const [hasDrops, setHasDrops] = useState(() => Number(existingHandover?.cashDrops) > 0);
+  const [expenses, setExpenses] = useState(() => seedExpenses(existingHandover?.expenses));
+  const preview = expensePreview(expenses);
   const {
     register,
     handleSubmit,
@@ -288,7 +299,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
     // helpful anchor, and testing pre-fills from the previously-saved value so
     // re-saving a handover cannot silently zero a calibration volume.
     defaultValues: (() => {
-      const existingEntries: any[] = existingHandover?.terminalEntries ?? [];
+      const existingEntries = existingHandover?.terminalEntries ?? [];
       const nozzleReadings: Record<string, Typed> = {};
       const nozzleTesting: Record<string, Typed> = {};
       for (const nz of nozzles) {
@@ -728,7 +739,13 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
   });
   const terminalCardTotal = reconInput.terminalCard;
   const terminalUpiTotal = reconInput.terminalUpi;
-  const recon = acceptedResult ? acceptedHandoverRecon(acceptedResult) : handoverRecon(reconInput);
+  const recon = acceptedResult
+    ? acceptedHandoverRecon(acceptedResult)
+    : handoverRecon({
+        ...reconInput,
+        ownUse: preview.ownUse,
+        drawerExpenses: preview.drawerExpenses,
+      });
   const productNonCash = Number(merchandiseNonCash) || 0;
   const shownVolume = acceptedResult
     ? acceptedResult.nozzleReadings.reduce((sum, reading) => sum + reading.grossVolume, 0)
@@ -759,6 +776,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
     .filter((o) => o.lit > o.metered + 0.001);
 
   const onSubmit = async (values: HandoverFormValues) => {
+    if (preview.invalid) return;
     setError(null);
 
     // Terminals are assigned but no card/UPI declared: legitimate when no
@@ -808,6 +826,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
         cashHandedOver: Number(values.cashHandedOver),
         denominationCount: Object.keys(cashBreakdown).length > 0 ? cashBreakdown : undefined,
         cashDrops: Number(values.cashDrops || 0),
+        ...preview.payload,
         ...(aggregateAllowed
           ? {
               cardHandedOver: Number(values.cardHandedOver || 0),
@@ -854,6 +873,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
         });
       }
       acceptedFormFingerprintRef.current = JSON.stringify(getValues());
+      setExpenses(seedExpenses(result.expenses));
       setAcceptedResult(result);
       // The Drawer's row on the board and the close page confirms it (#606).
       flashRows([DRAWER_KEY(userId, duId)]);
@@ -974,7 +994,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
         form={formId}
         variant="primary"
         size="md"
-        disabled={anyInvalid}
+        disabled={anyInvalid || preview.invalid}
         loading={submitting}
       >
         {acceptedResult ? 'Save changes' : 'Save handover & readings'}
@@ -1496,7 +1516,15 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
             )}
           </section>
 
-          {/* 5. Reconciliation: expected = float + fuel cash + product cash − drops */}
+          <HandoverExpensesEditor
+            value={expenses}
+            nozzles={nozzles}
+            disabled={submitting}
+            onChange={(next) => {
+              setExpenses(next);
+              setAcceptedResult(null);
+            }}
+          />
           <section className="flex flex-col gap-2" aria-label="Reconciliation">
             <SectionHeader
               title="Reconciliation"
@@ -1557,6 +1585,16 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
               )}
               <ReconLine label="Card · UPI" value={minus(recon.cardUpi)} />
               <ReconLine label="Credit · OMC card" value={minus(recon.creditOmc)} />
+              {preview.ownUse > 0 && (
+                <ReconLine label="Own use (fuel / stock)" value={minus(preview.ownUse)} />
+              )}
+              {preview.merchandise > 0 && (
+                <ReconLine
+                  muted
+                  label="Merchandise own use (non-cash)"
+                  value={formatMoney(preview.merchandise)}
+                />
+              )}
               <ReconLine total label="Cash sales" value={formatMoney(recon.cashSales)} />
               <ReconLine
                 label={
@@ -1722,6 +1760,12 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
                 </div>
               )}
               <ReconLine label="Cash drops" value={minus(recon.drops)} />
+              {preview.drawerExpenses > 0 && (
+                <ReconLine
+                  label="Expenses paid from drawer"
+                  value={minus(preview.drawerExpenses)}
+                />
+              )}
               <ReconLine total label="Expected in drawer" value={formatMoney(recon.expected)} />
               <ReconLine label="Declared cash" value={formatMoney(recon.declaredCash)} />
               <ReconLine

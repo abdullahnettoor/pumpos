@@ -209,6 +209,8 @@ export interface HandoverRecon {
 }
 
 export interface HandoverReconInput {
+  ownUse?: number;
+  drawerExpenses?: number;
   fuelSales: number;
   productCash: number;
   card: number;
@@ -234,6 +236,8 @@ export function handoverRecon(i: HandoverReconInput): HandoverRecon {
     omcCardSales: i.omc,
     cashHandedOver: i.declaredCash,
     cashDrops: i.drops,
+    ownUse: i.ownUse,
+    drawerExpenses: i.drawerExpenses,
   });
   return {
     source: 'preview',
@@ -255,6 +259,7 @@ export function handoverRecon(i: HandoverReconInput): HandoverRecon {
 
 /** The slice of the server's accepted Handover the reconciliation reads. */
 export interface AcceptedHandover {
+  drawerExpenseTotal?: number;
   handover: {
     cashHandedOver: string | number;
     cardHandedOver: string | number;
@@ -280,7 +285,7 @@ export function acceptedHandoverRecon(a: AcceptedHandover): HandoverRecon {
     productCash: paise(a.merchandiseCash),
     cardUpi: paise(n(a.handover.cardHandedOver) + n(a.handover.upiHandedOver)),
     creditOmc: paise(a.creditSales + a.omcCardSales),
-    cashSales: paise(a.expectedCash - a.openingFloat + a.cashDrops),
+    cashSales: paise(a.expectedCash - a.openingFloat + a.cashDrops + (a.drawerExpenseTotal ?? 0)),
     openingFloat: paise(a.openingFloat),
     drops: paise(a.cashDrops),
     expected: paise(a.expectedCash),

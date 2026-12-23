@@ -58,7 +58,7 @@ export function expenseRows(data: ExpenseReport): PRow[] {
           entry.head,
           HEAD_NATURE_LABEL[entry.type],
           entry.payee || '—',
-          entry.account || '—',
+          entry.mode === 'STOCK_OWN_USE' ? 'Own use (non-cash)' : entry.account || '—',
           amt(entry.amount),
         ],
       })),
@@ -98,7 +98,7 @@ export const ExpenseReportDoc = ({ data, ctx }: { data: ExpenseReport; ctx: Repo
         ],
         notes: [
           {
-            text: 'Rows are Expense Office Records, dated by their Entry Date (station calendar date); they carry no Shift or Business Day and never touch a Drawer.',
+            text: 'Office Expenses use the Entry Date. Drawer expenses use the station’s calendar date at shift close. Non-cash own use follows the Business Date.',
           },
           {
             text: 'Payee / description prints the record’s description: Expenses have no payee field today.',

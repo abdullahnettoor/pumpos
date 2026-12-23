@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   CloudTransactionService,
   createIdempotencyKey,
+  expensePreview,
   handoverPayloadFingerprint,
   queryKeys,
   resolveHandoverRequestIdentity,
@@ -95,6 +96,7 @@ function buildHandoverPayload(input: {
         ? input.denominationCount
         : undefined,
     cashDrops: num(form.drops),
+    ...expensePreview(form.expenses).payload,
     ...(du.terminals.length === 0 && input.aggregateNonCashAllowed
       ? { cardHandedOver: num(form.aggregateCard), upiHandedOver: num(form.aggregateUpi) }
       : {}),

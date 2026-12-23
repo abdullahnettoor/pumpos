@@ -135,6 +135,27 @@ afterEach(() => {
 });
 
 describe('ExpenseRegister', () => {
+  it('labels own use as non-cash under the selected expense head', () => {
+    const entry = {
+      ...E1,
+      mode: 'STOCK_OWN_USE',
+      account: 'Internal consumption (non-cash)',
+      accountId: '',
+    };
+    mocks.expenseReport.mockReturnValue(
+      queryResult({
+        data: {
+          ...REPORT,
+          entries: [entry],
+          registerGroups: [{ ...REPORT.registerGroups[0], entries: [entry], subtotal: 1200 }],
+        },
+      }),
+    );
+    renderWithProviders(<ExpenseRegister selectedStation={{ id: 'st-1' }} />);
+    const row = screen.getByText('Own use (non-cash)').closest('tr');
+    expect(row?.textContent).toContain('Generator Diesel');
+    expect(row?.textContent).toContain('₹1,200.00');
+  });
   it('renders filters, per-head subtotals, Direct / Indirect / Grand totals, Funding Account totals, and register entries', () => {
     renderWithProviders(<ExpenseRegister selectedStation={{ id: 'st-1', name: 'Station' }} />);
 

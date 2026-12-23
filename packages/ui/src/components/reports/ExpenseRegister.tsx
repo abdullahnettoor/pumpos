@@ -7,6 +7,7 @@ import {
   type HeadNature,
 } from '@pump/shared';
 import {
+  Chip,
   DataSection,
   EmptyState,
   ExportMenu,
@@ -55,7 +56,18 @@ const REGISTER_COLUMNS: TableColumn<ExpenseReportEntry>[] = [
     kind: 'text',
     value: (entry) => entry.payee || '—',
   },
-  { id: 'account', header: 'Funding account', kind: 'text', value: (entry) => entry.account },
+  {
+    id: 'account',
+    header: 'Funding account',
+    kind: 'text',
+    value: (entry) => entry.account,
+    cell: (entry) =>
+      entry.mode === 'STOCK_OWN_USE' ? (
+        <Chip tone="neutral">Own use (non-cash)</Chip>
+      ) : (
+        entry.account
+      ),
+  },
   { id: 'amount', header: 'Amount', kind: 'money', value: (entry) => entry.amount },
 ];
 
@@ -242,7 +254,7 @@ const ExpenseReportRegister: React.FC<ExpenseRegisterProps> = ({ selectedStation
             aria-label="Export Expense Report"
           />
         }
-        note="Expenses by head with per-head subtotals; Direct / Indirect / Grand totals; Funding Account totals. Entry Date, not Business Day or Shift; VOIDED records excluded. Head type is read live."
+        note="Office Expenses use the Entry Date. Drawer expenses use the station’s calendar date at shift close. Non-cash own use follows the Business Date. Voided expenses are excluded. Head type is read live."
       />
 
       <DataSection

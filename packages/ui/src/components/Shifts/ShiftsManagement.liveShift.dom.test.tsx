@@ -692,6 +692,9 @@ describe('the live board after a handover whose refresh failed (#606 review 2)',
       );
       // Suresh's handover is accepted: the board takes it from the answer.
       patchShiftStatusWithHandover(client, 'st-1', {
+        expenses: [],
+        drawerExpenseTotal: 0,
+        ownUseTotal: 0,
         handover: {
           id: 'h2',
           shiftId: 'sh-1',

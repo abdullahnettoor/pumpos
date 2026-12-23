@@ -1,0 +1,231 @@
+import React from 'react';
+import type { ExpenseCategory, Product } from '@pump/shared';
+import { Button, DataSection, Input, Select } from '../../pump-ds/index.js';
+import { useExpenseCategories, useProducts } from '../../query/hooks.js';
+import { formatMoney } from '../../utils/format.js';
+import { expenseLine, type DrawerExpenses, type ExpenseDraft } from './handoverExpenses.js';
+
+interface Props {
+  value: DrawerExpenses;
+  onChange: (value: DrawerExpenses) => void;
+  disabled: boolean;
+  nozzles: readonly {
+    nozzleId: string;
+    nozzleName: string;
+    productName: string;
+    unitPrice: number | string | null;
+    unit?: string;
+    productId?: string | null;
+  }[];
+}
+
+export function HandoverExpensesEditor(props: Props) {
+  const { value, onChange, disabled } = props;
+  const nextKey = React.useRef(0);
+  const add = () =>
+    onChange({
+      edited: true,
+      rows: [
+        ...value.rows,
+        {
+          key: `draft-${nextKey.current++}`,
+          mode: 'CASH_DRAWER',
+          categoryId: '',
+          amount: '',
+          quantity: '',
+          unitPrice: 0,
+          vehicleNumber: '',
+          note: '',
+        },
+      ],
+    });
+  return (
+    <section
+      aria-label="Expenses & Own use"
+      className="flex flex-col gap-2 text-[13px] text-ink-default"
+    >
+      <h3 className="font-semibold text-ink-strong">Expenses &amp; Own use</h3>
+      {value.rows.length > 0 && <ExpenseRows {...props} />}
+      <Button
+        type="button"
+        variant="outline"
+        className="self-start"
+        disabled={disabled}
+        onClick={add}
+      >
+        + Add expense / own use
+      </Button>
+    </section>
+  );
+}
+
+function ExpenseRows({ value, onChange, disabled, nozzles }: Props) {
+  const categories = useExpenseCategories();
+  const products = useProducts({ enabled: value.rows.some((row) => row.mode === 'STOCK_OWN_USE') });
+  const heads = categories.data ?? [];
+  const stock = [
+    ...nozzles
+      .filter((n) => n.productId)
+      .map((n) => ({
+        id: n.nozzleId,
+        fuel: true,
+        label: `${n.nozzleName} · ${n.productName}`,
+        unit: n.unit ?? 'L',
+        price: Number(n.unitPrice),
+      })),
+    ...(products.data ?? [])
+      .filter((p: Product) => p.isActive !== false && p.productType && p.productType !== 'FUEL')
+      .map((p: Product) => ({
+        id: String(p.id),
+        fuel: false,
+        label: String(p.name),
+        unit: String(p.unit ?? ''),
+        price: Number(p.sellingPrice),
+      })),
+  ];
+  // A replacement revalues every stock line, even when only its note changed.
+  const replace = (rows: ExpenseDraft[]) =>
+    onChange({
+      edited: true,
+      rows: rows.map((row) => {
+        if (row.mode === 'CASH_DRAWER') return row;
+        const selected = stock.find((s) => s.id === (row.nozzleId ?? row.productId));
+        return selected ? { ...row, unitPrice: selected.price } : row;
+      }),
+    });
+  return value.rows.map((row, index) => {
+    const change = (patch: Partial<ExpenseDraft>) =>
+      replace(value.rows.map((r) => (r === row ? { ...r, ...patch } : r)));
+    const line = expenseLine(row);
+    const selected = row.nozzleId ?? row.productId ?? '';
+    return (
+      <fieldset
+        key={row.key}
+        aria-label={`Expense ${index + 1}`}
+        disabled={disabled}
+        className="grid min-w-0 gap-2 rounded-card border border-border-soft bg-surface p-3"
+      >
+        <div className="flex items-center justify-between">
+          <span className="font-medium">Entry {index + 1}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            aria-label={`Remove expense ${index + 1}`}
+            onClick={() => replace(value.rows.filter((r) => r !== row))}
+          >
+            Remove
+          </Button>
+        </div>
+        <label>
+          Expense mode
+          <Select
+            value={row.mode}
+            onChange={(e) =>
+              change({ mode: e.target.value === 'CASH_DRAWER' ? 'CASH_DRAWER' : 'STOCK_OWN_USE' })
+            }
+          >
+            <option value="CASH_DRAWER">Paid in cash from drawer</option>
+            <option value="STOCK_OWN_USE">Fuel / stock for own use</option>
+          </Select>
+        </label>
+        <DataSection
+          title="expense categories"
+          query={categories}
+          placeholderHeight={56}
+          isEmpty={heads.length === 0}
+          empty={<p>No expense categories available.</p>}
+        >
+          <label>
+            Expense category
+            <Select value={row.categoryId} onChange={(e) => change({ categoryId: e.target.value })}>
+              <option value="">Choose a category</option>
+              {heads.map((c: ExpenseCategory) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+          </label>
+        </DataSection>
+        {row.mode === 'CASH_DRAWER' ? (
+          <label>
+            Amount (₹)
+            <Input
+              inputMode="decimal"
+              className="font-mono"
+              value={row.amount}
+              onChange={(e) => change({ amount: e.target.value })}
+            />
+          </label>
+        ) : (
+          <>
+            <DataSection title="products" query={products} placeholderHeight={56}>
+              <label>
+                Fuel or merchandise
+                <Select
+                  value={selected}
+                  onChange={(e) => {
+                    const item = stock.find((s) => s.id === e.target.value);
+                    change({
+                      nozzleId: item?.fuel ? item.id : undefined,
+                      productId: item?.fuel ? undefined : item?.id,
+                      unitPrice: 0,
+                    });
+                  }}
+                >
+                  <option value="">Choose a nozzle or product</option>
+                  {stock.map((s) => (
+                    <option key={s.id} value={s.id} disabled={!(s.price > 0)}>
+                      {s.label} · {formatMoney(s.price)}
+                      {s.unit && `/${s.unit}`}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            </DataSection>
+            <div className="grid grid-cols-2 items-end gap-2">
+              <label>
+                Quantity
+                <Input
+                  aria-label="Quantity for own use"
+                  inputMode="decimal"
+                  className="font-mono"
+                  value={row.quantity}
+                  onChange={(e) => change({ quantity: e.target.value })}
+                />
+              </label>
+              <output className="py-2 text-right font-mono">{formatMoney(line.amount)}</output>
+            </div>
+            <label>
+              Vehicle no. (optional)
+              <Input
+                maxLength={40}
+                value={row.vehicleNumber}
+                onChange={(e) => change({ vehicleNumber: e.target.value })}
+              />
+            </label>
+          </>
+        )}
+        <label>
+          Note (optional)
+          <Input
+            maxLength={255}
+            value={row.note}
+            onChange={(e) => change({ note: e.target.value })}
+          />
+        </label>
+        {value.edited && !line.input && (
+          <p className="text-[12px] text-ink-muted">
+            {!row.categoryId
+              ? 'Choose an expense category.'
+              : row.mode === 'CASH_DRAWER'
+                ? 'Enter a positive amount with up to 2 decimals.'
+                : !selected
+                  ? 'Choose a nozzle or product.'
+                  : 'Enter a positive quantity with up to 3 decimals.'}
+          </p>
+        )}
+      </fieldset>
+    );
+  });
+}

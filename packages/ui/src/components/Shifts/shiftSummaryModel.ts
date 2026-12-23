@@ -1,4 +1,5 @@
 import { shiftDisplayLabel, snapshotDrawersWithCodes } from '@pump/shared';
+import { handoverExpenseLines } from '../reports/handoverExpenseLines.js';
 
 /**
  * The Shift Summary screen's model (#535): one pure read of the immutable
@@ -108,6 +109,7 @@ export interface ShiftSummary {
   warnings: string[];
   nozzles: SummaryNozzleRow[];
   fuel: SummaryFuelRow[];
+  expenseLines: ReturnType<typeof handoverExpenseLines>;
   volumes: VolumeTotals;
   /** The stored fuel sales value; null for a snapshot without one. */
   fuelSalesValue: number | null;
@@ -285,6 +287,7 @@ export function readShiftSummary(record: ShiftSummaryRecord): ShiftSummary {
     warnings: list(snap.warnings).map(String),
     nozzles,
     fuel,
+    expenseLines: handoverExpenseLines(snap),
     volumes: readVolumes(snap, nozzles),
     fuelSalesValue: snap.totalFuelSalesValue == null ? null : num(snap.totalFuelSalesValue),
     handovers,

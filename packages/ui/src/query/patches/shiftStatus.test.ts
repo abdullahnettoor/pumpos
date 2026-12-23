@@ -11,6 +11,33 @@ import {
 } from './shiftStatus.js';
 
 describe('withAcceptedHandover', () => {
+  it('replaces staged expenses with the accepted lines and read-format totals', () => {
+    const expenses = [
+      {
+        id: 'e',
+        categoryId: 'c',
+        mode: 'CASH_DRAWER' as const,
+        amount: 25,
+        note: null,
+        vehicleNumber: null,
+        unitPrice: null,
+        nozzleId: null,
+        productId: null,
+        quantity: null,
+        postedExpenseId: null,
+      },
+    ];
+    const after = withAcceptedHandover(cachedStatus(), {
+      ...ravisHandover,
+      expenses,
+      drawerExpenseTotal: 25,
+    });
+    expect(after.activeShift.handovers.find((h) => h.userId === 'u-ravi')).toMatchObject({
+      expenses,
+      drawerExpenseTotal: '25',
+      ownUseTotal: '0',
+    });
+  });
   it('records the Drawer from the answer: handover row, readings and reconciliation row', () => {
     const before = cachedStatus();
     const after = withAcceptedHandover(before, ravisHandover);
@@ -47,6 +74,8 @@ describe('withAcceptedHandover', () => {
       openingFloat: 500,
       cashSales: null,
       cashDrops: 0,
+      drawerExpenseTotal: 0,
+      ownUseTotal: 0,
       expectedCash: 10750,
       cashHandedOver: 10700,
       variance: -50,
