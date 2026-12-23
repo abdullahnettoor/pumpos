@@ -1539,6 +1539,7 @@ export const attendantHandovers = pgTable(
     // ADR 0005 (#278): per-attendant drawer reconciliation inputs.
     openingFloat: numeric('opening_float', { precision: 12, scale: 2 }).default('0').notNull(),
     cashDrops: numeric('cash_drops', { precision: 12, scale: 2 }).default('0').notNull(),
+    // #852/#853: staged rupee totals (cash paid from drawer & stock own use valued at selling price).
     drawerExpenseTotal: numeric('drawer_expense_total', { precision: 12, scale: 2 })
       .default('0')
       .notNull(),
