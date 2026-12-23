@@ -784,9 +784,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
     if (hasTerminals && !zeroTerminalsConfirmed) {
       const terminalTotal = duTerminals.reduce(
         (sum: number, t: any) =>
-          sum +
-          Number(values.terminalCard?.[t.terminalId] ?? 0) +
-          Number(values.terminalUpi?.[t.terminalId] ?? 0),
+          sum + num(values.terminalCard?.[t.terminalId]) + num(values.terminalUpi?.[t.terminalId]),
         0,
       );
       if (terminalTotal === 0) {
@@ -837,8 +835,8 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
           ? duTerminals.map((t: any) => ({
               terminalId: t.terminalId,
               duId: t.duId ?? null,
-              cardAmount: Number(values.terminalCard?.[t.terminalId] ?? 0),
-              upiAmount: Number(values.terminalUpi?.[t.terminalId] ?? 0),
+              cardAmount: num(values.terminalCard?.[t.terminalId]),
+              upiAmount: num(values.terminalUpi?.[t.terminalId]),
             }))
           : undefined,
       };

@@ -272,12 +272,11 @@ export interface AcceptedHandover {
 
 /** The server's figures, laid out as the same lines (cash sales is what makes them add up). */
 export function acceptedHandoverRecon(a: AcceptedHandover): HandoverRecon {
-  const n = (v: string | number) => Number(v) || 0;
   return {
     source: 'accepted',
     fuelSales: paise(a.expectedFuelSales),
     productCash: paise(a.merchandiseCash),
-    cardUpi: paise(n(a.handover.cardHandedOver) + n(a.handover.upiHandedOver)),
+    cardUpi: paise(num(a.handover.cardHandedOver) + num(a.handover.upiHandedOver)),
     creditOmc: paise(a.creditSales + a.omcCardSales),
     cashSales: deriveDrawerCashSales({
       expectedCash: a.expectedCash,
@@ -288,7 +287,7 @@ export function acceptedHandoverRecon(a: AcceptedHandover): HandoverRecon {
     openingFloat: paise(a.openingFloat),
     drops: paise(a.cashDrops),
     expected: paise(a.expectedCash),
-    declaredCash: paise(n(a.handover.cashHandedOver)),
+    declaredCash: paise(num(a.handover.cashHandedOver)),
     declaredTotal: paise(a.declaredTotal),
     variance: paise(a.varianceAmount),
   };
