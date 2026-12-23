@@ -2,48 +2,33 @@ import React, { useState } from 'react';
 import type { ExpenseCategory, Product } from '@pump/shared';
 import { Button, DataSection, Icon, Input, SegmentedControl, Select } from '../../pump-ds/index.js';
 import { useExpenseCategories, useProducts } from '../../query/hooks.js';
-import { formatMoney, formatQuantity } from '../../utils/format.js';
+import { formatMoney } from '../../utils/format.js';
 import {
+  blankExpenseDraft,
+  buildOwnUseStockOptions,
+  expenseDraftHint,
   expenseLine,
   expensePreview,
+  formatExpenseDetail,
   type DrawerExpenses,
   type ExpenseDraft,
+  type OwnUseNozzleOption,
 } from './handoverExpenses.js';
 
 interface Props {
   value: DrawerExpenses;
   onChange: (value: DrawerExpenses) => void;
   disabled: boolean;
-  nozzles: readonly {
-    nozzleId: string;
-    nozzleName: string;
-    productName: string;
-    unitPrice: number | string | null;
-    unit?: string;
-    productId?: string | null;
-  }[];
+  nozzles: readonly OwnUseNozzleOption[];
 }
 
 const LABEL_CLS = 'flex min-w-0 flex-col gap-0.5 text-[12px] font-medium text-ink-muted';
-
-function blankDraft(key: string, mode: ExpenseDraft['mode'] = 'CASH_DRAWER'): ExpenseDraft {
-  return {
-    key,
-    mode,
-    categoryId: '',
-    amount: '',
-    quantity: '',
-    unitPrice: 0,
-    vehicleNumber: '',
-    note: '',
-  };
-}
 
 export function HandoverExpensesEditor({ value, onChange, disabled, nozzles }: Props) {
   const nextKey = React.useRef(0);
   const [formOpen, setFormOpen] = useState(false);
   const [editingKey, setEditingKey] = useState<string | null>(null);
-  const [draft, setDraft] = useState<ExpenseDraft>(() => blankDraft('draft-init'));
+  const [draft, setDraft] = useState<ExpenseDraft>(() => blankExpenseDraft('draft-init'));
 
   const needsCategories = formOpen || value.rows.length > 0;
   const needsProducts =
@@ -54,40 +39,14 @@ export function HandoverExpensesEditor({ value, onChange, disabled, nozzles }: P
 
   const heads = categories.data ?? [];
   const headById = new Map(heads.map((c: ExpenseCategory) => [c.id, c.name]));
-  const stock = [
-    ...nozzles
-      .filter((n) => n.productId)
-      .map((n) => ({
-        id: n.nozzleId,
-        fuel: true,
-        label: `${n.nozzleName} · ${n.productName}`,
-        unit: n.unit ?? 'L',
-        price: Number(n.unitPrice),
-      })),
-    ...(products.data ?? [])
-      .filter(
-        (p: Product) =>
-          p.isActive !== false &&
-          p.productType &&
-          p.productType !== 'FUEL' &&
-          p.stockTracked !== false &&
-          (p.inventoryType == null || p.inventoryType === 'ITEM'),
-      )
-      .map((p: Product) => ({
-        id: String(p.id),
-        fuel: false,
-        label: String(p.name),
-        unit: String(p.unit ?? ''),
-        price: Number(p.sellingPrice),
-      })),
-  ];
+  const stock = buildOwnUseStockOptions(nozzles, products.data);
 
   const preview = expensePreview(value);
   const sectionTotal = preview.drawerExpenses + preview.ownUse + preview.merchandise;
 
   const openAdd = () => {
     setEditingKey(null);
-    setDraft(blankDraft(`draft-${nextKey.current++}`));
+    setDraft(blankExpenseDraft(`draft-${nextKey.current++}`));
     setFormOpen(true);
   };
 
@@ -117,6 +76,7 @@ export function HandoverExpensesEditor({ value, onChange, disabled, nozzles }: P
   };
 
   const draftLine = expenseLine(draft);
+  const hint = expenseDraftHint(draft);
 
   const commitDraft = () => {
     if (!draftLine.input) return;
@@ -127,7 +87,7 @@ export function HandoverExpensesEditor({ value, onChange, disabled, nozzles }: P
     if (editingKey) {
       closeForm();
     } else {
-      setDraft(blankDraft(`draft-${nextKey.current++}`, draft.mode));
+      setDraft(blankExpenseDraft(`draft-${nextKey.current++}`, draft.mode));
     }
   };
 
@@ -167,20 +127,7 @@ export function HandoverExpensesEditor({ value, onChange, disabled, nozzles }: P
             const line = expenseLine(row);
             const rowAmount = value.edited ? line.amount : (row.acceptedAmount ?? line.amount);
             const headName = headById.get(row.categoryId) ?? 'Expense';
-            const stockItem = stock.find((s) => s.id === (row.nozzleId ?? row.productId));
-            const detail =
-              row.mode === 'CASH_DRAWER'
-                ? ['Paid from drawer', row.note.trim()].filter(Boolean).join(' · ')
-                : [
-                    stockItem?.label ?? (row.nozzleId ? 'Fuel own use' : 'Product own use'),
-                    Number(row.quantity) > 0
-                      ? formatQuantity(Number(row.quantity), stockItem?.unit ?? '')
-                      : null,
-                    row.vehicleNumber.trim() || null,
-                    row.note.trim() || null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ');
+            const detail = formatExpenseDetail(row, stock);
             return (
               <div
                 key={row.key}
@@ -238,7 +185,14 @@ export function HandoverExpensesEditor({ value, onChange, disabled, nozzles }: P
           placeholderHeight={120}
           enabled
           isEmpty={heads.length === 0}
-          empty={<p className="text-[12px] text-ink-muted">No expense categories available.</p>}
+          empty={
+            <div className="flex items-center justify-between gap-2 rounded-input border border-border-soft bg-surface p-3">
+              <p className="text-[12px] text-ink-muted">No expense categories available.</p>
+              <Button type="button" variant="secondary" size="sm" onClick={closeForm}>
+                Done
+              </Button>
+            </div>
+          }
         >
           <fieldset
             aria-label={editingKey ? 'Edit expense entry' : 'Add expense entry'}
@@ -393,6 +347,8 @@ export function HandoverExpensesEditor({ value, onChange, disabled, nozzles }: P
                 />
               </label>
             )}
+
+            {hint && <p className="text-[12px] text-danger-fg">{hint}</p>}
 
             <div className="flex items-center gap-2">
               <Button

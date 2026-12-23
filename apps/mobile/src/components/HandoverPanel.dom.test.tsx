@@ -17,7 +17,13 @@ const mutateAsync = vi.fn();
 const recordMerchandiseHandover = vi.fn();
 const assignment: { data: unknown; isLoading: boolean } = { data: null, isLoading: false };
 const merchHandovers: { data: unknown[] } = { data: [] };
-const products: { data: unknown[] } = { data: [] };
+const products = {
+  data: [] as unknown[],
+  isPending: false,
+  isError: false,
+  fetchStatus: 'idle' as const,
+  refetch: vi.fn(),
+};
 
 vi.mock('@pump/ui', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();

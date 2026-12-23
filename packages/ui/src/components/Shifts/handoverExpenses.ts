@@ -4,7 +4,9 @@ import {
   roundQty,
   type HandoverExpense,
   type HandoverExpenseInput,
+  type Product,
 } from '@pump/shared';
+import { formatQuantity } from '../../utils/format.js';
 
 export interface ExpenseDraft {
   key: string;
@@ -23,6 +25,104 @@ export interface ExpenseDraft {
 export interface DrawerExpenses {
   rows: ExpenseDraft[];
   edited: boolean;
+}
+
+export interface OwnUseNozzleOption {
+  nozzleId: string;
+  nozzleName: string;
+  productName: string;
+  unitPrice: number | string | null;
+  unit?: string;
+  productId?: string | null;
+}
+
+export interface OwnUseStockOption {
+  id: string;
+  fuel: boolean;
+  label: string;
+  unit: string;
+  price: number;
+}
+
+export function blankExpenseDraft(
+  key: string,
+  mode: ExpenseDraft['mode'] = 'CASH_DRAWER',
+): ExpenseDraft {
+  return {
+    key,
+    mode,
+    categoryId: '',
+    amount: '',
+    quantity: '',
+    unitPrice: 0,
+    vehicleNumber: '',
+    note: '',
+  };
+}
+
+export function buildOwnUseStockOptions(
+  nozzles: readonly OwnUseNozzleOption[],
+  products: readonly Product[] = [],
+): OwnUseStockOption[] {
+  return [
+    ...nozzles
+      .filter((n) => n.productId)
+      .map((n) => ({
+        id: n.nozzleId,
+        fuel: true,
+        label: `${n.nozzleName} · ${n.productName}`,
+        unit: n.unit ?? 'L',
+        price: Number(n.unitPrice),
+      })),
+    ...products
+      .filter(
+        (p) =>
+          p.isActive !== false &&
+          p.productType &&
+          p.productType !== 'FUEL' &&
+          p.stockTracked !== false &&
+          (p.inventoryType == null || p.inventoryType === 'ITEM'),
+      )
+      .map((p) => ({
+        id: String(p.id),
+        fuel: false,
+        label: String(p.name),
+        unit: String(p.unit ?? ''),
+        price: Number(p.sellingPrice),
+      })),
+  ];
+}
+
+export function formatExpenseDetail(
+  row: ExpenseDraft,
+  stock: readonly OwnUseStockOption[],
+): string {
+  if (row.mode === 'CASH_DRAWER') {
+    return ['Paid from drawer', row.note.trim()].filter(Boolean).join(' · ');
+  }
+  const stockItem = stock.find((s) => s.id === (row.nozzleId ?? row.productId));
+  return [
+    stockItem?.label ?? (row.nozzleId ? 'Fuel own use' : 'Product own use'),
+    Number(row.quantity) > 0 ? formatQuantity(Number(row.quantity), stockItem?.unit ?? '') : null,
+    row.vehicleNumber.trim() || null,
+    row.note.trim() || null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** Inline validation hint shown once the operator has typed a value that still fails validation. */
+export function expenseDraftHint(draft: ExpenseDraft): string | null {
+  if (expenseLine(draft).input) return null;
+  if (draft.mode === 'CASH_DRAWER') {
+    if (!draft.amount.trim()) return null;
+    if (!draft.categoryId) return 'Choose an expense category.';
+    return 'Enter a positive amount with up to 2 decimals.';
+  }
+  if (!draft.quantity.trim()) return null;
+  if (!draft.categoryId) return 'Choose an expense category.';
+  if (!(draft.nozzleId || draft.productId)) return 'Choose a nozzle or product.';
+  return 'Enter a positive quantity with up to 3 decimals.';
 }
 
 export function seedExpenses(expenses: HandoverExpense[] = []): DrawerExpenses {

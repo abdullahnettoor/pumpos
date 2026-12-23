@@ -1,7 +1,12 @@
 import React, { useRef, useState } from 'react';
 import type { ExpenseCategory, Product } from '@pump/shared';
 import {
+  DataSection,
+  blankExpenseDraft,
+  buildOwnUseStockOptions,
+  expenseDraftHint,
   expenseLine,
+  formatExpenseDetail,
   inr,
   useExpenseCategories,
   useProducts,
@@ -11,19 +16,6 @@ import {
 import type { AssignedNozzle } from '../../lib/handover/model.js';
 import { AddButton, NumberField, SelectField, TextField } from './Fields.js';
 import { TrashIcon } from './icons.js';
-
-function blankDraft(key: string, mode: ExpenseDraft['mode'] = 'CASH_DRAWER'): ExpenseDraft {
-  return {
-    key,
-    mode,
-    categoryId: '',
-    amount: '',
-    quantity: '',
-    unitPrice: 0,
-    vehicleNumber: '',
-    note: '',
-  };
-}
 
 /**
  * Mobile-native inline Expenses & own use editor for one DU, matching
@@ -38,7 +30,7 @@ export const ExpensesForm: React.FC<{
   const nextKey = useRef(0);
   const [open, setOpen] = useState(false);
   const [editingKey, setEditingKey] = useState<string | null>(null);
-  const [draft, setDraft] = useState<ExpenseDraft>(() => blankDraft('draft-init'));
+  const [draft, setDraft] = useState<ExpenseDraft>(() => blankExpenseDraft('draft-init'));
 
   const needsCategories = open || value.rows.length > 0;
   const needsProducts =
@@ -49,37 +41,11 @@ export const ExpensesForm: React.FC<{
 
   const heads = categories.data ?? [];
   const headById = new Map(heads.map((c: ExpenseCategory) => [c.id, c.name]));
-  const stock = [
-    ...nozzles
-      .filter((n) => n.productId)
-      .map((n) => ({
-        id: n.nozzleId,
-        fuel: true,
-        label: `${n.nozzleName} · ${n.productName}`,
-        unit: n.unit ?? 'L',
-        price: Number(n.unitPrice),
-      })),
-    ...(products.data ?? [])
-      .filter(
-        (p: Product) =>
-          p.isActive !== false &&
-          p.productType &&
-          p.productType !== 'FUEL' &&
-          p.stockTracked !== false &&
-          (p.inventoryType == null || p.inventoryType === 'ITEM'),
-      )
-      .map((p: Product) => ({
-        id: String(p.id),
-        fuel: false,
-        label: String(p.name),
-        unit: String(p.unit ?? ''),
-        price: Number(p.sellingPrice),
-      })),
-  ];
+  const stock = buildOwnUseStockOptions(nozzles, products.data);
 
   const start = (mode: ExpenseDraft['mode']) => {
     setEditingKey(null);
-    setDraft(blankDraft(`draft-${nextKey.current++}`, mode));
+    setDraft(blankExpenseDraft(`draft-${nextKey.current++}`, mode));
     setOpen(true);
   };
 
@@ -109,6 +75,7 @@ export const ExpensesForm: React.FC<{
   };
 
   const draftLine = expenseLine(draft);
+  const hint = expenseDraftHint(draft);
 
   const commit = () => {
     if (!draftLine.input) return;
@@ -125,6 +92,12 @@ export const ExpensesForm: React.FC<{
   };
 
   const selectedStockId = draft.nozzleId ?? draft.productId ?? '';
+  const stagedFuel =
+    draft.mode === 'STOCK_OWN_USE' && !draft.nozzleId && draft.productId
+      ? products.data?.find(
+          (p: Product): p is Product => p.productType === 'FUEL' && p.id === draft.productId,
+        )
+      : undefined;
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -134,20 +107,7 @@ export const ExpensesForm: React.FC<{
             const line = expenseLine(row);
             const rowAmount = value.edited ? line.amount : (row.acceptedAmount ?? line.amount);
             const headName = headById.get(row.categoryId) ?? 'Expense';
-            const stockItem = stock.find((s) => s.id === (row.nozzleId ?? row.productId));
-            const detail =
-              row.mode === 'CASH_DRAWER'
-                ? ['Paid from drawer', row.note.trim()].filter(Boolean).join(' · ')
-                : [
-                    stockItem?.label ?? (row.nozzleId ? 'Fuel own use' : 'Product own use'),
-                    Number(row.quantity) > 0
-                      ? `${Number(row.quantity)} ${stockItem?.unit ?? ''}`.trim()
-                      : null,
-                    row.vehicleNumber.trim() || null,
-                    row.note.trim() || null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ');
+            const detail = formatExpenseDetail(row, stock);
             return (
               <li
                 key={row.key}
@@ -184,118 +144,146 @@ export const ExpensesForm: React.FC<{
           <AddButton onClick={() => start('STOCK_OWN_USE')}>+ Fuel / stock</AddButton>
         </div>
       ) : (
-        <div className="flex flex-col gap-2.5 rounded-xl border border-line-strong p-3">
-          <div className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-card-alt p-[3px]">
-            {(
-              [
-                ['CASH_DRAWER', 'Cash from drawer'],
-                ['STOCK_OWN_USE', 'Fuel / stock'],
-              ] as const
-            ).map(([mode, label]) => (
+        <DataSection
+          title="expense categories and products"
+          query={draft.mode === 'STOCK_OWN_USE' ? [categories, products] : categories}
+          shape="bare"
+          placeholderHeight={120}
+          enabled
+          isEmpty={heads.length === 0}
+          empty={
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-line-strong p-3">
+              <p className="text-xs text-text-muted">No expense categories available.</p>
               <button
-                key={mode}
                 type="button"
-                onClick={() => updateDraft({ mode })}
-                aria-pressed={draft.mode === mode}
-                className={`rounded-lg py-1.5 text-xs font-semibold ${
-                  draft.mode === mode ? 'bg-card text-text-high shadow-chip' : 'text-text-muted'
-                }`}
+                onClick={close}
+                className="h-9 rounded-lg border border-line-strong px-3 text-xs font-semibold text-text-muted"
               >
-                {label}
+                Close
               </button>
-            ))}
-          </div>
+            </div>
+          }
+        >
+          <div className="flex flex-col gap-2.5 rounded-xl border border-line-strong p-3">
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-card-alt p-[3px]">
+              {(
+                [
+                  ['CASH_DRAWER', 'Cash from drawer'],
+                  ['STOCK_OWN_USE', 'Fuel / stock'],
+                ] as const
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => updateDraft({ mode })}
+                  aria-pressed={draft.mode === mode}
+                  className={`rounded-lg py-1.5 text-xs font-semibold ${
+                    draft.mode === mode ? 'bg-card text-text-high shadow-chip' : 'text-text-muted'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
 
-          <SelectField
-            label="Expense category"
-            value={draft.categoryId}
-            onChange={(categoryId) => updateDraft({ categoryId })}
-          >
-            <option value="">Choose a category…</option>
-            {heads.map((c: ExpenseCategory) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </SelectField>
+            <SelectField
+              label="Expense category"
+              value={draft.categoryId}
+              onChange={(categoryId) => updateDraft({ categoryId })}
+            >
+              <option value="">Choose a category…</option>
+              {heads.map((c: ExpenseCategory) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </SelectField>
 
-          {draft.mode === 'CASH_DRAWER' ? (
-            <NumberField
-              label="Amount (₹)"
-              value={draft.amount}
-              onChange={(amount) => updateDraft({ amount })}
-            />
-          ) : (
-            <>
-              <SelectField
-                label="Fuel or product"
-                value={selectedStockId}
-                onChange={(val) => {
-                  const item = stock.find((s) => s.id === val);
-                  updateDraft({
-                    nozzleId: item?.fuel ? item.id : undefined,
-                    productId: item?.fuel ? undefined : item?.id,
-                    unitPrice: item?.price ?? 0,
-                  });
-                }}
-              >
-                <option value="">Choose a nozzle or product…</option>
-                {stock.map((s) => (
-                  <option key={s.id} value={s.id} disabled={!(s.price > 0)}>
-                    {s.label} · {inr(s.price)}
-                    {s.unit && `/${s.unit}`}
-                  </option>
-                ))}
-              </SelectField>
-              <div className="grid grid-cols-2 items-end gap-2">
-                <NumberField
-                  label="Quantity"
-                  ariaLabel="Quantity for own use"
-                  value={draft.quantity}
-                  onChange={(quantity) => updateDraft({ quantity })}
-                />
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-xs font-semibold text-text-muted">Amount (₹)</span>
-                  <output className="num flex h-[46px] items-center justify-end rounded-xl border border-dashed border-line bg-card-alt px-3 text-base font-medium text-text-high">
-                    {inr(draftLine.amount)}
-                  </output>
-                </div>
-              </div>
-              <TextField
-                label="Vehicle no. (optional)"
-                value={draft.vehicleNumber}
-                placeholder="e.g. KL01AB1234"
-                onChange={(vehicleNumber) => updateDraft({ vehicleNumber })}
+            {draft.mode === 'CASH_DRAWER' ? (
+              <NumberField
+                label="Amount (₹)"
+                value={draft.amount}
+                onChange={(amount) => updateDraft({ amount })}
               />
-            </>
-          )}
+            ) : (
+              <>
+                <SelectField
+                  label="Fuel or product"
+                  value={selectedStockId}
+                  onChange={(val) => {
+                    const item = stock.find((s) => s.id === val);
+                    updateDraft({
+                      nozzleId: item?.fuel ? item.id : undefined,
+                      productId: item?.fuel ? undefined : item?.id,
+                      unitPrice: item?.price ?? 0,
+                    });
+                  }}
+                >
+                  <option value="">Choose a nozzle or product…</option>
+                  {stagedFuel && (
+                    <option value={draft.productId}>
+                      {stagedFuel.name} · {inr(draft.unitPrice)}/{stagedFuel.unit ?? 'L'}
+                    </option>
+                  )}
+                  {stock.map((s) => (
+                    <option key={s.id} value={s.id} disabled={!(s.price > 0)}>
+                      {s.label} · {inr(s.price)}
+                      {s.unit && `/${s.unit}`}
+                    </option>
+                  ))}
+                </SelectField>
+                <div className="grid grid-cols-2 items-end gap-2">
+                  <NumberField
+                    label="Quantity"
+                    ariaLabel="Quantity for own use"
+                    value={draft.quantity}
+                    onChange={(quantity) => updateDraft({ quantity })}
+                  />
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-xs font-semibold text-text-muted">Amount (₹)</span>
+                    <output className="num flex h-[46px] items-center justify-end rounded-xl border border-dashed border-line bg-card-alt px-3 text-base font-medium text-text-high">
+                      {inr(draftLine.amount)}
+                    </output>
+                  </div>
+                </div>
+                <TextField
+                  label="Vehicle no. (optional)"
+                  value={draft.vehicleNumber}
+                  placeholder="e.g. KL01AB1234"
+                  onChange={(vehicleNumber) => updateDraft({ vehicleNumber })}
+                />
+              </>
+            )}
 
-          <TextField
-            label="Note (optional)"
-            value={draft.note}
-            placeholder="Optional remarks"
-            onChange={(note) => updateDraft({ note })}
-          />
+            <TextField
+              label="Note (optional)"
+              value={draft.note}
+              placeholder="Optional remarks"
+              onChange={(note) => updateDraft({ note })}
+            />
 
-          <div className="grid grid-cols-2 gap-2 pt-0.5">
-            <button
-              type="button"
-              onClick={close}
-              disabled={disabled}
-              className="h-10 rounded-xl border border-line-strong text-[13px] font-semibold text-text-muted"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={commit}
-              disabled={disabled || !draftLine.input}
-              className="h-10 rounded-xl bg-accent text-[13px] font-semibold text-on-accent disabled:opacity-50"
-            >
-              {editingKey ? 'Save entry' : 'Add entry'}
-            </button>
+            {hint && <p className="text-xs text-bad-fg">{hint}</p>}
+
+            <div className="grid grid-cols-2 gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={close}
+                disabled={disabled}
+                className="h-10 rounded-xl border border-line-strong text-[13px] font-semibold text-text-muted"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={commit}
+                disabled={disabled || !draftLine.input}
+                className="h-10 rounded-xl bg-accent text-[13px] font-semibold text-on-accent disabled:opacity-50"
+              >
+                {editingKey ? 'Save entry' : 'Add entry'}
+              </button>
+            </div>
           </div>
-        </div>
+        </DataSection>
       )}
     </div>
   );
