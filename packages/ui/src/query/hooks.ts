@@ -35,7 +35,11 @@ import {
   type UserPermissionsView,
 } from '@pump/shared';
 import { patchQueryData } from './patches/applyPatch.js';
-import { withUpdatedOpenShiftSetup, type ShiftStatusSlice } from './patches/shiftStatus.js';
+import {
+  withCancelledActiveShift,
+  withUpdatedOpenShiftSetup,
+  type ShiftStatusSlice,
+} from './patches/shiftStatus.js';
 import { flashRows } from '../utils/rowFlash.js';
 import {
   withRecordedCurrentPrice,
@@ -2849,6 +2853,7 @@ export function useUpdateOpenShiftSetupMutation(stationId: string | null | undef
  */
 export function useCancelShiftMutation(stationId: string | null | undefined) {
   const invalidate = useInvalidateOperational();
+  const qc = useQueryClient();
   return useMutation({
     mutationKey: mutationKeys.cancelShift(),
     mutationFn: (vars: {
@@ -2860,7 +2865,15 @@ export function useCancelShiftMutation(stationId: string | null | undefined) {
         idempotencyKey: vars.idempotencyKey,
       }),
     // Synchronous on purpose (pump-data-caching rule 6).
-    onSuccess: () => {
+    onSuccess: (_answer, vars) => {
+      if (stationId) {
+        patchQueryData<ShiftStatusSlice>(qc, queryKeys.shiftStatus(stationId, false), (status) =>
+          withCancelledActiveShift(status, vars.shiftId),
+        );
+        patchQueryData<ShiftStatusSlice>(qc, queryKeys.shiftStatus(stationId, true), (status) =>
+          withCancelledActiveShift(status, vars.shiftId),
+        );
+      }
       void invalidate(stationId);
     },
   });

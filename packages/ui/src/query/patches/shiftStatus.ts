@@ -346,3 +346,20 @@ export function withUpdatedOpenShiftSetup<T extends ShiftStatusSlice>(
     },
   };
 }
+
+/**
+ * Patch the cached shift-status payload immediately when an OPEN shift is
+ * cancelled (#841), so Cancel & Re-open transitions straight to OpenShiftForm
+ * without waiting for the background refetch.
+ */
+export function withCancelledActiveShift<T extends ShiftStatusSlice>(
+  status: T,
+  shiftId: string,
+): T {
+  const shift = openShift(status, shiftId);
+  if (!shift) return status;
+  return {
+    ...status,
+    activeShift: null,
+  };
+}

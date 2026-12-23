@@ -1,3 +1,4 @@
+import { round2 } from '@pump/shared';
 import { formatMoney } from '../../utils/format.js';
 
 export interface DuActivitySummary {
@@ -29,7 +30,7 @@ export interface PendingReassignment {
 
 export interface BlockedTerminalInfo {
   terminalId: string;
-  duId: string | null;
+  duIds: Set<string>;
   cardAmount: number;
   upiAmount: number;
 }
@@ -75,9 +76,11 @@ export function findBlockedTerminals(
       if (linkDuId !== null && entryDuId !== linkDuId) continue;
 
       const existing = blocked.get(entry.terminalId);
+      const duIds = new Set(existing?.duIds ?? []);
+      if (entryDuId !== null) duIds.add(entryDuId);
       blocked.set(entry.terminalId, {
         terminalId: entry.terminalId,
-        duId: entryDuId,
+        duIds,
         cardAmount: (existing?.cardAmount ?? 0) + card,
         upiAmount: (existing?.upiAmount ?? 0) + upi,
       });
@@ -100,10 +103,16 @@ export function isTerminalMoveBlocked(
   if (currentDuId === nextDuId) return false;
   const info = blocked.get(terminalId);
   if (!info) return false;
-  if (currentDuId !== null) return info.duId === currentDuId;
-  // Shared terminal: moving to a different DU than the one that declared entries is blocked;
-  // detaching (null) stays allowed only when it stays shared (already handled by equality check).
-  return nextDuId !== info.duId;
+  if (currentDuId !== null) return info.duIds.has(currentDuId);
+  // Shared terminal: moving to a specific DU is only safe when every non-zero
+  // handover entry belongs to that exact DU. If entries exist on multiple DUs
+  // (or on a different DU), moving to `nextDuId` is blocked.
+  if (nextDuId === null) return false;
+  if (info.duIds.size === 0) return true;
+  for (const duId of info.duIds) {
+    if (duId !== nextDuId) return true;
+  }
+  return false;
 }
 
 /**
@@ -126,7 +135,7 @@ export function detectReassignments(
 
     pending.push({
       duId: next.duId,
-      duLabel: prev.duCode || prev.duName || 'DU',
+      duLabel: prev.duCode || prev.duName || 'Dispenser',
       fromUserId: prev.userId,
       fromUserName: prev.userName || staffNameById.get(prev.userId) || 'previous attendant',
       toUserId: next.userId,
@@ -217,7 +226,7 @@ export function previousShiftFloatForDu(
         : Array.isArray(drawers) && drawers.length > 0
           ? drawers.length
           : 1;
-    return Math.round((totalCash / count) * 100) / 100;
+    return round2(totalCash / count);
   }
 
   return null;

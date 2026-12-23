@@ -27,7 +27,11 @@ describe('findBlockedTerminals & isTerminalMoveBlocked', () => {
     );
 
     expect(blocked.has('t-1')).toBe(true);
-    expect(blocked.get('t-1')).toMatchObject({ cardAmount: 1500, upiAmount: 0, duId: 'du-1' });
+    expect(blocked.get('t-1')).toMatchObject({
+      cardAmount: 1500,
+      upiAmount: 0,
+      duIds: new Set(['du-1']),
+    });
     expect(blocked.has('t-2')).toBe(false);
 
     expect(isTerminalMoveBlocked('t-1', 'du-1', null, blocked)).toBe(true);
@@ -51,6 +55,30 @@ describe('findBlockedTerminals & isTerminalMoveBlocked', () => {
 
     expect(isTerminalMoveBlocked('t-shared', null, 'du-1', blocked)).toBe(true);
     expect(isTerminalMoveBlocked('t-shared', null, 'du-2', blocked)).toBe(false);
+    expect(isTerminalMoveBlocked('t-shared', null, null, blocked)).toBe(false);
+  });
+
+  it('blocks moving a shared terminal to any single DU when multiple DUs have non-zero entries', () => {
+    const blocked = findBlockedTerminals(
+      [{ terminalId: 't-shared', duId: null }],
+      [
+        {
+          duId: 'du-1',
+          terminalEntries: [
+            { terminalId: 't-shared', duId: 'du-1', cardAmount: '200', upiAmount: '0' },
+          ],
+        },
+        {
+          duId: 'du-2',
+          terminalEntries: [
+            { terminalId: 't-shared', duId: 'du-2', cardAmount: '0', upiAmount: '450.50' },
+          ],
+        },
+      ],
+    );
+
+    expect(isTerminalMoveBlocked('t-shared', null, 'du-1', blocked)).toBe(true);
+    expect(isTerminalMoveBlocked('t-shared', null, 'du-2', blocked)).toBe(true);
     expect(isTerminalMoveBlocked('t-shared', null, null, blocked)).toBe(false);
   });
 });

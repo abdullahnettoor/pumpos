@@ -595,7 +595,6 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
 
     setSelectedSubTab('today');
     setOpenFormVisible(true);
-    refresh(() => loadShiftStatus({ throwOnError: true }), 'Shift cancelled.');
   };
   const shiftScreenState: 'idle' | 'active' | 'closing' = activeShift
     ? flow.inProgress
