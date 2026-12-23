@@ -1523,18 +1523,21 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
                         type="button"
                         variant="ghost"
                         size="xs"
-                        className="h-6 px-1.5 text-brand"
+                        iconOnly
+                        className="h-6 w-6 text-brand"
+                        aria-label={
+                          productCashCountedIn != null
+                            ? "Edit attendant's product sales"
+                            : `Edit ${userName}'s product sales`
+                        }
+                        title={
+                          productCashCountedIn != null
+                            ? "Edit attendant's product sales"
+                            : `Edit ${userName}'s product sales`
+                        }
                         onClick={() => setProductSale((p) => ({ open: true, token: p.token + 1 }))}
                       >
-                        {productCashCountedIn != null ? (
-                          // Product sales are per attendant: every Drawer can edit them.
-                          "Edit attendant's product sales"
-                        ) : (
-                          <>
-                            Edit
-                            <span className="sr-only"> {userName}'s product sales</span>
-                          </>
-                        )}
+                        <Icon name="pencil" size="xs" />
                       </Button>
                     </DataSection>
                   </>
@@ -1564,7 +1567,10 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
                         type="button"
                         variant="ghost"
                         size="xs"
-                        className="h-6 px-1.5 text-brand"
+                        iconOnly
+                        className="h-6 w-6 text-brand"
+                        aria-label={`Edit opening float for ${userName}`}
+                        title="Edit opening float"
                         onClick={() => {
                           setFloatDraft(
                             effectiveOpeningFloat !== 0 ? String(effectiveOpeningFloat) : '',
@@ -1577,8 +1583,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
                           setFloatEditOpen((open) => !open);
                         }}
                       >
-                        Edit
-                        <span className="sr-only"> opening float for {userName}</span>
+                        <Icon name="pencil" size="xs" />
                       </Button>
                     )}
                   </>
