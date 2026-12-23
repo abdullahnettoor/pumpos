@@ -489,12 +489,11 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
                 <option value="custom">Custom business date</option>
               </Select>
             </Field>
-            {dateChoice === 'custom' && (
-              <Field
-                label="Custom business date"
-                messageId={customDateHintId}
-                error={errors.businessDate?.message}
-                hint={
+            {dateChoice === 'custom' &&
+              (() => {
+                const isBlockedState =
+                  businessDayState === 'CLOSED' || businessDayState === 'UNAVAILABLE';
+                const customDateHint =
                   businessDayState === 'CLOSED'
                     ? 'Unavailable: this Business Day is closed. Choose an open or not-yet-created Business Date.'
                     : businessDayState === 'OPEN'
@@ -503,40 +502,59 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
                         ? 'The Business Day will be created when this Shift opens.'
                         : businessDayState === 'UNAVAILABLE'
                           ? 'Business Day status is unavailable. Check the connection and retry.'
-                          : 'Checking the Business Day lifecycle state.'
-                }
-              >
-                <Controller
-                  control={control}
-                  name="businessDate"
-                  render={({ field }) => (
-                    <DatePickerButton
-                      ref={field.ref}
-                      variant="field"
-                      aria-label="Custom business date"
-                      aria-describedby={
-                        futureDate ? `${customDateHintId} ${futureDateId}` : customDateHintId
-                      }
-                      value={field.value ?? ''}
-                      max={currentBusinessDate}
-                      invalid={!!errors.businessDate}
-                      onBlur={field.onBlur}
-                      onChange={(date) => {
-                        setPickedBusinessDate(date);
-                        field.onChange(date);
-                        // Checked on each pick, as the native field was.
-                        void trigger('businessDate');
-                      }}
+                          : 'Checking the Business Day lifecycle state.';
+                return (
+                  <Field
+                    label="Custom business date"
+                    labelAction={
+                      !isBlockedState ? (
+                        <InfoTip label="About custom business date" placement="bottom">
+                          {customDateHint}
+                        </InfoTip>
+                      ) : undefined
+                    }
+                    messageId={isBlockedState || errors.businessDate ? customDateHintId : undefined}
+                    error={errors.businessDate?.message}
+                    hint={isBlockedState ? customDateHint : undefined}
+                  >
+                    <Controller
+                      control={control}
+                      name="businessDate"
+                      render={({ field }) => (
+                        <DatePickerButton
+                          ref={field.ref}
+                          variant="field"
+                          aria-label="Custom business date"
+                          aria-describedby={
+                            futureDate
+                              ? isBlockedState || errors.businessDate
+                                ? `${customDateHintId} ${futureDateId}`
+                                : futureDateId
+                              : isBlockedState || errors.businessDate
+                                ? customDateHintId
+                                : undefined
+                          }
+                          value={field.value ?? ''}
+                          max={currentBusinessDate}
+                          invalid={!!errors.businessDate}
+                          onBlur={field.onBlur}
+                          onChange={(date) => {
+                            setPickedBusinessDate(date);
+                            field.onChange(date);
+                            // Checked on each pick, as the native field was.
+                            void trigger('businessDate');
+                          }}
+                        />
+                      )}
                     />
-                  )}
-                />
-                {futureDate && (
-                  <div id={futureDateId} className="mt-1.25 text-[12px] text-danger-fg">
-                    Unavailable: future Business Dates cannot be used to open a Shift.
-                  </div>
-                )}
-              </Field>
-            )}
+                    {futureDate && (
+                      <div id={futureDateId} className="mt-1.25 text-[12px] text-danger-fg">
+                        Unavailable: future Business Dates cannot be used to open a Shift.
+                      </div>
+                    )}
+                  </Field>
+                );
+              })()}
             <Field label="Opening cash (Σ floats)">
               <div className="py-1.5 font-mono">
                 {inr(
