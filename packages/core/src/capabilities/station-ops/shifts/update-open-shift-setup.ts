@@ -1,5 +1,11 @@
-import { z } from 'zod';
-import { can, canAny, drawerProductCash, productCashDrawer, reconcileDrawer } from '@pump/shared';
+import {
+  can,
+  canAny,
+  drawerProductCash,
+  productCashDrawer,
+  reconcileDrawer,
+  updateOpenShiftSetupCommandSchema,
+} from '@pump/shared';
 import {
   actorPrincipal,
   BusinessEvents,
@@ -20,30 +26,8 @@ import type {
   UseCase,
 } from '../../../kernel/index.js';
 import type { InServiceDispenserReader, StaffDirectory } from './open-shift.js';
+import { isShiftInZeroState, type ShiftActivityCounts } from './ports.js';
 import { resolveShiftBusinessDayWrite, type ShiftWriteGateReader } from './resolve-shift-write.js';
-
-export interface ShiftActivityCounts {
-  handovers: number;
-  sales: number;
-  customerTransactions: number;
-  ledgerEntries: number;
-  stockMovements: number;
-}
-
-/**
- * Zero-state definition (#840, #843): an OPEN shift with zero operational
- * activity across all five operational tables. Seeded opening nozzle_readings
- * do not count.
- */
-export function isShiftInZeroState(counts: ShiftActivityCounts): boolean {
-  return (
-    counts.handovers === 0 &&
-    counts.sales === 0 &&
-    counts.customerTransactions === 0 &&
-    counts.ledgerEntries === 0 &&
-    counts.stockMovements === 0
-  );
-}
 
 export interface ShiftSetupAssignmentRow {
   id: string;
@@ -193,34 +177,6 @@ export interface UpdateOpenShiftSetupResult {
   reattributedCounts: ReattributionCounts;
 }
 
-const schema = z
-  .object({
-    shiftId: z.string().trim().min(1, 'shiftId is required'),
-    reason: z.string().nullish(),
-    staffAssignments: z
-      .array(
-        z.object({
-          duId: z.string().trim().min(1, 'duId is required'),
-          userId: z.string().trim().min(1, 'userId is required'),
-          openingFloat: z.coerce.number().finite().min(0, 'openingFloat must be >= 0'),
-        }),
-      )
-      .optional(),
-    terminalLinks: z
-      .array(
-        z.object({
-          terminalId: z.string().trim().min(1, 'terminalId is required'),
-          duId: z.string().trim().min(1).nullish(),
-        }),
-      )
-      .optional(),
-    reattributeRecords: z.boolean().optional(),
-  })
-  .refine(
-    (data) => data.staffAssignments !== undefined || data.terminalLinks !== undefined,
-    'At least one of staffAssignments or terminalLinks must be provided',
-  );
-
 /**
  * Edit an OPEN shift's setup — opening floats, POS terminal links, and
  * attendant assignments — inside the caller's transaction with canonical
@@ -236,7 +192,7 @@ export class UpdateOpenShiftSetup implements UseCase<
     input: UpdateOpenShiftSetupCommand,
     ctx: ExecutionContext,
   ): Promise<Result<UpdateOpenShiftSetupResult>> {
-    const parsed = schema.safeParse(input);
+    const parsed = updateOpenShiftSetupCommandSchema.safeParse(input);
     if (!parsed.success) {
       return err(
         validationError('Invalid UpdateOpenShiftSetup command', {

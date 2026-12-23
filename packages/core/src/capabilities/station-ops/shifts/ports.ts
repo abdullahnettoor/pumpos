@@ -326,12 +326,27 @@ export interface ShiftSummaryProjector {
   project(shift: Shift, baseSnapshot: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
 
-export interface ShiftZeroStateCounts {
+export interface ShiftActivityCounts {
   handovers: number;
   sales: number;
   customerTransactions: number;
   ledgerEntries: number;
   stockMovements: number;
+}
+
+/**
+ * Zero-state definition (#840, #843, #844): an OPEN shift with zero operational
+ * activity across all five operational tables. Seeded opening nozzle_readings
+ * do not count.
+ */
+export function isShiftInZeroState(counts: ShiftActivityCounts): boolean {
+  return (
+    counts.handovers === 0 &&
+    counts.sales === 0 &&
+    counts.customerTransactions === 0 &&
+    counts.ledgerEntries === 0 &&
+    counts.stockMovements === 0
+  );
 }
 
 export interface CancelledShiftSetupSnapshot {
@@ -350,7 +365,11 @@ export interface CancelledShiftSetupSnapshot {
 
 /** Reads zero-state activity counts and setup snapshot for cancelling an empty Shift. */
 export interface CancelShiftStateReader {
-  countActivity(organizationId: string, shiftId: string): Promise<ShiftZeroStateCounts>;
+  countActivity(
+    organizationId: string,
+    stationId: string,
+    shiftId: string,
+  ): Promise<ShiftActivityCounts>;
   loadSetupSnapshot(
     organizationId: string,
     shiftId: string,

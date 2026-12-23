@@ -1,5 +1,6 @@
 import { and, eq, getTableColumns, gte, inArray, desc, ne, or, sql } from 'drizzle-orm';
 import { schema, type DbClient, type DbExecutor } from '@pump/db';
+import { readShiftActivityCounts } from './shift-activity-sql.js';
 import type {
   BusinessDay,
   BusinessDayRepository,
@@ -15,7 +16,7 @@ import type {
   ShiftWriteGateRows,
   ShiftWriteLockTarget,
   CancelShiftStateReader,
-  ShiftZeroStateCounts,
+  ShiftActivityCounts,
   CancelledShiftSetupSnapshot,
   StaffAssignmentInput,
   TerminalLinkInput,
@@ -951,31 +952,12 @@ export class DrizzleCloseShiftContextReader implements CloseShiftContextReader {
 export class DrizzleCancelShiftStateReader implements CancelShiftStateReader {
   constructor(private readonly db: DbExecutor) {}
 
-  async countActivity(organizationId: string, shiftId: string): Promise<ShiftZeroStateCounts> {
-    const [row] = (await this.db.execute(sql`
-      SELECT
-        (SELECT COUNT(*)::int FROM attendant_handovers ah
-          WHERE ah.organization_id = ${organizationId} AND ah.shift_id = ${shiftId}) AS handovers,
-        (SELECT COUNT(*)::int FROM sales sa
-          JOIN shifts sh ON sh.id = sa.shift_id
-          WHERE sh.organization_id = ${organizationId} AND sa.shift_id = ${shiftId}) AS sales,
-        (SELECT COUNT(*)::int FROM customer_transactions ct
-          JOIN shifts sh ON sh.id = ct.shift_id
-          WHERE sh.organization_id = ${organizationId} AND ct.shift_id = ${shiftId}) AS customer_transactions,
-        (SELECT COUNT(*)::int FROM ledger_entries le
-          WHERE le.organization_id = ${organizationId} AND le.shift_id = ${shiftId}) AS ledger_entries,
-        (SELECT COUNT(*)::int FROM stock_movements sm
-          JOIN shifts sh ON sh.id = sm.shift_id
-          WHERE sh.organization_id = ${organizationId} AND sm.shift_id = ${shiftId}) AS stock_movements
-    `)) as unknown as [Record<string, unknown> | undefined];
-
-    return {
-      handovers: Number(row?.handovers ?? 0),
-      sales: Number(row?.sales ?? 0),
-      customerTransactions: Number(row?.customer_transactions ?? 0),
-      ledgerEntries: Number(row?.ledger_entries ?? 0),
-      stockMovements: Number(row?.stock_movements ?? 0),
-    };
+  async countActivity(
+    organizationId: string,
+    stationId: string,
+    shiftId: string,
+  ): Promise<ShiftActivityCounts> {
+    return readShiftActivityCounts(this.db, organizationId, stationId, shiftId);
   }
 
   async loadSetupSnapshot(

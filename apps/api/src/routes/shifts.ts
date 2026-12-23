@@ -8,6 +8,7 @@ import {
   byNaturalField,
   can,
   canAny,
+  cancelShiftBodySchema,
   compareByDispenserThenNozzle,
   dispenserLabel,
   ATTENDANT_PHONE_HANDOVER_CAPABILITY,
@@ -16,6 +17,7 @@ import {
   isHandoverSelfScoped,
   productCashDrawer,
   resolveBusinessDate,
+  updateOpenShiftSetupBodySchema,
 } from '@pump/shared';
 import {
   OpenShift,
@@ -33,6 +35,11 @@ import {
   expectedShiftDrawerCash,
 } from '@pump/core';
 import { buildContext } from '../infra/context.js';
+import { authorizeShiftStation } from '../infra/shift-station.js';
+import {
+  parseShiftActivityCounts,
+  shiftActivityCountsJsonSql,
+} from '../infra/repositories/shift-activity-sql.js';
 import { requireCapabilityGuard } from '../infra/capability-guard.js';
 import type { AuthenticatedPrincipal } from '../infra/authenticated-principal.js';
 import { loadStationClock, stationNotFound } from '../infra/station-clock.js';
@@ -119,10 +126,6 @@ const shiftIdBody = z
 
 const stationIdBody = z
   .object({ stationId: z.string().trim().min(1, 'stationId is required') })
-  .passthrough();
-
-const cancelShiftBody = z
-  .object({ reason: z.string().trim().min(1, 'reason is required') })
   .passthrough();
 
 // GET /api/shifts/business-days/status?stationId=...&date=YYYY-MM-DD
@@ -705,18 +708,7 @@ shiftsRouter.get('/status', async (c) => {
             AND s.capture_mechanism = 'MERCH_HANDOVER'
           LEFT JOIN products p ON p.id = si.product_id AND p.organization_id = ${user.organizationId}), '[]'::jsonb) AS merch_items,
         ${reconTotalsJson(dbActiveShift.id)} AS recon,
-        jsonb_build_object(
-          'handovers', (SELECT COUNT(*)::int FROM attendant_handovers h
-            WHERE h.shift_id = ${dbActiveShift.id} AND h.organization_id = ${orgId} AND h.station_id = ${stationId}),
-          'sales', (SELECT COUNT(*)::int FROM sales s
-            WHERE s.shift_id = ${dbActiveShift.id}),
-          'customerTransactions', (SELECT COUNT(*)::int FROM customer_transactions ct
-            WHERE ct.shift_id = ${dbActiveShift.id}),
-          'ledgerEntries', (SELECT COUNT(*)::int FROM ledger_entries le
-            WHERE le.shift_id = ${dbActiveShift.id} AND le.organization_id = ${orgId} AND le.station_id = ${stationId}),
-          'stockMovements', (SELECT COUNT(*)::int FROM stock_movements sm
-            WHERE sm.shift_id = ${dbActiveShift.id})
-        ) AS activity,
+        ${shiftActivityCountsJsonSql(dbActiveShift.id, orgId, stationId)} AS activity,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'attendantId', t.attendant_id,
             'cnt', t.cnt
@@ -755,14 +747,9 @@ shiftsRouter.get('/status', async (c) => {
     const merchandiseSales: any[] = detail.merch_sales ?? [];
     const merchItemRows: any[] = detail.merch_items ?? [];
     const reconciliation = assembleReconTotals(detail.recon ?? {});
-    const rawActivity = detail.activity ?? {};
-    const activityCounts = {
-      handovers: Number(rawActivity.handovers ?? handoverRows.length),
-      sales: Number(rawActivity.sales ?? 0),
-      customerTransactions: Number(rawActivity.customerTransactions ?? 0),
-      ledgerEntries: Number(rawActivity.ledgerEntries ?? 0),
-      stockMovements: Number(rawActivity.stockMovements ?? 0),
-    };
+    const activityCounts = parseShiftActivityCounts(
+      detail.activity ?? { handovers: handoverRows.length },
+    );
     const isZeroState = isShiftInZeroState(activityCounts);
     const salesCountByAttendant = new Map<string, number>();
     for (const r of (detail.sales_counts_by_attendant as Array<{
@@ -1647,36 +1634,12 @@ shiftsRouter.post(
   },
 );
 
-const updateOpenShiftSetupBody = z
-  .object({
-    reason: z.string().nullable().optional(),
-    reattributeRecords: z.boolean().optional(),
-    staffAssignments: z
-      .array(
-        z.object({
-          duId: z.string().min(1),
-          userId: z.string().min(1),
-          openingFloat: z.coerce.number().min(0),
-        }),
-      )
-      .optional(),
-    terminalLinks: z
-      .array(
-        z.object({
-          terminalId: z.string().min(1),
-          duId: z.string().min(1).nullable().optional(),
-        }),
-      )
-      .optional(),
-  })
-  .strict();
-
 // PATCH /api/shifts/:id/setup — edit an OPEN shift's opening floats, POS
 // terminal links, and attendant assignments (#843).
 shiftsRouter.patch(
   '/:id/setup',
   writePolicyGuard('PATCH /shifts/:id/setup'),
-  validateJson(updateOpenShiftSetupBody),
+  validateJson(updateOpenShiftSetupBodySchema),
   async (c) => {
     const user = c.var.user;
     if (!canAny(user, ['shifts.open', 'shifts.editActive'])) {
@@ -1697,32 +1660,22 @@ shiftsRouter.patch(
     }
     const body = await c.req.json().catch(() => ({}));
     const db = c.var.db;
-    const [shift] = await db
-      .select({ stationId: schema.shifts.stationId, businessDayId: schema.shifts.businessDayId })
-      .from(schema.shifts)
-      .where(
-        and(eq(schema.shifts.id, shiftId), eq(schema.shifts.organizationId, user.organizationId)),
-      )
-      .limit(1);
-    if (!shift) {
-      return c.json(
-        { success: false, error: { code: 'NOT_FOUND', message: 'Shift not found' } },
-        404,
-      );
-    }
-    if (
-      !isAuthorizedForStation(user, {
-        organizationId: user.organizationId,
-        stationId: shift.stationId,
-      })
-    ) {
+    const auth = await authorizeShiftStation(db, user, shiftId);
+    if (!auth.authorized) {
       return c.json(
         { success: false, error: { code: 'FORBIDDEN', message: 'No access to this station' } },
         403,
       );
     }
+    if (!auth.stationId) {
+      return c.json(
+        { success: false, error: { code: 'NOT_FOUND', message: 'Shift not found' } },
+        404,
+      );
+    }
+    const stationId = auth.stationId;
     const result = await runInTransaction(db, async (tx, events) => {
-      await lockStationInventory(tx, user.organizationId, shift.stationId);
+      await lockStationInventory(tx, user.organizationId, stationId);
       return new UpdateOpenShiftSetup({
         references: new DrizzleTenantReferenceReader(tx),
         shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
@@ -1730,10 +1683,7 @@ shiftsRouter.patch(
         dispensers: new DrizzleDispenserRepository(tx),
         staff: new DrizzleStaffDirectory(tx),
         events,
-      }).execute(
-        { ...body, shiftId },
-        buildContext(user, { stationId: shift.stationId, businessDayId: shift.businessDayId }),
-      );
+      }).execute({ ...body, shiftId }, buildContext(user, { stationId }));
     });
     return sendResult(c, result);
   },
@@ -1958,7 +1908,7 @@ shiftsRouter.post(
 shiftsRouter.post(
   '/:id/cancel',
   writePolicyGuard('POST /shifts/:id/cancel'),
-  validateJson(cancelShiftBody),
+  validateJson(cancelShiftBodySchema),
   async (c) => {
     const user = c.var.user;
     if (!can(user, 'shifts.open')) {
@@ -1979,42 +1929,29 @@ shiftsRouter.post(
     }
     const body = await c.req.json().catch(() => ({}));
     const db = c.var.db;
-    const [shift] = await db
-      .select({ stationId: schema.shifts.stationId, businessDayId: schema.shifts.businessDayId })
-      .from(schema.shifts)
-      .where(
-        and(eq(schema.shifts.id, shiftId), eq(schema.shifts.organizationId, user.organizationId)),
-      )
-      .limit(1);
-    if (!shift) {
-      return c.json(
-        { success: false, error: { code: 'NOT_FOUND', message: 'Shift not found' } },
-        404,
-      );
-    }
-    if (
-      !isAuthorizedForStation(user, {
-        organizationId: user.organizationId,
-        stationId: shift.stationId,
-      })
-    ) {
+    const auth = await authorizeShiftStation(db, user, shiftId);
+    if (!auth.authorized) {
       return c.json(
         { success: false, error: { code: 'FORBIDDEN', message: 'No access to this station' } },
         403,
       );
     }
+    if (!auth.stationId) {
+      return c.json(
+        { success: false, error: { code: 'NOT_FOUND', message: 'Shift not found' } },
+        404,
+      );
+    }
+    const stationId = auth.stationId;
     const result = await runInTransaction(db, async (tx, events) => {
-      await lockStationInventory(tx, user.organizationId, shift.stationId);
+      await lockStationInventory(tx, user.organizationId, stationId);
       return new CancelShift({
         shifts: new DrizzleShiftRepository(tx),
         businessDays: new DrizzleBusinessDayRepository(tx),
         shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
         cancelState: new DrizzleCancelShiftStateReader(tx),
         events,
-      }).execute(
-        { shiftId, reason: body?.reason },
-        buildContext(user, { stationId: shift.stationId, businessDayId: shift.businessDayId }),
-      );
+      }).execute({ shiftId, reason: body?.reason }, buildContext(user, { stationId }));
     });
     return sendResult(c, result);
   },

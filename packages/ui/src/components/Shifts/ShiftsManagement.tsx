@@ -1044,7 +1044,6 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
           templateName={activeShift.templateName}
           onCancelled={() => {
             setCancelShiftOpen(false);
-            refresh(() => loadShiftStatus({ throwOnError: true }), 'Shift cancelled.');
           }}
           onReopenWithSnapshot={handleReopenWithSnapshot}
         />

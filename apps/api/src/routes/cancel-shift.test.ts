@@ -114,11 +114,13 @@ function makeCancelDb(opts: CancelFakeOptions = {}) {
       if (txExecIdx === 3) {
         return [
           {
-            handovers: opts.activityCounts?.handovers ?? 0,
-            sales: opts.activityCounts?.sales ?? 0,
-            customer_transactions: opts.activityCounts?.customer_transactions ?? 0,
-            ledger_entries: opts.activityCounts?.ledger_entries ?? 0,
-            stock_movements: opts.activityCounts?.stock_movements ?? 0,
+            activity: {
+              handovers: opts.activityCounts?.handovers ?? 0,
+              sales: opts.activityCounts?.sales ?? 0,
+              customerTransactions: opts.activityCounts?.customer_transactions ?? 0,
+              ledgerEntries: opts.activityCounts?.ledger_entries ?? 0,
+              stockMovements: opts.activityCounts?.stock_movements ?? 0,
+            },
           },
         ];
       }

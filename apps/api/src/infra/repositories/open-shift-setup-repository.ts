@@ -7,6 +7,7 @@ import type {
   ShiftSetupReattribution,
   ShiftSetupSnapshot,
 } from '@pump/core';
+import { parseShiftActivityCounts, shiftActivityCountsJsonSql } from './shift-activity-sql.js';
 
 /**
  * Drizzle adapter for {@link OpenShiftSetupRepository} (#843).
@@ -25,21 +26,7 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
   ): Promise<ShiftSetupSnapshot> {
     const [row] = (await this.db.execute(sql`
       SELECT
-        jsonb_build_object(
-          'handovers', (SELECT COUNT(*)::int FROM attendant_handovers h
-            WHERE h.shift_id = ${shiftId} AND h.organization_id = ${organizationId} AND h.station_id = ${stationId}),
-          'sales', (SELECT COUNT(*)::int FROM sales s
-            JOIN shifts sh ON sh.id = s.shift_id AND sh.organization_id = ${organizationId} AND sh.station_id = ${stationId}
-            WHERE s.shift_id = ${shiftId}),
-          'customerTransactions', (SELECT COUNT(*)::int FROM customer_transactions ct
-            JOIN shifts sh ON sh.id = ct.shift_id AND sh.organization_id = ${organizationId} AND sh.station_id = ${stationId}
-            WHERE ct.shift_id = ${shiftId}),
-          'ledgerEntries', (SELECT COUNT(*)::int FROM ledger_entries le
-            WHERE le.shift_id = ${shiftId} AND le.organization_id = ${organizationId} AND le.station_id = ${stationId}),
-          'stockMovements', (SELECT COUNT(*)::int FROM stock_movements sm
-            JOIN shifts sh ON sh.id = sm.shift_id AND sh.organization_id = ${organizationId} AND sh.station_id = ${stationId}
-            WHERE sm.shift_id = ${shiftId})
-        ) AS activity,
+        ${shiftActivityCountsJsonSql(shiftId, organizationId, stationId)} AS activity,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'id', sa.id,
             'userId', sa.user_id,
@@ -133,15 +120,8 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
       customerTxnCountsByUserDu.set(`${ct.attendantId}::${ct.duId}`, Number(ct.cnt));
     }
 
-    const rawActivity = row.activity ?? {};
     return {
-      activity: {
-        handovers: Number(rawActivity.handovers ?? 0),
-        sales: Number(rawActivity.sales ?? 0),
-        customerTransactions: Number(rawActivity.customerTransactions ?? 0),
-        ledgerEntries: Number(rawActivity.ledgerEntries ?? 0),
-        stockMovements: Number(rawActivity.stockMovements ?? 0),
-      },
+      activity: parseShiftActivityCounts(row.activity),
       staffAssignments: (row.staff_assignments as ShiftSetupSnapshot['staffAssignments']) ?? [],
       terminalLinks: (row.terminal_links as ShiftSetupSnapshot['terminalLinks']) ?? [],
       handovers: (row.handovers as ShiftSetupSnapshot['handovers']) ?? [],

@@ -18,6 +18,8 @@ import {
   ShiftOpenPayload,
   ShiftClosePayload,
   AttendantHandoverInput,
+  UpdateOpenShiftSetupBody,
+  CancelShiftBody,
   FinalizeOnboardingPayload,
   FinalizeOnboardingResult,
   AccessDocument,
@@ -106,19 +108,7 @@ export { setAuthToken } from './auth/tokenStore.js';
 
 export type RecordHandoverPayload = AttendantHandoverInput;
 
-export interface UpdateOpenShiftSetupPayload {
-  reason?: string | null;
-  staffAssignments?: Array<{
-    duId: string;
-    userId: string;
-    openingFloat: number;
-  }>;
-  terminalLinks?: Array<{
-    terminalId: string;
-    duId?: string | null;
-  }>;
-  reattributeRecords?: boolean;
-}
+export type UpdateOpenShiftSetupPayload = UpdateOpenShiftSetupBody;
 
 export interface UpdateOpenShiftSetupResult {
   shiftId: string;
@@ -139,9 +129,7 @@ export interface UpdateOpenShiftSetupResult {
   };
 }
 
-export interface CancelShiftPayload {
-  reason: string;
-}
+export type CancelShiftPayload = CancelShiftBody;
 
 export interface CancelledShiftSetupSnapshot {
   shiftTemplateId: string;

@@ -17,12 +17,12 @@ import { CancelShift } from './cancel-shift.js';
 import type {
   CancelShiftStateReader,
   Shift,
+  ShiftActivityCounts,
   ShiftRepository,
-  ShiftZeroStateCounts,
 } from './ports.js';
 import { withRepositoryShiftWriteGate } from './__tests__/repository-shift-write-gate.js';
 
-const ZERO_COUNTS: ShiftZeroStateCounts = {
+const ZERO_COUNTS: ShiftActivityCounts = {
   handovers: 0,
   sales: 0,
   customerTransactions: 0,
@@ -136,7 +136,7 @@ const context: ExecutionContext = {
 function makeDeps(opts?: {
   shift?: Shift;
   day?: BusinessDay;
-  counts?: Partial<ShiftZeroStateCounts>;
+  counts?: Partial<ShiftActivityCounts>;
   calls?: string[];
 }) {
   const shifts = new ShiftRepo(opts?.shift ?? openShift, opts?.calls);
@@ -298,5 +298,27 @@ describe('CancelShift', () => {
 
     expect(result.success).toBe(false);
     if (!result.success) expect(result.error.code).toBe('NOT_FOUND');
+  });
+
+  it('rejects callers without shifts.open permission directly in the use-case', async () => {
+    const { deps, shifts, store } = makeDeps();
+
+    const result = await new CancelShift(deps).execute(
+      { shiftId: 'shift-1', reason: 'Accidental open' },
+      {
+        ...context,
+        actorSnapshot: {
+          kind: 'tenant_user',
+          displayName: 'Accountant User',
+          role: 'Accountant',
+          subjectId: 'mgr-1',
+        },
+      },
+    );
+
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.code).toBe('FORBIDDEN');
+    expect(shifts.saved).toBeNull();
+    expect(store.events).toHaveLength(0);
   });
 });

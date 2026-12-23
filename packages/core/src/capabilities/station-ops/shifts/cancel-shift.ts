@@ -1,7 +1,10 @@
+import { can, cancelShiftCommandSchema } from '@pump/shared';
 import {
+  actorPrincipal,
   BusinessEvents,
   err,
   eventFromContext,
+  forbiddenError,
   invariantViolation,
   notFoundError,
   ok,
@@ -44,10 +47,24 @@ export class CancelShift implements UseCase<CancelShiftCommand, CancelShiftResul
     input: CancelShiftCommand,
     ctx: ExecutionContext,
   ): Promise<Result<CancelShiftResult>> {
-    const shiftId = typeof input?.shiftId === 'string' ? input.shiftId.trim() : '';
-    if (!shiftId) return err(validationError('shiftId is required'));
-    const reason = typeof input?.reason === 'string' ? input.reason.trim() : '';
-    if (!reason) return err(validationError('A reason is required to cancel a shift'));
+    const parsed = cancelShiftCommandSchema.safeParse(input);
+    if (!parsed.success) {
+      return err(
+        validationError(parsed.error.issues[0]?.message ?? 'Invalid cancel shift command', {
+          issues: parsed.error.issues,
+        }),
+      );
+    }
+    const { shiftId, reason } = parsed.data;
+
+    const principal = actorPrincipal(ctx);
+    if (principal && !can(principal, 'shifts.open')) {
+      return err(
+        forbiddenError('Insufficient permissions to cancel a shift', {
+          requiredPermission: 'shifts.open',
+        }),
+      );
+    }
 
     const gate = this.deps.shiftWriteGate;
     // Lock Station -> Business Day -> Shift across OPEN/CLOSED days so a
@@ -83,7 +100,11 @@ export class CancelShift implements UseCase<CancelShiftCommand, CancelShiftResul
       );
     }
 
-    const counts = await this.deps.cancelState.countActivity(ctx.organizationId, shift.id);
+    const counts = await this.deps.cancelState.countActivity(
+      ctx.organizationId,
+      shift.stationId,
+      shift.id,
+    );
     const blockers = [
       counts.handovers > 0 ? `${counts.handovers} handover(s)` : null,
       counts.sales > 0 ? `${counts.sales} sale(s)` : null,

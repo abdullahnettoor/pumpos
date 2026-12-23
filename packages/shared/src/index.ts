@@ -33,6 +33,7 @@ export * from './types/daily-debtors-payables.js';
 export * from './types/party-ledger.js';
 export * from './types/decantation.js';
 export * from './schemas/validation.js';
+export * from './schemas/shift-setup.js';
 export * from './permissions/catalogue.js';
 export * from './permissions/effective.js';
 export * from './permissions/changes.js';
