@@ -109,16 +109,34 @@ export function HandoverExpensesEditor({ value, onChange, disabled, nozzles }: P
       aria-label="Expenses & own use"
       className="flex flex-col gap-2 text-[13px] text-ink-default"
     >
-      <div className="flex items-center gap-1.5 px-0.5">
+      <div className="flex min-h-7 items-center gap-1.5 px-0.5">
         <h2 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">
           Expenses &amp; own use
         </h2>
-        <span className="text-[12px] text-ink-muted">Drawer cash or internal stock</span>
-        {sectionTotal > 0 && (
-          <span className="ml-auto font-mono text-[13px] tabular-nums text-ink-strong">
-            {formatMoney(sectionTotal)}
-          </span>
-        )}
+        <span className="min-w-0 truncate text-[12px] text-ink-muted">
+          Drawer cash or internal stock
+        </span>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {sectionTotal > 0 && (
+            <span className="font-mono text-[13px] tabular-nums text-ink-strong">
+              {formatMoney(sectionTotal)}
+            </span>
+          )}
+          {!formOpen && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="text-brand"
+              leftIcon={<Icon name="plus" size="xs" />}
+              aria-label="Add expense / own use"
+              disabled={disabled}
+              onClick={openAdd}
+            >
+              Add
+            </Button>
+          )}
+        </div>
       </div>
 
       {value.rows.length > 0 && (
@@ -161,23 +179,7 @@ export function HandoverExpensesEditor({ value, onChange, disabled, nozzles }: P
         </div>
       )}
 
-      {value.rows.length === 0 && !formOpen && (
-        <p className="text-[12px] text-ink-muted">None this shift.</p>
-      )}
-
-      {!formOpen ? (
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          className="self-start"
-          leftIcon={<Icon name="plus" size="xs" />}
-          disabled={disabled}
-          onClick={openAdd}
-        >
-          Add expense / own use
-        </Button>
-      ) : (
+      {formOpen && (
         <DataSection
           title={
             draft.mode === 'STOCK_OWN_USE'

@@ -239,7 +239,7 @@ describe('HandoverDrawer', () => {
     fireEvent.click(addEntryBtn());
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 
-    fireEvent.click(screen.getByRole('button', { name: /Add cash drop/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Add drop/ }));
     setField('cashDrops', '100');
     expect(rowValue('Cash drops')).toBe('−₹100.00');
     expect(rowValue('Own use (fuel)')).toBe('−₹200.00');
@@ -437,7 +437,7 @@ describe('HandoverDrawer', () => {
       );
       setReading(NOZZLE_A, '1050'); // ₹5,000 fuel
       setField('cardHandedOver', '1500');
-      fireEvent.click(screen.getByRole('button', { name: /Add cash drop/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Add drop/ }));
       setField('cashDrops', '2000');
       setField('cashHandedOver', '3000');
       expect(rowValue('Card · UPI')).toBe('−₹1,500.00');
@@ -724,12 +724,12 @@ describe('HandoverDrawer', () => {
     });
   });
 
-  // #304/#324: most handovers have no drop, so the field hides behind "+ Add cash drop".
+  // #304/#324: most handovers have no drop, so the field hides behind "+ Add drop".
   describe('cash drops row', () => {
-    const addButton = () => screen.queryByRole('button', { name: /Add cash drop/ });
+    const addButton = () => screen.queryByRole('button', { name: /Add drop/ });
     const removeButton = () => screen.getByRole('button', { name: 'Remove cash drop' });
 
-    it('hides the drops field on a new handover until "Add cash drop" is clicked', () => {
+    it('hides the drops field on a new handover until "Add drop" is clicked', () => {
       renderWithProviders(<HandoverDrawer {...baseProps()} />);
       expect(input('cashDrops')).toBeNull();
       fireEvent.click(addButton()!);
@@ -926,6 +926,55 @@ describe('HandoverDrawer', () => {
     fireEvent.change(testingInput, { target: { value: '2' } });
     expect(testingInput.isConnected).toBe(true);
     expect(document.activeElement).toBe(testingInput);
+  });
+
+  it('renders Card and UPI terminals in a table with live totals and keeps focus', () => {
+    renderWithProviders(
+      <HandoverDrawer
+        {...baseProps({
+          stationHasConfiguredTerminals: true,
+          terminals: [
+            {
+              terminalId: 't-1',
+              duId: 'du-1',
+              label: 'Card / UPI 1',
+              provider: 'Demo Bank',
+              supportsCard: true,
+              supportsUpi: true,
+            },
+            {
+              terminalId: 't-2',
+              duId: 'du-1',
+              label: 'Card Only 2',
+              provider: 'Demo Bank',
+              supportsCard: true,
+              supportsUpi: false,
+            },
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.queryByText('None this shift.')).toBeNull();
+    expect(screen.getByText('No UPI')).toBeDefined();
+    const card1 = screen.getByLabelText('Card (₹), Card / UPI 1') as HTMLInputElement;
+    const upi1 = screen.getByLabelText('UPI (₹), Card / UPI 1') as HTMLInputElement;
+    const card2 = screen.getByLabelText('Card (₹), Card Only 2') as HTMLInputElement;
+
+    card1.focus();
+    fireEvent.change(card1, { target: { value: '1200' } });
+    expect(document.activeElement).toBe(card1);
+    fireEvent.change(upi1, { target: { value: '300' } });
+    fireEvent.change(card2, { target: { value: '500' } });
+
+    const table = card1.closest('table')!;
+    const rows = table.querySelectorAll('tbody tr');
+    expect(rows[0].textContent).toContain('₹1,500.00');
+    expect(rows[1].textContent).toContain('₹500.00');
+    const footer = table.querySelector('tfoot')!;
+    expect(footer.textContent).toContain('₹1,700.00');
+    expect(footer.textContent).toContain('₹300.00');
+    expect(footer.textContent).toContain('₹2,000.00');
   });
 
   describe('inline opening float edit (#841)', () => {
