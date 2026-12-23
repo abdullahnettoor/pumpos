@@ -305,7 +305,7 @@ export function HandoverExpensesEditor({ value, onChange, disabled, nozzles }: P
                   </label>
                   <div className={LABEL_CLS}>
                     <span>Amount (₹)</span>
-                    <output className="flex h-7 items-center justify-end rounded-input border border-dashed border-border-soft bg-surface-subtle px-2.5 font-mono text-[13px] tabular-nums text-ink-strong">
+                    <output className="flex h-7 items-center justify-end rounded-input border border-dashed border-border-strong bg-surface-alt px-2.5 font-mono text-[13px] tabular-nums text-ink-strong">
                       {formatMoney(draftLine.amount)}
                     </output>
                   </div>
