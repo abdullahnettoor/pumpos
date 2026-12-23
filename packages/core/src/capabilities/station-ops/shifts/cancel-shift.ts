@@ -8,7 +8,7 @@ import {
   validationError,
 } from '../../../kernel/index.js';
 import type { EventPublisher, ExecutionContext, Result, UseCase } from '../../../kernel/index.js';
-import type { CancelShiftStateReader, Shift, ShiftSetupSnapshot } from './ports.js';
+import type { CancelShiftStateReader, Shift, CancelledShiftSetupSnapshot } from './ports.js';
 import {
   lockShiftWriteParents,
   lockedShiftOf,
@@ -27,7 +27,7 @@ export interface CancelShiftDeps extends ShiftWriteDeps {
 
 export interface CancelShiftResult {
   shift: Shift;
-  setupSnapshot: ShiftSetupSnapshot;
+  setupSnapshot: CancelledShiftSetupSnapshot;
 }
 
 /**

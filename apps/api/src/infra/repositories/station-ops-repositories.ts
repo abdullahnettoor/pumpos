@@ -16,7 +16,7 @@ import type {
   ShiftWriteLockTarget,
   CancelShiftStateReader,
   ShiftZeroStateCounts,
-  ShiftSetupSnapshot,
+  CancelledShiftSetupSnapshot,
   StaffAssignmentInput,
   TerminalLinkInput,
   NozzleReading,
@@ -978,8 +978,8 @@ export class DrizzleCancelShiftStateReader implements CancelShiftStateReader {
     organizationId: string,
     shiftId: string,
   ): Promise<{
-    staffAssignments: ShiftSetupSnapshot['staffAssignments'];
-    terminalLinks: ShiftSetupSnapshot['terminalLinks'];
+    staffAssignments: CancelledShiftSetupSnapshot['staffAssignments'];
+    terminalLinks: CancelledShiftSetupSnapshot['terminalLinks'];
   }> {
     const [row] = (await this.db.execute(sql`
       SELECT
@@ -1004,8 +1004,10 @@ export class DrizzleCancelShiftStateReader implements CancelShiftStateReader {
         ), '[]'::jsonb) AS terminal_links
     `)) as unknown as [Record<string, unknown> | undefined];
 
-    const staffRaw = (row?.staff_assignments as ShiftSetupSnapshot['staffAssignments']) ?? [];
-    const terminalsRaw = (row?.terminal_links as ShiftSetupSnapshot['terminalLinks']) ?? [];
+    const staffRaw =
+      (row?.staff_assignments as CancelledShiftSetupSnapshot['staffAssignments']) ?? [];
+    const terminalsRaw =
+      (row?.terminal_links as CancelledShiftSetupSnapshot['terminalLinks']) ?? [];
     return {
       staffAssignments: staffRaw.map((a) => ({
         userId: a.userId,

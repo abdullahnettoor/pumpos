@@ -331,7 +331,7 @@ export interface ShiftZeroStateCounts {
   stockMovements: number;
 }
 
-export interface ShiftSetupSnapshot {
+export interface CancelledShiftSetupSnapshot {
   shiftTemplateId: string;
   businessDate: string;
   staffAssignments: {
@@ -352,7 +352,7 @@ export interface CancelShiftStateReader {
     organizationId: string,
     shiftId: string,
   ): Promise<{
-    staffAssignments: ShiftSetupSnapshot['staffAssignments'];
-    terminalLinks: ShiftSetupSnapshot['terminalLinks'];
+    staffAssignments: CancelledShiftSetupSnapshot['staffAssignments'];
+    terminalLinks: CancelledShiftSetupSnapshot['terminalLinks'];
   }>;
 }
