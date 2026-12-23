@@ -299,16 +299,19 @@ describe('CANCELLED shift exclusions in SQL helpers', () => {
     expect(compiled.sql).toContain("seq.status <> 'CANCELLED'");
   });
 
-  it('joins shifts and excludes CANCELLED shifts in lastClosingByNozzleIds', async () => {
-    let whereSql = '';
+  it('joins shifts, filters organizationId, and excludes CANCELLED shifts in lastClosingByNozzleIds', async () => {
+    let compiled: { sql: string; params: unknown[] } = { sql: '', params: [] };
     const db: any = {
       select: () =>
         makeChain([], (clause) => {
-          whereSql = dialect.sqlToQuery(clause as any).sql;
+          compiled = dialect.sqlToQuery(clause as any);
         }),
     };
     const repo = new DrizzleNozzleReadingRepository(db);
-    await repo.lastClosingByNozzleIds(['nz-1']);
-    expect(whereSql).toContain('"shifts"."status" <>');
+    await repo.lastClosingByNozzleIds(['nz-1'], 'org-1');
+    expect(compiled.sql).toContain('"shifts"."organization_id" =');
+    expect(compiled.sql).toContain('"shifts"."status" <>');
+    expect(compiled.params).toContain('org-1');
+    expect(compiled.params).toContain('CANCELLED');
   });
 });

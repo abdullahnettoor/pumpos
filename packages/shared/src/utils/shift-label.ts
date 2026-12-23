@@ -21,13 +21,15 @@
  * Numbering resets with each business day.
  */
 
+import type { ShiftState } from '../types/core.js';
+
 /** A shift as far as sequencing is concerned: when it opened, which one it is, and optionally its status. */
 export interface SequencableShift {
   id: string;
   /** ISO timestamp. Ties break on `id` so the order is total and stable. */
   openedAt: string | Date | null | undefined;
   /** When provided, `'CANCELLED'` shifts are excluded from sequence numbering. */
-  status?: string | null;
+  status?: ShiftState | null;
 }
 
 /** `2026-09-17` + `2` → `20260917-2`. */

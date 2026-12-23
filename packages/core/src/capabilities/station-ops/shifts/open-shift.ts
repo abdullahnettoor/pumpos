@@ -364,6 +364,7 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
     if (nozzles.length > 0) {
       const lastClosing = await this.deps.nozzleReadings.lastClosingByNozzleIds(
         nozzles.map((n) => n.id),
+        ctx.organizationId,
       );
       const initialByNozzle = new Map<string, number>();
       for (const ir of cmd.initialReadings ?? [])

@@ -69,7 +69,10 @@ export interface NozzleClosingUpdate {
 
 export interface NozzleReadingRepository {
   /** Latest closing reading per nozzle across all prior shifts. */
-  lastClosingByNozzleIds(nozzleIds: string[]): Promise<Map<string, number>>;
+  lastClosingByNozzleIds(
+    nozzleIds: string[],
+    organizationId?: string,
+  ): Promise<Map<string, number>>;
   saveMany(readings: NozzleReading[]): Promise<void>;
   listByShift(shiftId: string): Promise<NozzleReading[]>;
   /** Apply closing readings in ONE statement — never a per-nozzle loop (#229). */

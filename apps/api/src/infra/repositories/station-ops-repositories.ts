@@ -541,7 +541,10 @@ export class DrizzleNozzleReadingRepository implements NozzleReadingRepository {
       createdAt: r.createdAt.toISOString(),
     };
   }
-  async lastClosingByNozzleIds(nozzleIds: string[]): Promise<Map<string, number>> {
+  async lastClosingByNozzleIds(
+    nozzleIds: string[],
+    organizationId?: string,
+  ): Promise<Map<string, number>> {
     const m = new Map<string, number>();
     if (nozzleIds.length === 0) return m;
     const rows = await this.db
@@ -554,6 +557,7 @@ export class DrizzleNozzleReadingRepository implements NozzleReadingRepository {
       .where(
         and(
           inArray(schema.nozzleReadings.nozzleId, nozzleIds),
+          organizationId ? eq(schema.shifts.organizationId, organizationId) : undefined,
           ne(schema.shifts.status, 'CANCELLED'),
         ),
       )

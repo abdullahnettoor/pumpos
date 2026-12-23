@@ -97,6 +97,8 @@ export class DrizzleDssrDataReader implements DssrDataReader {
       .where(
         and(
           eq(schema.shifts.businessDayId, businessDayId),
+          organizationId ? eq(schema.shifts.organizationId, organizationId) : undefined,
+          stationId ? eq(schema.shifts.stationId, stationId) : undefined,
           inArray(schema.shifts.status, ['CLOSED', 'LOCKED']),
         ),
       );
@@ -429,7 +431,8 @@ export class DrizzleBusinessDayListReader implements BusinessDayListReader {
           SUM((ss.snapshot_data ->> 'cashVariance')::numeric) AS cash_variance
         FROM shifts s
         JOIN shift_summaries ss ON ss.shift_id = s.id
-        WHERE s.business_day_id IN (SELECT u.id FROM unsealed u)
+        WHERE s.organization_id = ${q.organizationId} AND s.station_id = ${q.stationId}
+          AND s.business_day_id IN (SELECT u.id FROM unsealed u)
           AND s.status IN ('CLOSED', 'LOCKED')
         GROUP BY s.business_day_id
       ),

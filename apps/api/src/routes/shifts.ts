@@ -551,7 +551,7 @@ shiftsRouter.get('/status', async (c) => {
         FROM shifts s
         LEFT JOIN shift_templates t ON t.id = s.shift_template_id
         LEFT JOIN users u ON u.id = s.closed_by
-        WHERE s.station_id = ${stationId} AND s.status IN ('CLOSED', 'LOCKED')
+        WHERE s.organization_id = ${orgId} AND s.station_id = ${stationId} AND s.status IN ('CLOSED', 'LOCKED')
         ORDER BY s.closed_at DESC, s.created_at DESC
         LIMIT 1) AS last_shift,
       COALESCE((SELECT jsonb_agg(x.j ORDER BY x.closed_at DESC) FROM (
