@@ -1,4 +1,10 @@
-import { compareNatural, dispenserLabel, productCashOwner, reconcileDrawer } from '@pump/shared';
+import {
+  compareNatural,
+  deriveDrawerCashSales,
+  dispenserLabel,
+  productCashOwner,
+  reconcileDrawer,
+} from '@pump/shared';
 
 // ── Nozzle readings ─────────────────────────────────────────────────────────
 
@@ -285,7 +291,12 @@ export function acceptedHandoverRecon(a: AcceptedHandover): HandoverRecon {
     productCash: paise(a.merchandiseCash),
     cardUpi: paise(n(a.handover.cardHandedOver) + n(a.handover.upiHandedOver)),
     creditOmc: paise(a.creditSales + a.omcCardSales),
-    cashSales: paise(a.expectedCash - a.openingFloat + a.cashDrops + (a.drawerExpenseTotal ?? 0)),
+    cashSales: deriveDrawerCashSales({
+      expectedCash: a.expectedCash,
+      openingFloat: a.openingFloat,
+      cashDrops: a.cashDrops,
+      drawerExpenseTotal: a.drawerExpenseTotal,
+    }),
     openingFloat: paise(a.openingFloat),
     drops: paise(a.cashDrops),
     expected: paise(a.expectedCash),

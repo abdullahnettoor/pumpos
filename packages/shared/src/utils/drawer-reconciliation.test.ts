@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { reconcileDrawer, type DrawerReconciliationInput } from './drawer-reconciliation.js';
+import {
+  deriveDrawerCashSales,
+  reconcileDrawer,
+  type DrawerReconciliationInput,
+} from './drawer-reconciliation.js';
 
 const input = (over: Partial<DrawerReconciliationInput> = {}): DrawerReconciliationInput => ({
   openingFloat: 0,
@@ -74,5 +78,26 @@ describe('reconcileDrawer', () => {
     expect(r.varianceAmount).toBe(0);
     expect(Object.is(r.varianceAmount, -0)).toBe(false);
     expect(r.expectedCash).toBe(0.3);
+  });
+
+  it('recovers cash sales from stored drawer reconciliation figures', () => {
+    const r = reconcileDrawer(
+      input({
+        openingFloat: 500,
+        expectedFuelSales: 1000,
+        cashDrops: 200,
+        drawerExpenses: 75,
+        ownUse: 120,
+        cashHandedOver: 1105,
+      }),
+    );
+    expect(
+      deriveDrawerCashSales({
+        expectedCash: r.expectedCash,
+        openingFloat: 500,
+        cashDrops: 200,
+        drawerExpenseTotal: 75,
+      }),
+    ).toBe(r.cashSales);
   });
 });

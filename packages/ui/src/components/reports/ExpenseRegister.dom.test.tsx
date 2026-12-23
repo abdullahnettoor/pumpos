@@ -139,7 +139,7 @@ describe('ExpenseRegister', () => {
     const entry = {
       ...E1,
       mode: 'STOCK_OWN_USE',
-      account: 'Internal consumption (non-cash)',
+      account: 'Own use (non-cash)',
       accountId: '',
     };
     mocks.expenseReport.mockReturnValue(

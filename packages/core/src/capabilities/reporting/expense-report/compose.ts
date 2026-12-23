@@ -29,7 +29,7 @@ function sourceLineOf(line: ExpenseReportSourceLine): ExpenseReportEntry {
       ...line,
       amount: money(line.amount),
       accountId: '',
-      account: 'Internal consumption (non-cash)',
+      account: 'Own use (non-cash)',
     };
   return { ...line, amount: money(line.amount), payee: line.payee ?? '' };
 }

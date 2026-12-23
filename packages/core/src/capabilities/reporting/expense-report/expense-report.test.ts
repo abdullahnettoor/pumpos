@@ -41,7 +41,7 @@ it('includes internal consumption under the selected head without attributing it
   const report = composeExpenseReport(entries, query({ headId: H1 }), 'now');
   expect(report.entries[1]).toMatchObject({
     mode: 'STOCK_OWN_USE',
-    account: 'Internal consumption (non-cash)',
+    account: 'Own use (non-cash)',
   });
   expect(report.totals.grand).toBe(1450);
   expect(composeExpenseReport(entries, query({ fundingAccountId: A1 }), 'now').totals.grand).toBe(

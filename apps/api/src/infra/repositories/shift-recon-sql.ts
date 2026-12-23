@@ -1,5 +1,5 @@
 import { sql, type SQL } from 'drizzle-orm';
-import type { HandoverExpense } from '@pump/shared';
+import { deriveDrawerCashSales, type HandoverExpense } from '@pump/shared';
 import type { DbExecutor } from '@pump/db';
 import type { CreditSaleRecord, DrawerReconciliation, ShiftReconciliationTotals } from '@pump/core';
 
@@ -162,7 +162,12 @@ function toDrawer(d: Record<string, any>): DrawerReconciliation {
     cashSales:
       expectedCash == null
         ? null
-        : expectedCash - openingFloat + cashDrops + Number(d.drawerExpenseTotal ?? 0),
+        : deriveDrawerCashSales({
+            expectedCash,
+            openingFloat,
+            cashDrops,
+            drawerExpenseTotal: Number(d.drawerExpenseTotal ?? 0),
+          }),
     cashDrops,
     expectedCash,
     cashHandedOver: handedOver ? Number(d.cashHandedOver ?? 0) : null,

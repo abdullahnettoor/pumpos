@@ -281,9 +281,19 @@ describe('RecordHandover', () => {
   });
   it('rejects cumulative own use above the nine non-testing litres and foreign categories', async () => {
     const { useCase, handovers } = expenseSetup();
-    for (const expenses of [[own, own], [{ ...own, categoryId: productId }]]) {
-      expect((await useCase.execute({ ...command(), expenses }, context())).success).toBe(false);
-    }
+    const overVolume = await useCase.execute({ ...command(), expenses: [own, own] }, context());
+    expect(overVolume).toMatchObject({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: 'Own use exceeds net metered volume' },
+    });
+    const badCategory = await useCase.execute(
+      { ...command(), expenses: [{ ...own, categoryId: productId }] },
+      context(),
+    );
+    expect(badCategory).toMatchObject({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: 'Invalid expense category' },
+    });
     expect(handovers.current).toBeNull();
   });
   describe('product cash on an attendant holding two DUs (#419)', () => {

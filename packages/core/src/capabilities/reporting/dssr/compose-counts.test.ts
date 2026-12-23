@@ -39,6 +39,17 @@ describe('composeDssr document counts and per-shift fuel value (#391)', () => {
           shiftSummaries: [...shifts, { shiftId: 'old', shiftSequence: 3, snapshot: {} }],
         }),
       ),
+    ).toMatchObject({
+      ownUseVolume: 4,
+      ownUseAmount: 450,
+      drawerExpenseTotal: 60,
+    });
+    expect(
+      composeDssr(
+        emptySource({
+          shiftSummaries: [{ shiftId: 'old', shiftSequence: 1, snapshot: {} }],
+        }),
+      ),
     ).not.toHaveProperty('ownUseAmount');
   });
   it('counts credit slips and purchases alongside their totals', () => {

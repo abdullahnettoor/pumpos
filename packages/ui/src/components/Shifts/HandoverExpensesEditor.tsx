@@ -1,6 +1,6 @@
 import React from 'react';
 import type { ExpenseCategory, Product } from '@pump/shared';
-import { Button, DataSection, Input, Select } from '../../pump-ds/index.js';
+import { Button, DataSection, Input, SectionHeader, Select } from '../../pump-ds/index.js';
 import { useExpenseCategories, useProducts } from '../../query/hooks.js';
 import { formatMoney } from '../../utils/format.js';
 import { expenseLine, type DrawerExpenses, type ExpenseDraft } from './handoverExpenses.js';
@@ -44,7 +44,7 @@ export function HandoverExpensesEditor(props: Props) {
       aria-label="Expenses & own use"
       className="flex flex-col gap-2 text-[13px] text-ink-default"
     >
-      <h3 className="font-semibold text-ink-strong">Expenses &amp; own use</h3>
+      <SectionHeader title="Expenses & own use" />
       {value.rows.length > 0 && <ExpenseRows {...props} />}
       <Button
         type="button"
@@ -74,7 +74,14 @@ function ExpenseRows({ value, onChange, disabled, nozzles }: Props) {
         price: Number(n.unitPrice),
       })),
     ...(products.data ?? [])
-      .filter((p: Product) => p.isActive !== false && p.productType && p.productType !== 'FUEL')
+      .filter(
+        (p: Product) =>
+          p.isActive !== false &&
+          p.productType &&
+          p.productType !== 'FUEL' &&
+          p.stockTracked !== false &&
+          (p.inventoryType == null || p.inventoryType === 'ITEM'),
+      )
       .map((p: Product) => ({
         id: String(p.id),
         fuel: false,

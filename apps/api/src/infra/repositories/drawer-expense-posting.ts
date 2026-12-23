@@ -5,8 +5,7 @@ import {
   ok,
   type CloseShiftDeps,
   type EventPublisher,
-  type ExecutionContext,
-  type Shift,
+  type HandoverPostingReverser,
 } from '@pump/core';
 import { LedgerPostingService } from '../ledger-posting.js';
 import { SequenceDocumentNumberGenerator } from '../doc-numbers.js';
@@ -47,38 +46,40 @@ export function drawerExpensePosting(
   };
 }
 
-/** Called under the same station and shift locks as ReopenShift. Leave product sales intact. */
-export async function reverseHandoverPosting(
+/** Called by ReopenShift under its station and shift locks. Leave product sales intact. */
+export function handoverPostingReverser(
   tx: DbClient,
   events: EventPublisher,
-  shift: Shift,
-  ctx: ExecutionContext,
-) {
-  const sm = schema.stockMovements;
-  await tx
-    .delete(sm)
-    .where(
-      and(
-        eq(sm.shiftId, shift.id),
-        eq(sm.businessDayId, shift.businessDayId),
-        inArray(sm.referenceType, ['reading', 'handover_expense']),
-      ),
-    );
-  const posted = and(
-    eq(t.organizationId, ctx.organizationId),
-    eq(t.stationId, shift.stationId),
-    eq(t.shiftId, shift.id),
-    isNotNull(t.postedExpenseId),
-  );
-  const rows = await tx.select({ id: t.postedExpenseId }).from(t).where(posted);
-  const voidExpense = new VoidExpense({ expenses: new DrizzleExpenseRepository(tx), events });
-  const ledger = new LedgerPostingService(tx);
-  for (const { id } of rows) {
-    if (!id) continue;
-    const result = await voidExpense.execute({ id, reason: 'Shift reopened' }, ctx, shift.id);
-    if (!result.success) return result;
-    await ledger.reverseExpense(id);
-  }
-  if (rows.length) await tx.update(t).set({ postedExpenseId: null }).where(posted);
-  return ok(shift);
+): HandoverPostingReverser {
+  return {
+    async reverseForShift(shift, ctx) {
+      const sm = schema.stockMovements;
+      await tx
+        .delete(sm)
+        .where(
+          and(
+            eq(sm.shiftId, shift.id),
+            eq(sm.businessDayId, shift.businessDayId),
+            inArray(sm.referenceType, ['reading', 'handover_expense']),
+          ),
+        );
+      const posted = and(
+        eq(t.organizationId, ctx.organizationId),
+        eq(t.stationId, shift.stationId),
+        eq(t.shiftId, shift.id),
+        isNotNull(t.postedExpenseId),
+      );
+      const rows = await tx.select({ id: t.postedExpenseId }).from(t).where(posted);
+      const voidExpense = new VoidExpense({ expenses: new DrizzleExpenseRepository(tx), events });
+      const ledger = new LedgerPostingService(tx);
+      for (const { id } of rows) {
+        if (!id) continue;
+        const result = await voidExpense.execute({ id, reason: 'Shift reopened' }, ctx, shift.id);
+        if (!result.success) return result;
+        await ledger.reverseExpense(id);
+      }
+      if (rows.length) await tx.update(t).set({ postedExpenseId: null }).where(posted);
+      return ok(undefined);
+    },
+  };
 }

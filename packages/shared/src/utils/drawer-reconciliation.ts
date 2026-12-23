@@ -68,3 +68,19 @@ export function reconcileDrawer(input: DrawerReconciliationInput): DrawerReconci
     varianceAmount: roundPaise(input.cashHandedOver - rawExpectedCash),
   };
 }
+
+/**
+ * Recover a Drawer's cash sales from its stored reconciliation figures:
+ * `expectedCash = openingFloat + cashSales - cashDrops - drawerExpenses`,
+ * so `cashSales = expectedCash - openingFloat + cashDrops + drawerExpenses`.
+ */
+export function deriveDrawerCashSales(input: {
+  expectedCash: number;
+  openingFloat: number;
+  cashDrops: number;
+  drawerExpenseTotal?: number;
+}): number {
+  return roundPaise(
+    input.expectedCash - input.openingFloat + input.cashDrops + (input.drawerExpenseTotal ?? 0),
+  );
+}

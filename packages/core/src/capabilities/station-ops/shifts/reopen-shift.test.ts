@@ -314,4 +314,43 @@ describe('ReopenShift', () => {
     expect(result.success).toBe(true);
     expect(shifts.saved).toMatchObject({ status: 'OPEN', lockedAt: null });
   });
+
+  it('reverses handover postings through its port and aborts if reversal fails', async () => {
+    const calls: string[] = [];
+    const okStore = new InMemoryEventStore();
+    const { deps } = dependencies();
+    const okResult = await new ReopenShift({
+      ...withRepositoryShiftWriteGate(deps),
+      events: new InProcessEventDispatcher({ store: okStore }),
+      handoverPosting: {
+        async reverseForShift(reopened) {
+          calls.push(reopened.id);
+          return { success: true, data: undefined };
+        },
+      },
+    }).execute({ shiftId: shift.id }, context);
+    expect(okResult.success).toBe(true);
+    expect(calls).toEqual([shift.id]);
+    expect(okStore.events).toHaveLength(1);
+
+    const failStore = new InMemoryEventStore();
+    const failing = dependencies();
+    const failResult = await new ReopenShift({
+      ...withRepositoryShiftWriteGate(failing.deps),
+      events: new InProcessEventDispatcher({ store: failStore }),
+      handoverPosting: {
+        async reverseForShift() {
+          return {
+            success: false,
+            error: { code: 'INVARIANT_VIOLATION', message: 'Cannot void posted expense' },
+          };
+        },
+      },
+    }).execute({ shiftId: shift.id }, context);
+    expect(failResult).toMatchObject({
+      success: false,
+      error: { code: 'INVARIANT_VIOLATION', message: 'Cannot void posted expense' },
+    });
+    expect(failStore.events).toHaveLength(0);
+  });
 });

@@ -66,7 +66,30 @@ vi.mock('../../query/hooks.js', async (importOriginal) => ({
   useExpenseCategories: () => loaded([{ id: NOZZLE_B, name: 'Generator' }]),
   useProducts: () =>
     loaded([
-      { id: NOZZLE_C, name: 'Oil', productType: 'LUBRICANT', sellingPrice: 25 },
+      {
+        id: NOZZLE_C,
+        name: 'Oil',
+        productType: 'LUBRICANT',
+        inventoryType: 'ITEM',
+        stockTracked: true,
+        sellingPrice: 25,
+      },
+      {
+        id: 'prod-service',
+        name: 'Car Wash',
+        productType: 'OTHER',
+        inventoryType: 'ITEM',
+        stockTracked: false,
+        sellingPrice: 200,
+      },
+      {
+        id: 'prod-bulk-lube',
+        name: 'Bulk Grease',
+        productType: 'LUBRICANT',
+        inventoryType: 'BULK',
+        stockTracked: true,
+        sellingPrice: 150,
+      },
       { id: 'prod-petrol', name: 'Petrol', productType: 'FUEL', sellingPrice: 100 },
     ]),
   useCustomers: () => queries.customers(),
@@ -203,6 +226,8 @@ describe('HandoverDrawer', () => {
     expect(rowValue('Expenses paid from drawer')).toBe('−₹50.00');
     add();
     change(/^Expense mode/, 'STOCK_OWN_USE');
+    expect(screen.queryByText(/Car Wash/)).toBeNull();
+    expect(screen.queryByText(/Bulk Grease/)).toBeNull();
     change(/^Fuel or product/, NOZZLE_A);
     change(/^Quantity/, '1');
     expect(rowValue('Own use')).toBe('−₹100.00');

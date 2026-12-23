@@ -83,7 +83,7 @@ import { DrizzlePartyBalanceSnapshotRepository } from '../infra/repositories/par
 import { LedgerPostingService } from '../infra/ledger-posting.js';
 import {
   drawerExpensePosting,
-  reverseHandoverPosting,
+  handoverPostingReverser,
 } from '../infra/repositories/drawer-expense-posting.js';
 import { DrizzleStockVarianceRepository } from '../infra/repositories/inventory-repositories.js';
 import { DrizzleShiftSummaryProjector } from '../infra/shift-summary-projection.js';
@@ -1923,12 +1923,12 @@ shiftsRouter.post(
         shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
         summaries: new DrizzleShiftSummaryWriter(tx),
         stockVariances: new DrizzleStockVarianceRepository(tx),
+        handoverPosting: handoverPostingReverser(tx, events),
         events,
       }).execute(body, ctx);
       // Roll back the shift-close money postings; they will be re-posted on re-close.
       if (r.success && body?.shiftId) {
         await new LedgerPostingService(tx).reverseShiftClose(body.shiftId);
-        return reverseHandoverPosting(tx, events, r.data, ctx);
       }
       return r;
     });

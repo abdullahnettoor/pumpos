@@ -1,6 +1,5 @@
 import React from 'react';
 import { HEAD_NATURE_LABEL, type ExpenseReport } from '@pump/shared';
-import { expenseAccountLabel } from './expenseAccountLabel.js';
 import {
   Column,
   Columns,
@@ -59,7 +58,7 @@ export function expenseRows(data: ExpenseReport): PRow[] {
           entry.head,
           HEAD_NATURE_LABEL[entry.type],
           entry.payee || '—',
-          expenseAccountLabel(entry) || '—',
+          entry.account || '—',
           amt(entry.amount),
         ],
       })),
