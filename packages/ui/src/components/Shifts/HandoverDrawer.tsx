@@ -1591,7 +1591,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
               {preview.merchandise > 0 && (
                 <ReconLine
                   muted
-                  label="Merchandise own use (non-cash)"
+                  label="Product own use (non-cash)"
                   value={formatMoney(preview.merchandise)}
                 />
               )}

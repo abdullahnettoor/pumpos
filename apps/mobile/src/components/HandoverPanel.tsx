@@ -444,7 +444,7 @@ export const HandoverPanel: React.FC<{
     ),
   );
 
-  if (invalidExpenses) failingSteps.push('Expenses & Own use');
+  if (invalidExpenses) failingSteps.push('Expenses & own use');
   const productsCard = (index: number) => (
     <StepCard
       index={index}
@@ -672,8 +672,7 @@ export const HandoverPanel: React.FC<{
               )}
               {preview.merchandise > 0 && (
                 <p className="text-xs text-text-muted">
-                  Merchandise own use (non-cash){' '}
-                  <span className="num">{inr(preview.merchandise)}</span>
+                  Product own use (non-cash) <span className="num">{inr(preview.merchandise)}</span>
                 </p>
               )}
               {preview.drawerExpenses > 0 && (

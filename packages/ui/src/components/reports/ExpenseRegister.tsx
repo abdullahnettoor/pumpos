@@ -30,6 +30,7 @@ import {
   expenseReportFileName,
   generateExpenseReportPdf,
 } from '../../services/reports/expenseReportPdf.js';
+import { expenseAccountLabel } from '../../services/reports/expenseAccountLabel.js';
 import { useRunTask } from '../../utils/runTask.js';
 import { formatMoney, formatPercent } from '../../utils/format.js';
 
@@ -60,12 +61,13 @@ const REGISTER_COLUMNS: TableColumn<ExpenseReportEntry>[] = [
     id: 'account',
     header: 'Funding account',
     kind: 'text',
-    value: (entry) => entry.account,
+    value: expenseAccountLabel,
+    text: expenseAccountLabel,
     cell: (entry) =>
       entry.mode === 'STOCK_OWN_USE' ? (
-        <Chip tone="neutral">Own use (non-cash)</Chip>
+        <Chip tone="neutral">{expenseAccountLabel(entry)}</Chip>
       ) : (
-        entry.account
+        expenseAccountLabel(entry)
       ),
   },
   { id: 'amount', header: 'Amount', kind: 'money', value: (entry) => entry.amount },
@@ -76,7 +78,7 @@ const CSV_COLUMNS: CsvColumn<ExpenseReportEntry>[] = [
   { header: 'Head', value: (entry) => entry.head },
   { header: 'Type', value: (entry) => HEAD_NATURE_LABEL[entry.type] },
   { header: 'Payee / description', value: (entry) => entry.payee },
-  { header: 'Funding account', value: (entry) => entry.account },
+  { header: 'Funding account', value: expenseAccountLabel },
   { header: 'Amount', value: (entry) => entry.amount },
 ];
 

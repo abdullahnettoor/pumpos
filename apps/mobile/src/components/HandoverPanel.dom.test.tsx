@@ -43,6 +43,7 @@ vi.mock('@pump/ui', async (importOriginal) => {
 vi.mock('./CashCountSheet.js', () => ({ CashCountSheet: () => null }));
 
 const { HandoverPanel } = await import('./HandoverPanel.js');
+const { queryKeys } = await import('@pump/ui');
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 
 const NOZZLE = '33333333-3333-4333-8333-333333333333';
@@ -107,11 +108,10 @@ const withClient = (ui: React.ReactElement) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  client.setQueryData(['expense-categories'], [{ id: CATEGORY, name: 'Generator' }]);
-  client.setQueryData(
-    ['products'],
-    [{ id: OIL, name: 'Oil', productType: 'LUBRICANT', sellingPrice: 25 }],
-  );
+  client.setQueryData(queryKeys.expenseCategories(), [{ id: CATEGORY, name: 'Generator' }]);
+  client.setQueryData(queryKeys.products(), [
+    { id: OIL, name: 'Oil', productType: 'LUBRICANT', sellingPrice: 25 },
+  ]);
   const wrap = (node: React.ReactElement) => (
     <QueryClientProvider client={client}>{node}</QueryClientProvider>
   );
@@ -202,7 +202,7 @@ describe('HandoverPanel (mobile)', () => {
 
     it('edits and removes cash and own use and keeps merchandise out of expected cash', async () => {
       withClient(<HandoverPanel />);
-      const editor = within(screen.getByRole('region', { name: 'Expenses & Own use' }));
+      const editor = within(screen.getByRole('region', { name: 'Expenses & own use' }));
       const change = (label: RegExp, value: string) =>
         fireEvent.change(editor.getAllByLabelText(label).at(-1)!, { target: { value } });
       fireEvent.change(screen.getByLabelText(/N1 · Petrol/), { target: { value: '1050' } });
@@ -218,7 +218,7 @@ describe('HandoverPanel (mobile)', () => {
       expect(screen.getByText(/Expenses paid from drawer/).textContent).toContain('−₹50.00');
       add();
       change(/^Expense mode/, 'STOCK_OWN_USE');
-      change(/^Fuel or merchandise/, NOZZLE);
+      change(/^Fuel or product/, NOZZLE);
       change(/^Quantity/, '1');
       change(/^Quantity/, '2');
       change(/^Vehicle no\./, 'KL01');
@@ -226,9 +226,9 @@ describe('HandoverPanel (mobile)', () => {
       fireEvent.change(screen.getByLabelText(/^Cash drops/), { target: { value: '100' } });
       add();
       change(/^Expense mode/, 'STOCK_OWN_USE');
-      change(/^Fuel or merchandise/, OIL);
+      change(/^Fuel or product/, OIL);
       change(/^Quantity/, '3');
-      expect(screen.getByText(/Merchandise own use/).textContent).toContain('₹75.00');
+      expect(screen.getByText(/Product own use/).textContent).toContain('₹75.00');
       expect(screen.getByText(/Expected cash:/).textContent).toContain('₹4,650.00');
       const summary = within(screen.getByLabelText('Handover summary'));
       expect(summary.getByText('Variance').nextElementSibling?.textContent).toBe('Balanced');

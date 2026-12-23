@@ -72,6 +72,16 @@ const view = (props: Record<string, unknown>) =>
   );
 
 describe('ShiftSummaryView', () => {
+  it('omits fuel litres for product-only own use', () => {
+    view({
+      shiftSummary: {
+        ...record,
+        snapshotData: { ...record.snapshotData, ownUseVolume: 0, ownUseAmount: 75 },
+      },
+    });
+    expect(screen.getByText('Own use').nextElementSibling?.textContent).toBe('₹75.00 fuel / stock');
+  });
+
   it('separates fuel litres and stock value from sales and names the office posting', () => {
     view({
       shiftSummary: {

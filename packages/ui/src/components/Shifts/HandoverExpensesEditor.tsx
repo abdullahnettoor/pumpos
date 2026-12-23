@@ -41,10 +41,10 @@ export function HandoverExpensesEditor(props: Props) {
     });
   return (
     <section
-      aria-label="Expenses & Own use"
+      aria-label="Expenses & own use"
       className="flex flex-col gap-2 text-[13px] text-ink-default"
     >
-      <h3 className="font-semibold text-ink-strong">Expenses &amp; Own use</h3>
+      <h3 className="font-semibold text-ink-strong">Expenses &amp; own use</h3>
       {value.rows.length > 0 && <ExpenseRows {...props} />}
       <Button
         type="button"
@@ -98,6 +98,12 @@ function ExpenseRows({ value, onChange, disabled, nozzles }: Props) {
       replace(value.rows.map((r) => (r === row ? { ...r, ...patch } : r)));
     const line = expenseLine(row);
     const selected = row.nozzleId ?? row.productId ?? '';
+    const stagedFuel =
+      row.mode === 'STOCK_OWN_USE' && !row.nozzleId && row.productId
+        ? products.data?.find(
+            (p: Product): p is Product => p.productType === 'FUEL' && p.id === row.productId,
+          )
+        : undefined;
     return (
       <fieldset
         key={row.key}
@@ -152,7 +158,7 @@ function ExpenseRows({ value, onChange, disabled, nozzles }: Props) {
             Amount (₹)
             <Input
               inputMode="decimal"
-              className="font-mono"
+              className="text-right font-mono tabular-nums"
               value={row.amount}
               onChange={(e) => change({ amount: e.target.value })}
             />
@@ -161,7 +167,7 @@ function ExpenseRows({ value, onChange, disabled, nozzles }: Props) {
           <>
             <DataSection title="products" query={products} placeholderHeight={56}>
               <label>
-                Fuel or merchandise
+                Fuel or product
                 <Select
                   value={selected}
                   onChange={(e) => {
@@ -174,6 +180,11 @@ function ExpenseRows({ value, onChange, disabled, nozzles }: Props) {
                   }}
                 >
                   <option value="">Choose a nozzle or product</option>
+                  {stagedFuel && (
+                    <option value={row.productId}>
+                      {stagedFuel.name} · {formatMoney(row.unitPrice)}/{stagedFuel.unit ?? 'L'}
+                    </option>
+                  )}
                   {stock.map((s) => (
                     <option key={s.id} value={s.id} disabled={!(s.price > 0)}>
                       {s.label} · {formatMoney(s.price)}
@@ -189,12 +200,14 @@ function ExpenseRows({ value, onChange, disabled, nozzles }: Props) {
                 <Input
                   aria-label="Quantity for own use"
                   inputMode="decimal"
-                  className="font-mono"
+                  className="text-right font-mono tabular-nums"
                   value={row.quantity}
                   onChange={(e) => change({ quantity: e.target.value })}
                 />
               </label>
-              <output className="py-2 text-right font-mono">{formatMoney(line.amount)}</output>
+              <output className="py-2 text-right font-mono tabular-nums">
+                {formatMoney(line.amount)}
+              </output>
             </div>
             <label>
               Vehicle no. (optional)
@@ -215,7 +228,7 @@ function ExpenseRows({ value, onChange, disabled, nozzles }: Props) {
           />
         </label>
         {value.edited && !line.input && (
-          <p className="text-[12px] text-ink-muted">
+          <p className="text-[12px] text-danger-fg">
             {!row.categoryId
               ? 'Choose an expense category.'
               : row.mode === 'CASH_DRAWER'

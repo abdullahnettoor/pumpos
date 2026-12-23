@@ -12,7 +12,9 @@ export function handoverExpenseLines(snapshot: {
     lines.push({
       label: 'Own use',
       value: [
-        ownUseVolume != null && `${formatQuantity(ownUseVolume, 'L', { decimals: 3 })} fuel`,
+        ownUseVolume != null &&
+          ownUseVolume > 0 &&
+          `${formatQuantity(ownUseVolume, 'L', { decimals: 3 })} fuel`,
         ownUseAmount != null && `${formatMoney(ownUseAmount)} fuel / stock`,
       ]
         .filter(Boolean)

@@ -65,7 +65,10 @@ vi.mock('../../query/hooks.js', async (importOriginal) => ({
   useAllVehicles: () => loaded([]),
   useExpenseCategories: () => loaded([{ id: NOZZLE_B, name: 'Generator' }]),
   useProducts: () =>
-    loaded([{ id: NOZZLE_C, name: 'Oil', productType: 'LUBRICANT', sellingPrice: 25 }]),
+    loaded([
+      { id: NOZZLE_C, name: 'Oil', productType: 'LUBRICANT', sellingPrice: 25 },
+      { id: 'prod-petrol', name: 'Petrol', productType: 'FUEL', sellingPrice: 100 },
+    ]),
   useCustomers: () => queries.customers(),
   useMerchandiseHandovers: () => queries.productSales(),
   useMerchandiseSales: () => loaded([]),
@@ -200,19 +203,19 @@ describe('HandoverDrawer', () => {
     expect(rowValue('Expenses paid from drawer')).toBe('−₹50.00');
     add();
     change(/^Expense mode/, 'STOCK_OWN_USE');
-    change(/^Fuel or merchandise/, NOZZLE_A);
+    change(/^Fuel or product/, NOZZLE_A);
     change(/^Quantity/, '1');
     expect(rowValue('Own use')).toBe('−₹100.00');
     change(/^Quantity/, '2');
     add();
     change(/^Expense mode/, 'STOCK_OWN_USE');
-    change(/^Fuel or merchandise/, NOZZLE_C);
+    change(/^Fuel or product/, NOZZLE_C);
     change(/^Quantity/, '3');
     fireEvent.click(screen.getByRole('button', { name: /Add cash drop/ }));
     setField('cashDrops', '100');
     expect(rowValue('Cash drops')).toBe('−₹100.00');
     expect(rowValue('Own use')).toBe('−₹200.00');
-    expect(rowValue('Merchandise own use')).toBe('₹75.00');
+    expect(rowValue('Product own use')).toBe('₹75.00');
     expect(rowValue('Expected in drawer')).toBe('₹4,650.00');
     expect(variance().textContent).toBe('Balanced');
     for (const i of [3, 2, 1]) fireEvent.click(screen.getByLabelText(`Remove expense ${i}`));
@@ -220,6 +223,30 @@ describe('HandoverDrawer', () => {
     fireEvent.click(saveButton());
     await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
     expect(mutateAsync.mock.calls[0][0].payload).toMatchObject({ expenses: [], cashDrops: 100 });
+  });
+
+  it('keeps staged fuel selected when only its product ID is recorded', () => {
+    renderWithProviders(
+      <HandoverDrawer
+        {...baseProps({
+          existingHandover: {
+            cashHandedOver: '4950',
+            expenses: [
+              {
+                id: 'fuel',
+                mode: 'STOCK_OWN_USE',
+                categoryId: NOZZLE_B,
+                productId: 'prod-petrol',
+                quantity: 1,
+                unitPrice: 100,
+                amount: 100,
+              },
+            ],
+          },
+        })}
+      />,
+    );
+    expect(screen.getByLabelText<HTMLSelectElement>(/^Fuel or product/).value).toBe('prod-petrol');
   });
 
   it('shows staged rows and omits expenses on a drops-only edit', async () => {
@@ -268,7 +295,7 @@ describe('HandoverDrawer', () => {
     setReading(NOZZLE_A, '1050');
     fireEvent.change(screen.getByLabelText('Amount (₹)'), { target: { value: '65.50' } });
     fireEvent.change(screen.getByLabelText('Quantity for own use'), { target: { value: '2.125' } });
-    expect(rowValue('Merchandise own use')).toBe('₹53.13');
+    expect(rowValue('Product own use')).toBe('₹53.13');
     fireEvent.click(saveButton());
     await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
     expect(mutateAsync.mock.calls[0][0].payload.expenses).toEqual([
