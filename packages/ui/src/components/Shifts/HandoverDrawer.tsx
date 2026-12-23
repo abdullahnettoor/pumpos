@@ -1098,7 +1098,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
         } · attendant handover`}
         footer={footer}
       >
-        <Form id={formId} onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-6">
+        <Form id={formId} onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
           {error && (
             <CloseNote tone="danger" role="alert">
               {error}
@@ -1203,7 +1203,10 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
           </section>
 
           {/* 3. Customer sales (on-account fuel) for this DU */}
-          <section className="flex flex-col gap-2" aria-label="Customer sales">
+          <section
+            className="flex flex-col gap-2 border-t border-border-soft pt-4"
+            aria-label="Customer sales"
+          >
             <SectionHeader
               title="Customer sales"
               titleAddon={
@@ -1446,18 +1449,23 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
           </section>
 
           {/* 4. Expenses & own use (drawer cash spending + internal stock) */}
-          <HandoverExpensesEditor
-            value={expenses}
-            nozzles={nozzles}
-            disabled={submitting}
-            onChange={(next) => {
-              setExpenses(next);
-              setAcceptedResult(null);
-            }}
-          />
+          <div className="border-t border-border-soft pt-4">
+            <HandoverExpensesEditor
+              value={expenses}
+              nozzles={nozzles}
+              disabled={submitting}
+              onChange={(next) => {
+                setExpenses(next);
+                setAcceptedResult(null);
+              }}
+            />
+          </div>
 
           {/* 5. Cash handed over, and drops */}
-          <section className="flex flex-col gap-2" aria-label="Cash">
+          <section
+            className="flex flex-col gap-2 border-t border-border-soft pt-4"
+            aria-label="Cash"
+          >
             <SectionHeader
               title="Cash"
               subtitle="Count includes the float"
