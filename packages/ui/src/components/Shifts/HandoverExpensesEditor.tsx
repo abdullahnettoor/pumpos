@@ -32,6 +32,33 @@ interface Props {
 
 const LABEL_CLS = 'flex min-w-0 flex-col gap-0.5 text-[12px] font-medium text-ink-muted';
 
+/** Compact neutral ghost "+ Add …" trigger for HandoverDrawer section headers. */
+export function HandoverAddButton({
+  label = 'Add',
+  ariaLabel,
+  disabled,
+  onClick,
+}: {
+  label?: string;
+  ariaLabel?: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="xs"
+      leftIcon={<Icon name="plus" size="xs" />}
+      aria-label={ariaLabel}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {label}
+    </Button>
+  );
+}
+
 export function HandoverExpensesEditor({ value, onChange, disabled, nozzles }: Props) {
   const nextKey = React.useRef(0);
   const [formOpen, setFormOpen] = useState(false);
@@ -128,18 +155,11 @@ export function HandoverExpensesEditor({ value, onChange, disabled, nozzles }: P
               </span>
             )}
             {!formOpen && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                className="text-brand"
-                leftIcon={<Icon name="plus" size="xs" />}
-                aria-label="Add expense / own use"
+              <HandoverAddButton
+                ariaLabel="Add expense / own use"
                 disabled={disabled}
                 onClick={openAdd}
-              >
-                Add
-              </Button>
+              />
             )}
           </>
         }

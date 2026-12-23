@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { num } from '@pump/shared';
 import { InfoTip } from '../primitives/InfoTip.js';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -50,11 +51,10 @@ import { DRAWER_KEY } from './liveShiftInputs.js';
 import { CloseNote } from './CloseShiftSteps.js';
 import { denominationCountError } from './closeShiftModel.js';
 import { HandoverProductSaleDrawer } from './HandoverProductSaleDrawer.js';
-import { HandoverExpensesEditor } from './HandoverExpensesEditor.js';
+import { HandoverAddButton, HandoverExpensesEditor } from './HandoverExpensesEditor.js';
 import { expensePreview, seedExpenses } from './handoverExpenses.js';
 import {
   acceptedHandoverRecon,
-  amount,
   handoverNozzles,
   handoverRecon,
   handoverReconInput,
@@ -988,7 +988,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
     const values = isCard ? formValues.terminalCard : formValues.terminalUpi;
     const fieldName = isCard ? 'terminalCard' : 'terminalUpi';
     const unsupportedLabel = isCard ? 'No card' : 'No UPI';
-    const getVal = (t: any) => amount(values?.[t.terminalId]);
+    const getVal = (t: any) => num(values?.[t.terminalId]);
     return {
       id: method,
       header,
@@ -1045,8 +1045,8 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
             width: '18%',
             // Matches handoverReconInput: sum unconditionally so row and footer totals never diverge.
             value: (t: any) =>
-              amount(formValues.terminalCard?.[t.terminalId]) +
-              amount(formValues.terminalUpi?.[t.terminalId]),
+              num(formValues.terminalCard?.[t.terminalId]) +
+              num(formValues.terminalUpi?.[t.terminalId]),
           },
         ]
       : []),
@@ -1212,17 +1212,10 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
                     </span>
                   )}
                   {!ccOpen && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      className="text-brand"
-                      leftIcon={<Icon name="plus" size="xs" />}
-                      aria-label="Add customer sale"
+                    <HandoverAddButton
+                      ariaLabel="Add customer sale"
                       onClick={() => setCcOpen(true)}
-                    >
-                      Add
-                    </Button>
+                    />
                   )}
                 </>
               }
@@ -1457,16 +1450,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
               subtitle="Count includes the float"
               trailing={
                 !hasDrops ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    className="text-brand"
-                    leftIcon={<Icon name="plus" size="xs" />}
-                    onClick={() => setHasDrops(true)}
-                  >
-                    Add drop
-                  </Button>
+                  <HandoverAddButton label="Add drop" onClick={() => setHasDrops(true)} />
                 ) : undefined
               }
             />

@@ -2,6 +2,7 @@ import {
   compareNatural,
   deriveDrawerCashSales,
   dispenserLabel,
+  num,
   productCashOwner,
   reconcileDrawer,
 } from '@pump/shared';
@@ -49,11 +50,6 @@ export interface HandoverNozzles {
   /** Litres metered and not testing, per fuel product (credit lines may not exceed it). */
   meteredByProduct: Map<string, number>;
 }
-
-const num = (v: unknown) => {
-  const x = Number(v ?? 0);
-  return Number.isFinite(x) ? x : 0;
-};
 
 /**
  * The Handover's nozzle figures, as the drawer computed them before the
@@ -143,12 +139,6 @@ export interface HandoverReconFormInput {
   openingFloat: number;
 }
 
-/** Coerce an unknown form figure to a finite number, defaulting to 0. */
-export const amount = (v: unknown): number => {
-  const n = Number(v ?? 0);
-  return Number.isFinite(n) ? n : 0;
-};
-
 /**
  * The drawer's form mapped to the reconciliation's inputs, the way the save
  * payload carries them: card / UPI from the DU's terminal batches (or the
@@ -160,22 +150,22 @@ export function handoverReconInput(f: HandoverReconFormInput): HandoverReconInpu
   terminalUpi: number;
 } {
   const terminalCard = sumAmounts(
-    f.terminals.map((t) => ({ amount: amount(f.values.terminalCard?.[t.terminalId]) })),
+    f.terminals.map((t) => ({ amount: num(f.values.terminalCard?.[t.terminalId]) })),
   );
   const terminalUpi = sumAmounts(
-    f.terminals.map((t) => ({ amount: amount(f.values.terminalUpi?.[t.terminalId]) })),
+    f.terminals.map((t) => ({ amount: num(f.values.terminalUpi?.[t.terminalId]) })),
   );
   const has = f.terminals.length > 0;
   return {
     fuelSales: f.fuelSales,
     productCash: f.productCash,
-    card: has ? terminalCard : f.aggregateAllowed ? amount(f.values.cardHandedOver) : 0,
-    upi: has ? terminalUpi : f.aggregateAllowed ? amount(f.values.upiHandedOver) : 0,
+    card: has ? terminalCard : f.aggregateAllowed ? num(f.values.cardHandedOver) : 0,
+    upi: has ? terminalUpi : f.aggregateAllowed ? num(f.values.upiHandedOver) : 0,
     credit: sumAmounts(f.creditLines),
     omc: sumAmounts(f.omcLines),
     openingFloat: f.openingFloat,
-    drops: amount(f.values.cashDrops),
-    declaredCash: amount(f.values.cashHandedOver),
+    drops: num(f.values.cashDrops),
+    declaredCash: num(f.values.cashHandedOver),
     terminalCard,
     terminalUpi,
   };
