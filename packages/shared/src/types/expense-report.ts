@@ -1,5 +1,7 @@
 import type { HeadNature } from '../utils/head-nature.js';
 
+export const HANDOVER_CASH_DRAWER_SOURCE = 'HANDOVER_CASH_DRAWER';
+
 /** Filters for the R12 Expense Report. Period is an inclusive Entry Date range. */
 export interface ExpenseReportQuery {
   stationId: string;

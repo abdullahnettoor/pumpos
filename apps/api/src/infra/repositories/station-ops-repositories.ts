@@ -994,6 +994,7 @@ export class DrizzleCloseShiftContextReader implements CloseShiftContextReader {
 
     return {
       shift: (row.shift as CloseShiftContext['shift']) ?? null,
+      // Read settings.timezone inline to preserve the single-query close read (#229).
       timeZone: businessDateSettings(row.station_settings).timeZone,
       expenses: row.expenses ?? [],
       readings: (row.readings as CloseShiftContext['readings']) ?? [],

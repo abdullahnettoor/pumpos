@@ -2,7 +2,7 @@ import { and, sql, eq, gte, isNull, lte, ne, or } from 'drizzle-orm';
 import { QueryBuilder } from 'drizzle-orm/pg-core';
 import { schema, type DbClient } from '@pump/db';
 import type { ExpenseReportReader, ExpenseReportSource, ExpenseReportSourceLine } from '@pump/core';
-import { categoryKindOf, num } from '@pump/shared';
+import { categoryKindOf, HANDOVER_CASH_DRAWER_SOURCE, num } from '@pump/shared';
 
 const FALLBACK_HEAD = 'General';
 const FALLBACK_ACCOUNT = 'Funding account';
@@ -78,7 +78,7 @@ export class DrizzleExpenseReportReader implements ExpenseReportReader {
         amount: schema.expenses.amount,
         mode: sql<
           'CASH_DRAWER' | 'STOCK_OWN_USE' | null
-        >`case when ${schema.expenses.metadata}->>'source'='HANDOVER_CASH_DRAWER' then 'CASH_DRAWER' end`,
+        >`case when ${schema.expenses.metadata}->>'source' = ${HANDOVER_CASH_DRAWER_SOURCE} then 'CASH_DRAWER' end`,
       })
       .from(schema.expenses)
       .leftJoin(

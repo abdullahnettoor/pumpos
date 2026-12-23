@@ -51,8 +51,9 @@ export function reconTotalsJson(shiftId: string) {
         'duName', du.name,
         'openingFloat', sa.opening_float::float8,
         'cashDrops', COALESCE(h.cash_drops, 0)::float8,
-        'drawerExpenseTotal',COALESCE(h.drawer_expense_total,0),
-        'ownUseTotal',COALESCE(h.own_use_total,0),
+        'drawerExpenseTotal', COALESCE(h.drawer_expense_total, 0),
+        -- Report all own use; expected_cash already excludes metered fuel own use.
+        'ownUseTotal', COALESCE(h.own_use_total, 0),
         'expectedCash', h.expected_cash::float8,
         'cashHandedOver', h.cash_handed_over::float8,
         'variance', h.variance_amount::float8,

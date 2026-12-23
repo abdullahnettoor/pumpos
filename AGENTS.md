@@ -52,7 +52,8 @@ officeCountVariance = counted − expectedDrawerCash                     (shift 
 ```
 
 Helpers: `expectedShiftDrawerCash`, `computeShiftCloseCash`. Shift opening cash
-is not stored (= Σ Opening Floats). DU cash sales exclude discounts and own use.
+is not stored (= Σ Opening Floats). Deduct discounts and metered fuel own use
+from DU cash sales. Merchandise own use never enters cash sales.
 At close, add drawer spending back to declared cash sales and post the linked
 Office Expenses from Cash in Hand. Attendant shortages are not posted. A drop at
 close names its Drawer; one naming none goes to office variance. Cash moved

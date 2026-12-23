@@ -68,7 +68,8 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  * Two-level variance (#287). Attendant variance = Σ (declared + drops −
  * expected) per Drawer; office count variance = counted − Σ declared (less
  * unassigned drops at close). The ledger receives Σ declared cash sales plus
- * named drops at close; attendant shortages are not posted.
+ * named drops at close and drawer spending. Metered fuel own use was already
+ * deducted at handover; merchandise own use never enters cash sales.
  */
 export function computeShiftCloseCash<D extends CloseCashDrawer>(
   totals: {

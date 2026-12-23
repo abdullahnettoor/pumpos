@@ -1,4 +1,4 @@
-import { round2, type HandoverExpense, type HandoverExpenseInput } from '@pump/shared';
+import { round2, roundQty, type HandoverExpense, type HandoverExpenseInput } from '@pump/shared';
 import { err, ok, validationError, type Result } from '../../../kernel/index.js';
 import type { AcceptedHandoverReading, HandoverContext, HandoverNozzleReading } from './ports.js';
 
@@ -7,10 +7,10 @@ export function validateOwnUse(
   expenses: HandoverExpense[],
   readings: AcceptedHandoverReading[],
 ): Result<HandoverExpense[]> {
-  const remaining = new Map(readings.map((r) => [r.nozzleId, Math.round(r.netVolume * 1000)]));
+  const remaining = new Map(readings.map((r) => [r.nozzleId, roundQty(r.netVolume)]));
   for (const e of expenses) {
     if (!e.nozzleId) continue;
-    const left = (remaining.get(e.nozzleId) ?? 0) - Math.round(Number(e.quantity) * 1000);
+    const left = roundQty((remaining.get(e.nozzleId) ?? 0) - roundQty(Number(e.quantity)));
     if (left < 0)
       return err(validationError('Own use exceeds net metered volume', { nozzleId: e.nozzleId }));
     remaining.set(e.nozzleId, left);

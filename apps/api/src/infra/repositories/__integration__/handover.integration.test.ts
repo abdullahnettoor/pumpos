@@ -8,6 +8,7 @@ import { eq } from 'drizzle-orm';
 import { schema, type DbClient } from '@pump/db';
 import { shiftsRouter } from '../../../routes/shifts.js';
 import { DrizzleExpenseReportReader } from '../expense-report-repositories.js';
+import { DrizzleOpenShiftSetupRepository } from '../open-shift-setup-repository.js';
 
 /**
  * POST /shifts/handovers against a real Postgres (#231).
@@ -498,7 +499,7 @@ describe.skipIf(!CONNECTION)('POST /shifts/handovers against real Postgres', () 
       shiftId: SHIFT,
       userId: ATTENDANT,
       duId: DU,
-      cashHandedOver: 11025,
+      cashHandedOver: 11050,
       nozzleReadings: [
         { nozzleId: NOZZLE_1, closingReading: 150 },
         { nozzleId: NOZZLE_2, closingReading: 260 },
@@ -509,9 +510,16 @@ describe.skipIf(!CONNECTION)('POST /shifts/handovers against real Postgres', () 
       { mode: 'STOCK_OWN_USE', categoryId, nozzleId: NOZZLE_1, quantity: 2 },
       { mode: 'STOCK_OWN_USE', categoryId, productId, quantity: 1 },
     ];
+    // Only the ₹200 metered fuel advances a nozzle. Adding ₹25 of Oil changes reporting alone.
+    expect(await (await post({ ...payload, expenses: expenses.slice(0, 2) })).json()).toMatchObject(
+      {
+        data: { expectedCash: 11150, ownUseTotal: 200 },
+      },
+    );
     expect(await (await post({ ...payload, expenses })).json()).toMatchObject({
       success: true,
       data: {
+        expectedCash: 11150,
         ownUseTotal: 225,
         drawerExpenseTotal: 50,
         expenses: [{ amount: 50 }, { productId: FUEL, amount: 200 }, { productId, amount: 25 }],
@@ -519,7 +527,12 @@ describe.skipIf(!CONNECTION)('POST /shifts/handovers against real Postgres', () 
     });
     expect(await (await post({ ...payload, cashDrops: 100 })).json()).toMatchObject({
       success: true,
-      data: { varianceAmount: 0, ownUseTotal: 225, drawerExpenseTotal: 50 },
+      data: { expectedCash: 11050, varianceAmount: 0, ownUseTotal: 225, drawerExpenseTotal: 50 },
+    });
+    const setup = await new DrizzleOpenShiftSetupRepository(db).loadSnapshot(ORG, STATION, SHIFT);
+    expect(setup.handovers.find((h) => h.duId === DU)).toMatchObject({
+      fuelOwnUseTotal: 200,
+      drawerExpenseTotal: 50,
     });
     const staged = expect.arrayContaining([
       expect.objectContaining({
@@ -565,7 +578,7 @@ describe.skipIf(!CONNECTION)('POST /shifts/handovers against real Postgres', () 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
           path === '/close'
-            ? { shiftId: SHIFT, payload: { closingCash: 21825 } }
+            ? { shiftId: SHIFT, payload: { closingCash: 21850 } }
             : { shiftId: SHIFT },
         ),
       });
@@ -577,8 +590,12 @@ describe.skipIf(!CONNECTION)('POST /shifts/handovers against real Postgres', () 
       expect(await res.json()).toMatchObject({
         success: true,
         data: {
-          cashSales: 20975,
+          cashSales: 21000,
           snapshot: {
+            attendantVariance: 0,
+            drawers: expect.arrayContaining([
+              expect.objectContaining({ duId: DU, expectedCash: 11050, ownUseTotal: 225 }),
+            ]),
             ownUseVolume: 2,
             ownUseAmount: 225,
             drawerExpenseTotal: 50,
@@ -591,7 +608,7 @@ describe.skipIf(!CONNECTION)('POST /shifts/handovers against real Postgres', () 
       expect(ledger).toHaveLength(2);
       expect(ledger).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ sourceType: 'SALE_CASH', amount: '20975.00' }),
+          expect.objectContaining({ sourceType: 'SALE_CASH', amount: '21000.00' }),
           expect.objectContaining({ sourceType: 'EXPENSE', amount: '50.00' }),
         ]),
       );

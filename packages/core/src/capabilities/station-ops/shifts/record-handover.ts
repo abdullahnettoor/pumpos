@@ -339,6 +339,9 @@ export class RecordHandover implements UseCase<RecordHandoverCommand, RecordHand
       round2(expenses.reduce((s, e) => s + (e.mode === mode ? e.amount : 0), 0));
     const drawerExpenseTotal = sumMode('CASH_DRAWER');
     const ownUseTotal = sumMode('STOCK_OWN_USE');
+    const fuelOwnUseTotal = round2(
+      expenses.reduce((s, e) => s + (e.mode === 'STOCK_OWN_USE' && e.nozzleId ? e.amount : 0), 0),
+    );
     if (drawerExpenseTotal >= 1e10 || ownUseTotal >= 1e10)
       return err(validationError('Handover expense total exceeds the supported amount'));
     const cashHandedOver = Number(cmd.cashHandedOver);
@@ -356,7 +359,7 @@ export class RecordHandover implements UseCase<RecordHandoverCommand, RecordHand
     });
     const { expectedTotal, declaredTotal, expectedCash, varianceAmount } = reconcileDrawer({
       drawerExpenses: drawerExpenseTotal,
-      ownUse: ownUseTotal,
+      ownUse: fuelOwnUseTotal,
       openingFloat,
       expectedFuelSales,
       merchandiseCash,

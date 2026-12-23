@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { HANDOVER_CASH_DRAWER_SOURCE } from '@pump/shared';
 import {
   BusinessEvents,
   err,
@@ -77,7 +78,11 @@ export class RecordExpense implements UseCase<RecordExpenseCommand, Expense> {
   async execute(
     input: RecordExpenseCommand,
     ctx: ExecutionContext,
-    handover?: { shiftId: string; handoverExpenseId: string },
+    handover?: {
+      source: typeof HANDOVER_CASH_DRAWER_SOURCE;
+      shiftId: string;
+      handoverExpenseId: string;
+    },
   ): Promise<Result<Expense>> {
     const p = schema.safeParse(input);
     if (!p.success)
@@ -110,7 +115,7 @@ export class RecordExpense implements UseCase<RecordExpenseCommand, Expense> {
       amount: String(cmd.amount),
       description: cmd.description ?? null,
       status: 'ACTIVE',
-      metadata: handover ? { ...handover, source: 'HANDOVER_CASH_DRAWER' } : {},
+      metadata: handover ?? {},
       createdAt: now,
       updatedAt: now,
     };
@@ -172,8 +177,8 @@ export class VoidExpense implements UseCase<VoidExpenseCommand, Expense> {
     const existing = await this.deps.expenses.findById(p.data.id, ctx.organizationId);
     if (!existing) return err(notFoundError('Expense', p.data.id));
     if (
-      existing.metadata?.source === 'HANDOVER_CASH_DRAWER' &&
-      existing.metadata.shiftId !== reopeningShiftId
+      existing.metadata?.source === HANDOVER_CASH_DRAWER_SOURCE &&
+      (!reopeningShiftId || existing.metadata.shiftId !== reopeningShiftId)
     )
       return err(invariantViolation('Reopen the shift to change a drawer expense'));
     if (existing.status === 'VOIDED')

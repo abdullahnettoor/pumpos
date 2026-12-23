@@ -57,7 +57,12 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
             'upiHandedOver', h.upi_handed_over::float8,
             'creditHandedOver', h.credit_handed_over::float8,
             'cashDrops', h.cash_drops::float8,
-            'drawerExpenseTotal', h.drawer_expense_total,'ownUseTotal', h.own_use_total,
+            'drawerExpenseTotal', h.drawer_expense_total,
+            'fuelOwnUseTotal', (SELECT COALESCE(SUM(e.amount), 0)::float8
+              FROM handover_expenses e
+              WHERE e.organization_id = ${organizationId} AND e.station_id = ${stationId}
+                AND e.shift_id = ${shiftId} AND e.handover_id = h.id
+                AND e.mode = 'STOCK_OWN_USE' AND e.nozzle_id IS NOT NULL),
             'cashHandedOver', h.cash_handed_over::float8,
             'expectedCash', h.expected_cash::float8,
             'varianceAmount', h.variance_amount::float8,

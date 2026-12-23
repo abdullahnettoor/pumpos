@@ -410,8 +410,9 @@ _Avoid_: cash stated, declared amount
 
 **Drawer Reconciliation**:
 Per Drawer, at Handover: `Opening Float + DU cash sales − drawer expenses − Cash Drops`
-(DU cash sales exclude discounts and own use at selling price),
-compared with the cash handed over (attendant variance). At Shift close the
+(DU cash sales exclude discounts and metered fuel own use at selling price),
+compared with the cash handed over (attendant variance). Merchandise taken for
+own use leaves expected cash unchanged. At Shift close the
 office's expected cash is Σ declared cash (less unnamed close drops), compared
 with the office count (office count variance). The two levels are separate (#287). Office money, card/UPI and credit never enter it. Cash the office takes from a Drawer is a
 Cash Drop. An Attendant's cash Product Sales carry no DU, so they count in one

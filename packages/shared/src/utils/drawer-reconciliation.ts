@@ -27,6 +27,7 @@ export interface DrawerReconciliationInput {
   cashHandedOver: number;
   cashDrops: number;
   drawerExpenses?: number;
+  /** Rupee value of metered fuel own use only. Shelf stock never enters merchandiseCash. */
   ownUse?: number;
   /** Only discounts not already netted from the sale amount. */
   discounts?: number;

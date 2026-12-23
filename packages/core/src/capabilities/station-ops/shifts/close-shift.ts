@@ -30,7 +30,9 @@ import {
   denominationCountSchema,
   computeShiftCloseCash,
   drawerKey,
+  HANDOVER_CASH_DRAWER_SOURCE,
   round2,
+  roundQty,
   resolveEntryDate,
 } from '@pump/shared';
 import type { CloseCashDrop } from '@pump/shared';
@@ -204,8 +206,8 @@ export class CloseShift implements UseCase<CloseShiftCommand, CloseShiftResult> 
     const enriched: Record<string, unknown>[] = [];
     const movements: StockMovementInput[] = [];
     const expenses = context.expenses ?? [];
-    const cash = expenses.filter((e) => e.mode === 'CASH_DRAWER');
-    const drawerExpenseTotal = round2(cash.reduce((s, e) => s + e.amount, 0));
+    const cashDrawerExpenses = expenses.filter((e) => e.mode === 'CASH_DRAWER');
+    const drawerExpenseTotal = round2(cashDrawerExpenses.reduce((s, e) => s + e.amount, 0));
     const ownUse = new Map<string, { volume: number; amount: number }>();
     let ownUseAmount = 0;
     let ownUseVolume = 0;
@@ -251,7 +253,7 @@ export class CloseShift implements UseCase<CloseShiftCommand, CloseShiftResult> 
       // neither a sale nor a stock loss, so net it out of sales value and stock.
       const testing = Math.min(Math.max(Number(reading.testingVolume ?? 0), 0), grossVolume);
       const own = ownUse.get(reading.nozzleId);
-      const netVolume = Math.round((grossVolume - testing - (own?.volume ?? 0)) * 1000) / 1000;
+      const netVolume = roundQty(grossVolume - testing - (own?.volume ?? 0));
       if (netVolume < 0)
         return err(
           validationError('Own use exceeds net metered volume', { nozzleId: reading.nozzleId }),
@@ -270,7 +272,7 @@ export class CloseShift implements UseCase<CloseShiftCommand, CloseShiftResult> 
         closingReading: Number(reading.closingReading),
         volumeSold: grossVolume,
         grossVolume,
-        ownUseVolume: Math.round((own?.volume ?? 0) * 1000) / 1000,
+        ownUseVolume: roundQty(own?.volume ?? 0),
         ownUseAmount: round2(own?.amount ?? 0),
         testingVolume: testing,
         netVolume,
@@ -318,7 +320,7 @@ export class CloseShift implements UseCase<CloseShiftCommand, CloseShiftResult> 
 
     const now = ctx.clock.now();
     const nowIso = now.toISOString();
-    const unposted = cash.filter((e) => !e.postedExpenseId);
+    const unposted = cashDrawerExpenses.filter((e) => !e.postedExpenseId);
     if (unposted.length) {
       const deps = this.deps.drawerExpenses;
       if (!deps) return err(invariantViolation('Drawer expense posting unavailable'));
@@ -337,7 +339,7 @@ export class CloseShift implements UseCase<CloseShiftCommand, CloseShiftResult> 
             description: e.note ?? 'Paid from drawer',
           },
           { ...ctx, timeZone, stationId: shift.stationId, businessDayId: null },
-          { shiftId: shift.id, handoverExpenseId: e.id },
+          { source: HANDOVER_CASH_DRAWER_SOURCE, shiftId: shift.id, handoverExpenseId: e.id },
         );
         if (!result.success) return result;
         await deps.postAndLink(e.id, result.data);
@@ -346,7 +348,7 @@ export class CloseShift implements UseCase<CloseShiftCommand, CloseShiftResult> 
     const baseSnapshot: Record<string, unknown> = {
       generatedAt: nowIso,
       drawerExpenseTotal,
-      ownUseVolume: Math.round(ownUseVolume * 1000) / 1000,
+      ownUseVolume: roundQty(ownUseVolume),
       ownUseAmount: round2(ownUseAmount),
       cashVarianceModel: CASH_VARIANCE_MODEL_TWO_LEVEL,
       shiftId: shift.id,

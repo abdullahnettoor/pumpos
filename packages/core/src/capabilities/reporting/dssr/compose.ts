@@ -5,13 +5,13 @@ import {
   isTwoLevelVarianceSnapshot,
   resolveProductVarianceTolerance,
   round2,
+  roundQty,
   STOCK_VARIANCE_TOLERANCE_PCT,
   type ProductType,
 } from '@pump/shared';
 import type { DssrSourceData } from './ports.js';
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
-const roundQty = (n: number) => Math.round((n + Number.EPSILON) * 1000) / 1000;
 
 interface FuelAgg {
   productId: string | null;
