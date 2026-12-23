@@ -83,6 +83,9 @@ export function withAcceptedHandover<T extends ShiftStatusSlice>(
     ...carried,
     ...columns,
     userId: attendantId,
+    expenses: result.expenses,
+    drawerExpenseTotal: String(result.drawerExpenseTotal),
+    ownUseTotal: String(result.ownUseTotal),
     terminalEntries: result.terminalEntries,
   };
   const nextHandovers = previous
@@ -112,6 +115,8 @@ export function withAcceptedHandover<T extends ShiftStatusSlice>(
                   ...d,
                   openingFloat: result.openingFloat,
                   cashDrops: result.cashDrops,
+                  drawerExpenseTotal: result.drawerExpenseTotal,
+                  ownUseTotal: result.ownUseTotal,
                   expectedCash: result.expectedCash,
                   cashHandedOver: Number(accepted.cashHandedOver),
                   variance: result.varianceAmount,

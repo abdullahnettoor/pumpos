@@ -3,6 +3,11 @@
 Status: accepted (2026-09-23); the Purchase rule is amended for fuel by ADR 0007. Supersedes the "universal anchor" rule in
 `AGENTS.md` and the financial-ledger half of ADR 0003.
 
+**Amendment (#852):** Attendants can again stage drawer expenses (`CASH_DRAWER`)
+at Handover. Shift close posts the gross cash sales and linked Office Expenses
+atomically, funding the expenses from Cash in Hand (`CASH_IN_HAND`) on the
+station's close calendar date. This prevents a temporary dip in Cash in Hand.
+
 ## Context
 
 The Business Day was the universal anchor: every record, including office

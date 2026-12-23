@@ -7,6 +7,8 @@ import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import { schema, type DbClient } from '@pump/db';
 import { shiftsRouter } from '../../../routes/shifts.js';
+import { DrizzleExpenseReportReader } from '../expense-report-repositories.js';
+import { DrizzleOpenShiftSetupRepository } from '../open-shift-setup-repository.js';
 
 /**
  * POST /shifts/handovers against a real Postgres (#231).
@@ -102,12 +104,13 @@ describe.skipIf(!CONNECTION)('POST /shifts/handovers against real Postgres', () 
     const a = new Hono<{ Variables: { db: any; user: any } }>();
     a.use('*', async (c, next) => {
       c.set('db', db);
+      const mobile = c.req.path === '/my-assignment';
       c.set('user', {
-        id: MANAGER,
+        id: mobile ? ATTENDANT : MANAGER,
         email: 'manager@example.com',
         fullName: 'Meera',
         organizationId: ORG,
-        role: 'Manager',
+        role: mobile ? 'Attendant' : 'Manager',
         assignedStationIds: [STATION],
       });
       await next();
@@ -458,5 +461,167 @@ describe.skipIf(!CONNECTION)('POST /shifts/handovers against real Postgres', () 
       expect(extra(DU_A)).toMatchObject({ merchandiseCash: 800, expectedExtra: 800 });
       expect(extra(DU_B)).toMatchObject({ merchandiseCash: 800, expectedExtra: 0 });
     });
+  });
+
+  it('stages drawer spending and own use, then posts exactly once across reopen and re-close', async () => {
+    const [{ id: categoryId }] = await db
+      .insert(schema.expenseCategories)
+      .values({ organizationId: ORG, name: 'Generator' })
+      .returning();
+    const [{ id: productId }] = await db
+      .insert(schema.products)
+      .values({
+        organizationId: ORG,
+        productType: 'LUBRICANT',
+        unit: 'EA',
+        code: 'OIL',
+        name: 'Oil',
+        sellingPrice: '25',
+      })
+      .returning();
+    for (const [duId, nozzleId] of [
+      [DU_A, NOZZLE_A],
+      [DU_B, NOZZLE_B],
+    ]) {
+      expect(
+        (
+          await post({
+            shiftId: SHIFT,
+            userId: TWO_DU_ATTENDANT,
+            duId,
+            cashHandedOver: duId === DU_A ? 5800 : 5000,
+            nozzleReadings: [{ nozzleId, closingReading: 150 }],
+          })
+        ).status,
+      ).toBe(200);
+    }
+    const payload = {
+      shiftId: SHIFT,
+      userId: ATTENDANT,
+      duId: DU,
+      cashHandedOver: 11050,
+      nozzleReadings: [
+        { nozzleId: NOZZLE_1, closingReading: 150 },
+        { nozzleId: NOZZLE_2, closingReading: 260 },
+      ],
+    };
+    const expenses = [
+      { mode: 'CASH_DRAWER', categoryId, amount: 50 },
+      { mode: 'STOCK_OWN_USE', categoryId, nozzleId: NOZZLE_1, quantity: 2 },
+      { mode: 'STOCK_OWN_USE', categoryId, productId, quantity: 1 },
+    ];
+    // Only the ₹200 metered fuel advances a nozzle. Adding ₹25 of Oil changes reporting alone.
+    expect(await (await post({ ...payload, expenses: expenses.slice(0, 2) })).json()).toMatchObject(
+      {
+        data: { expectedCash: 11150, ownUseTotal: 200 },
+      },
+    );
+    expect(await (await post({ ...payload, expenses })).json()).toMatchObject({
+      success: true,
+      data: {
+        expectedCash: 11150,
+        ownUseTotal: 225,
+        drawerExpenseTotal: 50,
+        expenses: [{ amount: 50 }, { productId: FUEL, amount: 200 }, { productId, amount: 25 }],
+      },
+    });
+    expect(await (await post({ ...payload, cashDrops: 100 })).json()).toMatchObject({
+      success: true,
+      data: { expectedCash: 11050, varianceAmount: 0, ownUseTotal: 225, drawerExpenseTotal: 50 },
+    });
+    const setup = await new DrizzleOpenShiftSetupRepository(db).loadSnapshot(ORG, STATION, SHIFT);
+    expect(setup.handovers.find((h) => h.duId === DU)).toMatchObject({
+      fuelOwnUseTotal: 200,
+      drawerExpenseTotal: 50,
+    });
+    const staged = expect.arrayContaining([
+      expect.objectContaining({
+        drawerExpenseTotal: '50.00',
+        ownUseTotal: '225.00',
+        expenses: expect.arrayContaining([
+          expect.objectContaining({ productId: FUEL, quantity: 2 }),
+        ]),
+      }),
+    ]);
+    expect(await (await app.request(`/handovers?shiftId=${SHIFT}`)).json()).toMatchObject({
+      data: staged,
+    });
+    expect(await (await app.request(`/status?stationId=${STATION}`)).json()).toMatchObject({
+      data: { activeShift: { handovers: staged } },
+    });
+    expect(await (await app.request('/my-assignment')).json()).toMatchObject({
+      data: {
+        userId: ATTENDANT,
+        dispenserUnits: [
+          {
+            handover: {
+              drawerExpenseTotal: '50.00',
+              ownUseTotal: '225.00',
+              expenses: expect.arrayContaining([
+                expect.objectContaining({ productId: FUEL, quantity: 2 }),
+              ]),
+            },
+          },
+        ],
+      },
+    });
+    const report = () =>
+      new DrizzleExpenseReportReader(db).read({
+        organizationId: ORG,
+        stationId: STATION,
+        from: '2026-01-01',
+        to: '2099-01-01',
+      });
+    const boundary = async (path: string) =>
+      app.request(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          path === '/close'
+            ? { shiftId: SHIFT, payload: { closingCash: 21850 } }
+            : { shiftId: SHIFT },
+        ),
+      });
+    for (const attempt of [1, 2]) {
+      expect((await report()).entries).toEqual([]);
+      expect(await db.select().from(schema.stockMovements)).toEqual([]);
+      expect(await db.select().from(schema.ledgerEntries)).toEqual([]);
+      const res = await boundary('/close');
+      expect(await res.json()).toMatchObject({
+        success: true,
+        data: {
+          cashSales: 21000,
+          snapshot: {
+            attendantVariance: 0,
+            drawers: expect.arrayContaining([
+              expect.objectContaining({ duId: DU, expectedCash: 11050, ownUseTotal: 225 }),
+            ]),
+            ownUseVolume: 2,
+            ownUseAmount: 225,
+            drawerExpenseTotal: 50,
+            totalNetVolumeSold: 208,
+            cashVariance: 0,
+          },
+        },
+      });
+      const ledger = await db.select().from(schema.ledgerEntries);
+      expect(ledger).toHaveLength(2);
+      expect(ledger).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ sourceType: 'SALE_CASH', amount: '21000.00' }),
+          expect.objectContaining({ sourceType: 'EXPENSE', amount: '50.00' }),
+        ]),
+      );
+      expect(ledger[0].accountId).toBe(ledger[1].accountId);
+      const lines = (await report()).entries;
+      expect(lines).toHaveLength(3);
+      expect(lines.filter((e) => e.mode === 'STOCK_OWN_USE')).toHaveLength(2);
+      const [cash] = await db
+        .select()
+        .from(schema.handoverExpenses)
+        .where(eq(schema.handoverExpenses.mode, 'CASH_DRAWER'));
+      expect(cash.postedExpenseId).toBe(lines.find((e) => e.mode === 'CASH_DRAWER')?.id);
+      if (attempt === 1) expect((await boundary('/reopen')).status).toBe(200);
+    }
   });
 });

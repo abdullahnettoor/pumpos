@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { HANDOVER_CASH_DRAWER_SOURCE } from '@pump/shared';
 import {
   BusinessEvents,
   err,
@@ -74,7 +75,15 @@ export interface RecordExpenseDeps {
 export class RecordExpense implements UseCase<RecordExpenseCommand, Expense> {
   constructor(private readonly deps: RecordExpenseDeps) {}
 
-  async execute(input: RecordExpenseCommand, ctx: ExecutionContext): Promise<Result<Expense>> {
+  async execute(
+    input: RecordExpenseCommand,
+    ctx: ExecutionContext,
+    handover?: {
+      source: typeof HANDOVER_CASH_DRAWER_SOURCE;
+      shiftId: string;
+      handoverExpenseId: string;
+    },
+  ): Promise<Result<Expense>> {
     const p = schema.safeParse(input);
     if (!p.success)
       return err(validationError('Invalid RecordExpense command', { issues: p.error.flatten() }));
@@ -88,7 +97,7 @@ export class RecordExpense implements UseCase<RecordExpenseCommand, Expense> {
     if (!head.success) return head;
 
     const entry = await resolveOfficeEntry(this.deps, ctx, cmd, {
-      allowedAccountTypes: OFFICE_ACCOUNT_TYPES,
+      allowedAccountTypes: handover ? ['CASH_IN_HAND'] : OFFICE_ACCOUNT_TYPES,
     });
     if (!entry.success) return entry;
     const { stationId, entryDate, fundingAccount } = entry.data;
@@ -106,7 +115,7 @@ export class RecordExpense implements UseCase<RecordExpenseCommand, Expense> {
       amount: String(cmd.amount),
       description: cmd.description ?? null,
       status: 'ACTIVE',
-      metadata: {},
+      metadata: handover ?? {},
       createdAt: now,
       updatedAt: now,
     };
@@ -115,6 +124,7 @@ export class RecordExpense implements UseCase<RecordExpenseCommand, Expense> {
     await this.deps.events.publish([
       eventFromContext(ctx, {
         eventType: BusinessEvents.EXPENSE_RECORDED,
+        groupingRole: handover ? 'related' : 'primary',
         aggregateType: 'Expense',
         aggregateId: expense.id,
         stationId,
@@ -155,13 +165,22 @@ export interface VoidExpenseDeps {
 export class VoidExpense implements UseCase<VoidExpenseCommand, Expense> {
   constructor(private readonly deps: VoidExpenseDeps) {}
 
-  async execute(input: VoidExpenseCommand, ctx: ExecutionContext): Promise<Result<Expense>> {
+  async execute(
+    input: VoidExpenseCommand,
+    ctx: ExecutionContext,
+    reopeningShiftId?: string,
+  ): Promise<Result<Expense>> {
     const p = voidSchema.safeParse(input);
     if (!p.success)
       return err(validationError('Invalid VoidExpense command', { issues: p.error.flatten() }));
 
     const existing = await this.deps.expenses.findById(p.data.id, ctx.organizationId);
     if (!existing) return err(notFoundError('Expense', p.data.id));
+    if (
+      existing.metadata?.source === HANDOVER_CASH_DRAWER_SOURCE &&
+      (!reopeningShiftId || existing.metadata.shiftId !== reopeningShiftId)
+    )
+      return err(invariantViolation('Reopen the shift to change a drawer expense'));
     if (existing.status === 'VOIDED')
       return err(invariantViolation('Expense already voided', { id: existing.id }));
 
@@ -172,6 +191,7 @@ export class VoidExpense implements UseCase<VoidExpenseCommand, Expense> {
     await this.deps.events.publish([
       eventFromContext(ctx, {
         eventType: BusinessEvents.EXPENSE_VOIDED,
+        groupingRole: reopeningShiftId ? 'related' : 'primary',
         aggregateType: 'Expense',
         aggregateId: voided.id,
         stationId: voided.stationId,

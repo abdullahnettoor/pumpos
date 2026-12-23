@@ -62,6 +62,8 @@ export interface ShiftSetupHandoverRow {
   upiHandedOver: number;
   creditHandedOver: number;
   cashDrops: number;
+  drawerExpenseTotal?: number;
+  fuelOwnUseTotal?: number;
   cashHandedOver: number;
   expectedCash: number;
   varianceAmount: number;
@@ -496,6 +498,8 @@ export class UpdateOpenShiftSetup implements UseCase<
           omcCardSales: handover.omcCardSales,
           cashHandedOver: handover.cashHandedOver,
           cashDrops: handover.cashDrops,
+          drawerExpenses: handover.drawerExpenseTotal,
+          ownUse: handover.fuelOwnUseTotal,
         });
         handoverUpdates.push({
           id: handover.id,

@@ -9,6 +9,7 @@ export function makeFakeDb(
     const b: any = {
       from: () => b,
       innerJoin: () => b,
+      unionAll: () => b,
       leftJoin: () => b,
       where: () => b,
       orderBy: () => b,

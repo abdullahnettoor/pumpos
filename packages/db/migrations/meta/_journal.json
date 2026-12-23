@@ -22,6 +22,20 @@
       "when": 1797989199430,
       "tag": "0002_add_shift_cancellation_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798025284731,
+      "tag": "0003_add_handover_expenses",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798025291996,
+      "tag": "0004_handover_expenses_rls",
+      "breakpoints": true
     }
   ]
 }

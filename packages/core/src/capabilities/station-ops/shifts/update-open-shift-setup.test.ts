@@ -450,7 +450,7 @@ describe('UpdateOpenShiftSetup', () => {
     expect(setup.replacedAssignments).toBeNull();
   });
 
-  it('recalculates expected_cash and variance_amount via reconcileDrawer when opening float changes on a handed-over DU', async () => {
+  it('deducts drawer spending and metered fuel own use when correcting a handed-over DU float', async () => {
     const { useCase, setup } = buildUseCase({
       snapshot: zeroStateSnapshot({
         activity: {
@@ -489,8 +489,10 @@ describe('UpdateOpenShiftSetup', () => {
             upiHandedOver: 1000,
             creditHandedOver: 500,
             cashDrops: 500,
-            cashHandedOver: 8600,
-            expectedCash: 26600,
+            drawerExpenseTotal: 50,
+            fuelOwnUseTotal: 200,
+            cashHandedOver: 8350,
+            expectedCash: 26350,
             varianceAmount: -18000,
             omcCardSales: 400,
             creditSales: 500,
@@ -515,13 +517,12 @@ describe('UpdateOpenShiftSetup', () => {
     expect(res.success).toBe(true);
     // expectedTotal = 10000 + 1000 = 11000
     // nonCash = 2000 + 1000 + 500 + 400 = 3900
-    // expectedCash = 2000 + 11000 - 3900 - 500 = 8600
-    // varianceAmount = 8600 - 8600 = 0
+    // expectedCash = 2000 + 11000 - 3900 - 500 - 50 - 200 = 8350
     expect(setup.handoverUpdates).toEqual([
       {
         id: 'ho-1',
         openingFloat: '2000',
-        expectedCash: '8600',
+        expectedCash: '8350',
         varianceAmount: '0',
       },
     ]);

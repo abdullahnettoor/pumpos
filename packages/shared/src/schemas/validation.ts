@@ -558,6 +558,45 @@ export const finalizeOnboardingSchema = z.object({
 
 const handoverAmountSchema = z.number().finite().nonnegative();
 
+const expenseFields = {
+  categoryId: z.string().guid(),
+  note: z.string().trim().max(255).optional(),
+};
+export const handoverExpenseSchema = z
+  .discriminatedUnion('mode', [
+    z.strictObject({
+      ...expenseFields,
+      mode: z.literal('CASH_DRAWER'),
+      amount: z.number().positive().multipleOf(0.01).lt(1e10),
+    }),
+    z.strictObject({
+      ...expenseFields,
+      mode: z.literal('STOCK_OWN_USE'),
+      productId: z.string().guid().optional(),
+      nozzleId: z.string().guid().optional(),
+      quantity: z.number().positive().multipleOf(0.001).lt(1e9),
+      vehicleNumber: z.string().trim().max(40).optional(),
+    }),
+  ])
+  .refine(
+    (e) => e.mode === 'CASH_DRAWER' || !!(e.productId || e.nozzleId),
+    'Choose a product or nozzle',
+  );
+export type HandoverExpenseInput = z.infer<typeof handoverExpenseSchema>;
+export interface HandoverExpense {
+  id: string;
+  mode: HandoverExpenseInput['mode'];
+  categoryId: string;
+  amount: number;
+  note: string | null;
+  productId: string | null;
+  nozzleId: string | null;
+  quantity: number | null;
+  unitPrice: number | null;
+  vehicleNumber: string | null;
+  postedExpenseId: string | null;
+}
+
 export const attendantHandoverSchema = z
   .object({
     shiftId: z.string().guid('Invalid shift ID'),
@@ -568,6 +607,7 @@ export const attendantHandoverSchema = z
     denominationCount: denominationCountSchema.nullable().optional(),
     /** Cash taken from this Drawer mid-shift (ADR 0005). */
     cashDrops: handoverAmountSchema.optional(),
+    expenses: z.array(handoverExpenseSchema).optional(),
     cardHandedOver: handoverAmountSchema.optional(),
     upiHandedOver: handoverAmountSchema.optional(),
     nozzleReadings: z

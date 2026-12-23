@@ -1539,6 +1539,11 @@ export const attendantHandovers = pgTable(
     // ADR 0005 (#278): per-attendant drawer reconciliation inputs.
     openingFloat: numeric('opening_float', { precision: 12, scale: 2 }).default('0').notNull(),
     cashDrops: numeric('cash_drops', { precision: 12, scale: 2 }).default('0').notNull(),
+    // #852/#853: staged rupee totals (cash paid from drawer & stock own use valued at selling price).
+    drawerExpenseTotal: numeric('drawer_expense_total', { precision: 12, scale: 2 })
+      .default('0')
+      .notNull(),
+    ownUseTotal: numeric('own_use_total', { precision: 12, scale: 2 }).default('0').notNull(),
     expectedCash: numeric('expected_cash', { precision: 12, scale: 2 }).default('0').notNull(),
     varianceAmount: numeric('variance_amount', { precision: 12, scale: 2 }).default('0').notNull(),
     denominationCount: jsonb('denomination_count').$type<Record<string, number>>(),
@@ -1551,6 +1556,60 @@ export const attendantHandovers = pgTable(
       t.shiftId,
       t.userId,
       t.duId,
+    ),
+  }),
+);
+
+// Staged at handover. Only cash expenses link to an office expense at shift close.
+export const handoverExpenses = pgTable(
+  'handover_expenses',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    organizationId: uuid('organization_id')
+      .references(() => organizations.id)
+      .notNull(),
+    stationId: uuid('station_id')
+      .references(() => stations.id)
+      .notNull(),
+    shiftId: uuid('shift_id')
+      .references(() => shifts.id)
+      .notNull(),
+    handoverId: uuid('handover_id')
+      .references(() => attendantHandovers.id, { onDelete: 'cascade' })
+      .notNull(),
+    duId: uuid('du_id')
+      .references(() => dispenserUnits.id)
+      .notNull(),
+    attendantId: uuid('attendant_id')
+      .references(() => users.id)
+      .notNull(),
+    mode: varchar('mode', { length: 24, enum: ['CASH_DRAWER', 'STOCK_OWN_USE'] }).notNull(),
+    categoryId: uuid('category_id')
+      .references(() => expenseCategories.id)
+      .notNull(),
+    productId: uuid('product_id').references(() => products.id),
+    nozzleId: uuid('nozzle_id').references(() => nozzles.id),
+    quantity: numeric('quantity', { precision: 12, scale: 3 }),
+    unitPrice: numeric('unit_price', { precision: 10, scale: 2 }),
+    amount: numeric('amount', { precision: 12, scale: 2 }).notNull(),
+    vehicleNumber: varchar('vehicle_number', { length: 40 }),
+    note: text('note'),
+    postedExpenseId: uuid('posted_expense_id').references(() => expenses.id),
+    createdBy: uuid('created_by')
+      .references(() => users.id)
+      .notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => ({
+    handoverIdx: index('handover_expenses_handover_idx').on(t.handoverId),
+    shiftIdx: index('handover_expenses_org_station_shift_idx').on(
+      t.organizationId,
+      t.stationId,
+      t.shiftId,
+    ),
+    modeValid: check(
+      'handover_expenses_mode_valid',
+      sql`${t.mode} = 'CASH_DRAWER' OR (${t.mode} = 'STOCK_OWN_USE' AND ${t.productId} IS NOT NULL AND ${t.quantity} IS NOT NULL)`,
     ),
   }),
 );

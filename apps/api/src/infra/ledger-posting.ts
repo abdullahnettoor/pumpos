@@ -48,6 +48,10 @@ export class LedgerPostingService {
     return rows[0] ?? null;
   }
 
+  cashInHand(organizationId: string, stationId: string) {
+    return this.ensureAccount(organizationId, stationId, 'CASH_IN_HAND');
+  }
+
   /** Find (or lazily create) the station's system account of a given type. */
   private async ensureAccount(
     organizationId: string,

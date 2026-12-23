@@ -24,6 +24,13 @@ const share = (amount: number, total: number): number =>
 const typeRank = (type: HeadNature): number => (type === 'DIRECT' ? 0 : 1);
 
 function sourceLineOf(line: ExpenseReportSourceLine): ExpenseReportEntry {
+  if (line.mode === 'STOCK_OWN_USE')
+    return {
+      ...line,
+      amount: money(line.amount),
+      accountId: '',
+      account: 'Own use (non-cash)',
+    };
   return { ...line, amount: money(line.amount), payee: line.payee ?? '' };
 }
 

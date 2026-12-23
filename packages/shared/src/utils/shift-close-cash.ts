@@ -68,13 +68,15 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  * Two-level variance (#287). Attendant variance = Σ (declared + drops −
  * expected) per Drawer; office count variance = counted − Σ declared (less
  * unassigned drops at close). The ledger receives Σ declared cash sales plus
- * named drops at close; attendant shortages are not posted.
+ * named drops at close and drawer spending. Metered fuel own use was already
+ * deducted at handover; merchandise own use never enters cash sales.
  */
 export function computeShiftCloseCash<D extends CloseCashDrawer>(
   totals: {
     openingFloat: number;
     cashSales: number;
     handoverCashDrops: number;
+    drawerExpenseTotal?: number;
     drawers: D[];
   },
   closingCash: number,
@@ -110,7 +112,8 @@ export function computeShiftCloseCash<D extends CloseCashDrawer>(
     attendantVariance,
     drawerCloseCashDrops: round2(named),
     unassignedCloseCashDrops: round2(unassigned),
-    cashSales: round2(totals.cashSales + named),
+    // The office counts only cash received. Recover drawer spending for the ledger.
+    cashSales: round2(totals.cashSales + named + (totals.drawerExpenseTotal ?? 0)),
     expectedDrawerCash,
     cashVariance: round2(closingCash - expectedDrawerCash),
   };
@@ -167,6 +170,7 @@ export interface CloseCashRecon<D extends CloseCashDrawer = CloseCashDrawer> {
   openingFloat?: number | string | null;
   cashSales?: number | string | null;
   handoverCashDrops?: number | string | null;
+  drawerExpenseTotal?: number | string | null;
   drawers?: D[] | null;
 }
 
@@ -212,6 +216,7 @@ export function buildCloseCashSummary<D extends CloseCashDrawer>(input: {
     openingFloat: Number(recon.openingFloat || 0),
     cashSales: Number(recon.cashSales || 0),
     handoverCashDrops: Number(recon.handoverCashDrops || 0),
+    drawerExpenseTotal: Number(recon.drawerExpenseTotal || 0),
     drawers: Array.isArray(recon.drawers) ? recon.drawers : [],
   };
   const closeCash = computeShiftCloseCash(

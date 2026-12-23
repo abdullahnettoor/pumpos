@@ -143,6 +143,8 @@ export * from './access/SubscriptionNotice.js';
 export * from './query/queryClient.js';
 export * from './query/hooks.js';
 export * from './query/handoverMutation.js';
+export * from './components/Shifts/handoverExpenses.js';
+export { HandoverExpensesEditor } from './components/Shifts/HandoverExpensesEditor.js';
 export * from './query/stockCountMutation.js';
 export { patchUsersWithAppAccess } from './query/teamMemberPatches.js';
 export { useStationAlerts } from './query/useStationAlerts.js';

@@ -18,6 +18,7 @@ import {
   ShiftOpenPayload,
   ShiftClosePayload,
   AttendantHandoverInput,
+  type HandoverExpense,
   UpdateOpenShiftSetupBody,
   CancelShiftBody,
   FinalizeOnboardingPayload,
@@ -197,7 +198,10 @@ export interface RecordHandoverResult {
   creditSales: number;
   omcCardSales: number;
   declaredTotal: number;
-  /** Drawer Reconciliation (ADR 0005): float + DU cash sales − drops. */
+  expenses: HandoverExpense[];
+  drawerExpenseTotal: number;
+  ownUseTotal: number;
+  /** Drawer Reconciliation (ADR 0005): float + DU cash sales − drops − expenses. */
   openingFloat: number;
   cashDrops: number;
   expectedCash: number;

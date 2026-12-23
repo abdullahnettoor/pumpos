@@ -1,6 +1,7 @@
 import { frozenStockTolerancePct, readDssrOmcCard, shiftDisplayLabel } from '@pump/shared';
 import type { PumpStatus } from '../../../pump-ds/index.js';
 import { formatMoney } from '../../../utils/format.js';
+import { handoverExpenseLines } from '../handoverExpenseLines.js';
 
 /**
  * The DSR screen's section models (#532): one pure read of a stored DSR
@@ -174,6 +175,7 @@ function salesLines(snap: Record<string, any>): FigureLine[] {
   ];
   // ADR 0001: OMC card fuel settles to the OMC Wallet; only snapshots that carry it show it.
   if (omcCard) lines.push({ label: 'OMC card sales', value: formatMoney(omcCard.total) });
+  lines.push(...handoverExpenseLines(snap));
   lines.push({ label: 'Purchases', value: formatMoney(snap.purchases?.total) });
   if (num(gst.total) > 0) {
     lines.push({ label: 'Product taxable value', value: formatMoney(gst.taxable) });

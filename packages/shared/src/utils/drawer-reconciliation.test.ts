@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { reconcileDrawer, type DrawerReconciliationInput } from './drawer-reconciliation.js';
+import {
+  deriveDrawerCashSales,
+  reconcileDrawer,
+  type DrawerReconciliationInput,
+} from './drawer-reconciliation.js';
 
 const input = (over: Partial<DrawerReconciliationInput> = {}): DrawerReconciliationInput => ({
   openingFloat: 0,
@@ -15,6 +19,22 @@ const input = (over: Partial<DrawerReconciliationInput> = {}): DrawerReconciliat
 });
 
 describe('reconcileDrawer', () => {
+  it('separates discounts and own use from cash spent and dropped', () => {
+    expect(
+      reconcileDrawer(
+        input({
+          openingFloat: 100,
+          expectedFuelSales: 1000,
+          merchandiseCash: 50,
+          discounts: 10,
+          ownUse: 150,
+          drawerExpenses: 30,
+          cashDrops: 500,
+          cashHandedOver: 460,
+        }),
+      ),
+    ).toMatchObject({ cashSales: 890, expectedCash: 460, varianceAmount: 0 });
+  });
   it('expects float + cash sales − drops in the pouch', () => {
     const r = reconcileDrawer(
       input({
@@ -58,5 +78,26 @@ describe('reconcileDrawer', () => {
     expect(r.varianceAmount).toBe(0);
     expect(Object.is(r.varianceAmount, -0)).toBe(false);
     expect(r.expectedCash).toBe(0.3);
+  });
+
+  it('recovers cash sales from stored drawer reconciliation figures', () => {
+    const r = reconcileDrawer(
+      input({
+        openingFloat: 500,
+        expectedFuelSales: 1000,
+        cashDrops: 200,
+        drawerExpenses: 75,
+        ownUse: 120,
+        cashHandedOver: 1105,
+      }),
+    );
+    expect(
+      deriveDrawerCashSales({
+        expectedCash: r.expectedCash,
+        openingFloat: 500,
+        cashDrops: 200,
+        drawerExpenseTotal: 75,
+      }),
+    ).toBe(r.cashSales);
   });
 });

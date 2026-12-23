@@ -6,6 +6,7 @@ import { byNaturalField } from '@pump/shared';
 import { rowJson, rowJsonNullable } from './sql-json.js';
 import {
   creditSaleLinesJson,
+  handoverExpensesJson,
   omcCardSalesTotal,
   productSalePaymentsJson,
 } from './repositories/shift-recon-sql.js';
@@ -78,7 +79,7 @@ export async function projectShiftSummary(
           AND prod.organization_id = (SELECT organization_id FROM shifts WHERE id = ${shift.id})
         WHERE nr.shift_id = ${shift.id}), '[]'::jsonb) AS nr_rows,
       COALESCE((SELECT jsonb_agg(jsonb_build_object(
-          'h', ${rowJson(S.attendantHandovers, 'h')},
+          'h', ${rowJson(S.attendantHandovers, 'h')} || jsonb_build_object('expenses',${handoverExpensesJson(sql`h.organization_id`, sql`h.station_id`, shift.id, sql`he.handover_id=h.id`)}),
           'userName', u.full_name,
           'duName', du.name,
           'duCode', du.code
@@ -140,7 +141,12 @@ export async function projectShiftSummary(
   const template = templateRows[0];
   const closedByName = closedUserRows[0]?.fullName ?? 'System';
   const openedByName = openedUserRows[0]?.fullName ?? 'System';
+  const frozen = new Map<
+    string,
+    { ownUseVolume?: number; ownUseAmount?: number; netVolume: number; salesValue: number }
+  >((snap.readings ?? []).map((r: { nozzleId: string }) => [r.nozzleId, r]));
   const nozzleReadings = nrRows.map(({ nr, nz, prod, duName }) => {
+    const reading = frozen.get(nr.nozzleId);
     const gross = Math.max(0, Number(nr.volumeSold ?? 0));
     const net = netNozzleVolume(gross, nr.testingVolume);
     const testing = gross - net;
@@ -156,7 +162,10 @@ export async function projectShiftSummary(
       closingReading: Number(nr.closingReading ?? nr.openingReading),
       volumeSold: gross,
       testingVolume: testing,
-      netVolume: net,
+      netVolume: reading?.netVolume ?? net,
+      ownUseVolume: reading?.ownUseVolume,
+      ownUseAmount: reading?.ownUseAmount,
+      salesValue: reading?.salesValue,
       unitPrice: Number(nr.unitPrice ?? 0),
       unit: prod?.unit ?? 'L',
     };
@@ -198,7 +207,7 @@ export async function projectShiftSummary(
     agg.grossVolume += r.volumeSold;
     agg.testingVolume += r.testingVolume;
     agg.netVolume += r.netVolume;
-    agg.salesValue += r.netVolume * r.unitPrice;
+    agg.salesValue += r.salesValue ?? r.netVolume * r.unitPrice;
   }
   const fuelByProduct = Array.from(fuelByProductMap.values());
 

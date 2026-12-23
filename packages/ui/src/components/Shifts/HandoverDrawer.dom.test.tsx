@@ -63,6 +63,35 @@ const queries: { customers: () => FakeQuery; productSales: () => FakeQuery } = {
 vi.mock('../../query/hooks.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useAllVehicles: () => loaded([]),
+  useExpenseCategories: () => loaded([{ id: NOZZLE_B, name: 'Generator' }]),
+  useProducts: () =>
+    loaded([
+      {
+        id: NOZZLE_C,
+        name: 'Oil',
+        productType: 'LUBRICANT',
+        inventoryType: 'ITEM',
+        stockTracked: true,
+        sellingPrice: 25,
+      },
+      {
+        id: 'prod-service',
+        name: 'Car Wash',
+        productType: 'OTHER',
+        inventoryType: 'ITEM',
+        stockTracked: false,
+        sellingPrice: 200,
+      },
+      {
+        id: 'prod-bulk-lube',
+        name: 'Bulk Grease',
+        productType: 'LUBRICANT',
+        inventoryType: 'BULK',
+        stockTracked: true,
+        sellingPrice: 150,
+      },
+      { id: 'prod-petrol', name: 'Petrol', productType: 'FUEL', sellingPrice: 100 },
+    ]),
   useCustomers: () => queries.customers(),
   useMerchandiseHandovers: () => queries.productSales(),
   useMerchandiseSales: () => loaded([]),
@@ -177,6 +206,127 @@ describe('HandoverDrawer', () => {
   it('renders nothing while closed', () => {
     renderWithProviders(<HandoverDrawer {...baseProps({ isOpen: false })} />);
     expect(screen.queryByText(/Handover ·/)).toBeNull();
+  });
+
+  it('edits cash and own use inline, deducts only cash and fuel, and clears the staged list', async () => {
+    renderWithProviders(<HandoverDrawer {...baseProps()} />);
+    setReading(NOZZLE_A, '1050');
+    setField('cashHandedOver', '4650');
+    const change = (label: RegExp, value: string) =>
+      fireEvent.change(screen.getAllByLabelText(label).at(-1)!, { target: { value } });
+    const add = () => {
+      fireEvent.click(screen.getByText('+ Add expense / own use'));
+      change(/^Expense category/, NOZZLE_B);
+    };
+    expect(screen.queryByLabelText(/^Expense mode/)).toBeNull();
+    add();
+    expect(saveButton().disabled).toBe(true);
+    change(/^Amount \(₹\)/, '40');
+    change(/^Amount \(₹\)/, '50');
+    expect(rowValue('Expenses paid from drawer')).toBe('−₹50.00');
+    add();
+    change(/^Expense mode/, 'STOCK_OWN_USE');
+    expect(screen.queryByText(/Car Wash/)).toBeNull();
+    expect(screen.queryByText(/Bulk Grease/)).toBeNull();
+    change(/^Fuel or product/, NOZZLE_A);
+    change(/^Quantity/, '1');
+    expect(rowValue('Own use')).toBe('−₹100.00');
+    change(/^Quantity/, '2');
+    add();
+    change(/^Expense mode/, 'STOCK_OWN_USE');
+    change(/^Fuel or product/, NOZZLE_C);
+    change(/^Quantity/, '3');
+    fireEvent.click(screen.getByRole('button', { name: /Add cash drop/ }));
+    setField('cashDrops', '100');
+    expect(rowValue('Cash drops')).toBe('−₹100.00');
+    expect(rowValue('Own use')).toBe('−₹200.00');
+    expect(rowValue('Product own use')).toBe('₹75.00');
+    expect(rowValue('Expected in drawer')).toBe('₹4,650.00');
+    expect(variance().textContent).toBe('Balanced');
+    for (const i of [3, 2, 1]) fireEvent.click(screen.getByLabelText(`Remove expense ${i}`));
+    expect(rowValue('Expected in drawer')).toBe('₹4,900.00');
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync.mock.calls[0][0].payload).toMatchObject({ expenses: [], cashDrops: 100 });
+  });
+
+  it('keeps staged fuel selected when only its product ID is recorded', () => {
+    renderWithProviders(
+      <HandoverDrawer
+        {...baseProps({
+          existingHandover: {
+            cashHandedOver: '4950',
+            expenses: [
+              {
+                id: 'fuel',
+                mode: 'STOCK_OWN_USE',
+                categoryId: NOZZLE_B,
+                productId: 'prod-petrol',
+                quantity: 1,
+                unitPrice: 100,
+                amount: 100,
+              },
+            ],
+          },
+        })}
+      />,
+    );
+    expect(screen.getByLabelText<HTMLSelectElement>(/^Fuel or product/).value).toBe('prod-petrol');
+  });
+
+  it('shows staged rows and omits expenses on a drops-only edit', async () => {
+    renderWithProviders(
+      <HandoverDrawer
+        {...baseProps({
+          existingHandover: {
+            cashHandedOver: '4850',
+            cashDrops: '25',
+            expenses: [{ id: 'existing', mode: 'CASH_DRAWER', categoryId: NOZZLE_B, amount: 50 }],
+          },
+        })}
+      />,
+    );
+    setReading(NOZZLE_A, '1050');
+    expect(screen.getByDisplayValue('50')).toBeDefined();
+    setField('cashDrops', '100');
+    expect(rowValue('Expected in drawer')).toBe('₹4,850.00');
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync.mock.calls[0][0].payload).not.toHaveProperty('expenses');
+  });
+
+  it('sends edited cash and merchandise using the input contract, without persisted prices or ids', async () => {
+    renderWithProviders(
+      <HandoverDrawer
+        {...baseProps({
+          existingHandover: {
+            cashHandedOver: '4950',
+            expenses: [
+              { id: 'cash', mode: 'CASH_DRAWER', categoryId: NOZZLE_B, amount: 50 },
+              {
+                id: 'stock',
+                mode: 'STOCK_OWN_USE',
+                categoryId: NOZZLE_B,
+                productId: NOZZLE_C,
+                quantity: 1,
+                unitPrice: 25,
+                amount: 25,
+              },
+            ],
+          },
+        })}
+      />,
+    );
+    setReading(NOZZLE_A, '1050');
+    fireEvent.change(screen.getByLabelText('Amount (₹)'), { target: { value: '65.50' } });
+    fireEvent.change(screen.getByLabelText('Quantity for own use'), { target: { value: '2.125' } });
+    expect(rowValue('Product own use')).toBe('₹53.13');
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync.mock.calls[0][0].payload.expenses).toEqual([
+      { mode: 'CASH_DRAWER', categoryId: NOZZLE_B, amount: 65.5 },
+      { mode: 'STOCK_OWN_USE', categoryId: NOZZLE_B, productId: NOZZLE_C, quantity: 2.125 },
+    ]);
   });
 
   it('identifies the attendant and their dispenser unit', () => {

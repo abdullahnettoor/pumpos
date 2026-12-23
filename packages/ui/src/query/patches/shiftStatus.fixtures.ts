@@ -132,6 +132,9 @@ export function cachedStatus() {
 
 /** What POST /shifts/handovers answers for Ravi's DU1. */
 export const ravisHandover: RecordHandoverResult = {
+  expenses: [],
+  drawerExpenseTotal: 0,
+  ownUseTotal: 0,
   handover: {
     id: 'h-1',
     shiftId: 'shift-1',

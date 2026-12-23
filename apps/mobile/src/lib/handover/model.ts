@@ -5,6 +5,9 @@
  * without rendering.
  */
 
+import type { HandoverExpense } from '@pump/shared';
+import { seedExpenses, type DrawerExpenses } from '@pump/ui';
+
 export type TerminalState = Record<string, { card: string; upi: string; batch: string }>;
 
 /** A product from the catalogue, as the merchandise picker reads it. */
@@ -50,6 +53,9 @@ type Amount = string | number | null | undefined;
  * as strings. Every recorded figure the recap shows comes from here.
  */
 export interface HandoverRow {
+  expenses?: HandoverExpense[];
+  drawerExpenseTotal?: Amount;
+  ownUseTotal?: Amount;
   id?: string;
   duId?: string;
   cashHandedOver?: Amount;
@@ -103,6 +109,7 @@ export interface MyAssignment {
 }
 
 export interface DuFormState {
+  expenses?: DrawerExpenses;
   readings: Record<string, string>; // nozzleId -> closing
   /**
    * nozzleId -> the attendant has entered or confirmed this closing reading.
@@ -187,5 +194,6 @@ export function seedForm(du: AssignedDu): DuFormState {
     aggregateUpi: du.terminals.length === 0 ? blankZero(du.handover?.upiHandedOver) : '',
     cash: blankZero(du.handover?.cashHandedOver),
     drops: blankZero(du.handover?.cashDrops),
+    expenses: seedExpenses(du.handover?.expenses),
   };
 }

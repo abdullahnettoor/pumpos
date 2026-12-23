@@ -290,6 +290,16 @@ const SummaryBody: React.FC<{
           notes={fuelTotalNotes(summary)}
         />
       )}
+      {summary.expenseLines.length > 0 && (
+        <dl className="grid gap-2 text-[13px] text-ink-default">
+          {summary.expenseLines.map(({ label, value }) => (
+            <div key={label} className="flex flex-wrap justify-between gap-2">
+              <dt>{label}</dt>
+              <dd className="font-mono tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {summary.handovers.length > 0 && (
         <TableSection
           title={TITLES.handovers}

@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import {
+  RecordExpense,
+  type Expense,
+  type RecordExpenseDeps,
+} from '../../finance/expenses/index.js';
+import {
   BusinessEvents,
   err,
   eventFromContext,
@@ -25,6 +30,10 @@ import {
   denominationCountSchema,
   computeShiftCloseCash,
   drawerKey,
+  HANDOVER_CASH_DRAWER_SOURCE,
+  round2,
+  roundQty,
+  resolveEntryDate,
 } from '@pump/shared';
 import type { CloseCashDrop } from '@pump/shared';
 
@@ -87,6 +96,10 @@ const schema = z
   .strict();
 
 export interface CloseShiftDeps {
+  drawerExpenses?: Omit<RecordExpenseDeps, 'events'> & {
+    cashAccount(organizationId: string, stationId: string): Promise<string>;
+    postAndLink(handoverExpenseId: string, expense: Expense): Promise<void>;
+  };
   /** One consolidated read for shift + readings + nozzles + totals + credit sales (#229). */
   context: CloseShiftContextReader;
   shifts: ShiftRepository;
@@ -192,6 +205,44 @@ export class CloseShift implements UseCase<CloseShiftCommand, CloseShiftResult> 
     // Enriched readings + fuel sale stock movements.
     const enriched: Record<string, unknown>[] = [];
     const movements: StockMovementInput[] = [];
+    const expenses = context.expenses ?? [];
+    const cashDrawerExpenses = expenses.filter((e) => e.mode === 'CASH_DRAWER');
+    const drawerExpenseTotal = round2(cashDrawerExpenses.reduce((s, e) => s + e.amount, 0));
+    const ownUse = new Map<string, { volume: number; amount: number }>();
+    let ownUseAmount = 0;
+    let ownUseVolume = 0;
+    for (const e of expenses) {
+      if (e.mode !== 'STOCK_OWN_USE') continue;
+      const nozzle = e.nozzleId ? nozzleMap.get(e.nozzleId) : null;
+      if (
+        !e.quantity ||
+        !e.productId ||
+        (e.nozzleId &&
+          (!nozzle ||
+            nozzle.productId !== e.productId ||
+            !dbReadings.some((r) => r.nozzleId === e.nozzleId)))
+      )
+        return err(validationError('Invalid own use product or nozzle'));
+      if (e.nozzleId) {
+        const bucket = ownUse.get(e.nozzleId) ?? { volume: 0, amount: 0 };
+        bucket.volume += e.quantity;
+        bucket.amount += e.amount;
+        ownUse.set(e.nozzleId, bucket);
+        ownUseVolume += e.quantity;
+      }
+      ownUseAmount += e.amount;
+      movements.push({
+        shiftId: shift.id,
+        businessDayId: shift.businessDayId,
+        productId: e.productId,
+        tankId: nozzle?.tankId ?? null,
+        movementType: 'OWN_CONSUMPTION',
+        quantity: String(-e.quantity),
+        referenceType: 'handover_expense',
+        referenceId: e.id,
+        notes: e.note,
+      });
+    }
     let totalVolume = 0;
     let totalTesting = 0;
     let totalNetVolume = 0;
@@ -201,7 +252,12 @@ export class CloseShift implements UseCase<CloseShiftCommand, CloseShiftResult> 
       // Testing/calibration fuel is dispensed then returned to the tank: it is
       // neither a sale nor a stock loss, so net it out of sales value and stock.
       const testing = Math.min(Math.max(Number(reading.testingVolume ?? 0), 0), grossVolume);
-      const netVolume = grossVolume - testing;
+      const own = ownUse.get(reading.nozzleId);
+      const netVolume = roundQty(grossVolume - testing - (own?.volume ?? 0));
+      if (netVolume < 0)
+        return err(
+          validationError('Own use exceeds net metered volume', { nozzleId: reading.nozzleId }),
+        );
       const unitPrice = Number(reading.unitPrice ?? 0);
       const salesValue = netVolume * unitPrice;
       totalVolume += grossVolume;
@@ -216,6 +272,8 @@ export class CloseShift implements UseCase<CloseShiftCommand, CloseShiftResult> 
         closingReading: Number(reading.closingReading),
         volumeSold: grossVolume,
         grossVolume,
+        ownUseVolume: roundQty(own?.volume ?? 0),
+        ownUseAmount: round2(own?.amount ?? 0),
         testingVolume: testing,
         netVolume,
         unitPrice,
@@ -241,7 +299,7 @@ export class CloseShift implements UseCase<CloseShiftCommand, CloseShiftResult> 
 
     // Drawer reconciliation (totals preloaded in the consolidated context read;
     // they aggregate money rows this use case never mutates).
-    const totals = context.totals;
+    const totals = { ...context.totals, drawerExpenseTotal };
     // Two-level variance (#287, ADR 0005): opening cash is Σ Opening Floats;
     // the office expects what Drawers declared at Handover.
     const openingCash = totals.openingFloat;
@@ -260,9 +318,38 @@ export class CloseShift implements UseCase<CloseShiftCommand, CloseShiftResult> 
     const creditSalesRecords = context.creditSales;
     const creditSalesTotal = creditSalesRecords.reduce((sum, r) => sum + Number(r.amount), 0);
 
-    const nowIso = ctx.clock.now().toISOString();
+    const now = ctx.clock.now();
+    const nowIso = now.toISOString();
+    const unposted = cashDrawerExpenses.filter((e) => !e.postedExpenseId);
+    if (unposted.length) {
+      const deps = this.deps.drawerExpenses;
+      if (!deps) return err(invariantViolation('Drawer expense posting unavailable'));
+      const record = new RecordExpense({ ...deps, events: this.deps.events });
+      const fundingAccountId = await deps.cashAccount(ctx.organizationId, shift.stationId);
+      const timeZone = context.timeZone ?? ctx.timeZone;
+      const entryDate = resolveEntryDate({ now, timeZone });
+      for (const e of unposted) {
+        const result = await record.execute(
+          {
+            stationId: shift.stationId,
+            entryDate,
+            fundingAccountId,
+            categoryId: e.categoryId,
+            amount: e.amount,
+            description: e.note ?? 'Paid from drawer',
+          },
+          { ...ctx, timeZone, stationId: shift.stationId, businessDayId: null },
+          { source: HANDOVER_CASH_DRAWER_SOURCE, shiftId: shift.id, handoverExpenseId: e.id },
+        );
+        if (!result.success) return result;
+        await deps.postAndLink(e.id, result.data);
+      }
+    }
     const baseSnapshot: Record<string, unknown> = {
       generatedAt: nowIso,
+      drawerExpenseTotal,
+      ownUseVolume: roundQty(ownUseVolume),
+      ownUseAmount: round2(ownUseAmount),
       cashVarianceModel: CASH_VARIANCE_MODEL_TWO_LEVEL,
       shiftId: shift.id,
       businessDayId: shift.businessDayId,

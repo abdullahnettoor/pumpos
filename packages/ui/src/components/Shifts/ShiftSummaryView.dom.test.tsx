@@ -72,6 +72,35 @@ const view = (props: Record<string, unknown>) =>
   );
 
 describe('ShiftSummaryView', () => {
+  it('omits fuel litres for product-only own use', () => {
+    view({
+      shiftSummary: {
+        ...record,
+        snapshotData: { ...record.snapshotData, ownUseVolume: 0, ownUseAmount: 75 },
+      },
+    });
+    expect(screen.getByText('Own use').nextElementSibling?.textContent).toBe('₹75.00 fuel / stock');
+  });
+
+  it('separates fuel litres and stock value from sales and names the office posting', () => {
+    view({
+      shiftSummary: {
+        ...record,
+        snapshotData: {
+          ...record.snapshotData,
+          ownUseVolume: 2.125,
+          ownUseAmount: 250,
+          drawerExpenseTotal: 45,
+        },
+      },
+    });
+    expect(screen.getByText('Own use').nextElementSibling?.textContent).toBe(
+      '2.125 L fuel · ₹250.00 fuel / stock',
+    );
+    expect(
+      screen.getByText('Drawer expenses posted to Office Expenses').nextElementSibling?.textContent,
+    ).toBe('₹45.00');
+  });
   afterEach(() => {
     cleanup();
     recordCollection.mockClear();

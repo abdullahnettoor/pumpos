@@ -564,6 +564,11 @@ const builders: Record<ShiftSummarySection, (ctx: Ctx) => React.ReactNode> = {
           />
         </View>
       )}
+      {summary.expenseLines.map(({ label, value }) => (
+        <Text key={label} style={s.sub}>
+          {label}: {value}
+        </Text>
+      ))}
     </View>
   ),
   handovers: ({ summary }) =>

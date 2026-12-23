@@ -45,15 +45,17 @@ Each Attendant/DU has a Drawer with an Opening Float
 hands over before the shift closes.
 
 ```text
-drawer.expectedCash = openingFloat + DU cash sales − cashDrops        (Handover)
+drawer.expectedCash = openingFloat + DU cash sales − drawerExpenses − cashDrops
 attendantVariance   = Σ (declared + drops − drawer.expectedCash)       (Handover)
 expectedDrawerCash  = Σ declared − unassigned drops at close           (office)
 officeCountVariance = counted − expectedDrawerCash                     (shift close)
 ```
 
 Helpers: `expectedShiftDrawerCash`, `computeShiftCloseCash`. Shift opening cash
-is not stored (= Σ Opening Floats). Ledger gets only cash received (Σ declared
-cash sales, floats excluded); attendant shortages are not posted. A drop at
+is not stored (= Σ Opening Floats). Deduct discounts and metered fuel own use
+from DU cash sales. Merchandise own use never enters cash sales.
+At close, add drawer spending back to declared cash sales and post the linked
+Office Expenses from Cash in Hand. Attendant shortages are not posted. A drop at
 close names its Drawer; one naming none goes to office variance. Cash moved
 after close is an office transfer (Cash in Hand `CASH_IN_HAND` → Safe/Bank) by
 Entry Date. Card/UPI/bank/credit never enter drawer reconciliation.

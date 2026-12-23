@@ -1,4 +1,4 @@
-import { inr } from '@pump/ui';
+import { expensePreview, inr } from '@pump/ui';
 import {
   dispenserLabel,
   drawerProductCash,
@@ -318,9 +318,9 @@ export function productCashCountedIn(du: AssignedDu, dus: readonly AssignedDu[])
 
 /**
  * One Drawer's reconciliation as the server will compute it on save (the shared
- * `reconcileDrawer`, ADR 0005): `expectedCash` is float + cash sales − drops,
- * where cash sales are the metered fuel plus product cash less everything
- * settled by card, UPI, credit or fuel card.
+ * `reconcileDrawer`, ADR 0005): float + cash sales − drops − drawer expenses.
+ * Cash sales exclude metered own use and sales settled by card, UPI, credit
+ * or fuel card. Merchandise own use never entered product cash.
  *
  * `merchCash` is the attendant's whole product cash. A product sale carries no
  * DU, so it is counted in ONE Drawer, the first of `dus` by code (#419), and
@@ -340,8 +340,11 @@ export function reconcileDu(input: {
   const { card, upi } = declaredNonCash(du, form, input.aggregateNonCashAllowed);
   const openingFloat = Number(du.openingFloat || 0);
   const cashDrops = num(form.drops);
+  const { ownUse, drawerExpenses } = expensePreview(form.expenses);
   return {
     ...reconcileDrawer({
+      ownUse,
+      drawerExpenses,
       openingFloat,
       expectedFuelSales: duFuelSales(du, form),
       merchandiseCash: drawerProductCash({

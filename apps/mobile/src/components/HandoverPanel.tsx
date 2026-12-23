@@ -2,6 +2,9 @@ import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   useMyAssignment,
+  expensePreview,
+  seedExpenses,
+  HandoverExpensesEditor,
   useProducts,
   useCustomers,
   useAllVehicles,
@@ -252,7 +255,8 @@ export const HandoverPanel: React.FC<{
     merchNonCash,
     merchRows,
   });
-  const formInvalid = errorList.length > 0;
+  const invalidExpenses = dus.some((du) => expensePreview(forms[du.duId].expenses).invalid);
+  const formInvalid = errorList.length > 0 || invalidExpenses;
 
   /** Echo what the server accepted back into the form, so the inputs read as saved. */
   const onHandoverAccepted = (du: AssignedDu, result: RecordHandoverResult) =>
@@ -262,6 +266,7 @@ export const HandoverPanel: React.FC<{
         ...(current[du.duId] ?? forms[du.duId]),
         cash: blankZero(result.handover.cashHandedOver),
         drops: blankZero(result.handover.cashDrops),
+        expenses: seedExpenses(result.expenses),
         aggregateCard: blankZero(result.handover.cardHandedOver),
         aggregateUpi: blankZero(result.handover.upiHandedOver),
         readings: Object.fromEntries(
@@ -439,6 +444,7 @@ export const HandoverPanel: React.FC<{
     ),
   );
 
+  if (invalidExpenses) failingSteps.push('Expenses & own use');
   const productsCard = (index: number) => (
     <StepCard
       index={index}
@@ -517,6 +523,7 @@ export const HandoverPanel: React.FC<{
         const reconciliation = reconciliations[du.duId];
         if (!form || !reconciliation) return null;
         const duProducts = duProductsFor(du);
+        const preview = expensePreview(form.expenses);
         const credit = creditByDu[du.duId] || [];
         const omc = omcByDu[du.duId] || [];
         const errors = fieldErrorMap(errorList, du.duId);
@@ -622,6 +629,13 @@ export const HandoverPanel: React.FC<{
             {/* 4 · Products sold (once per person) */}
             {hasProducts ? productsCard(4) : null}
 
+            <HandoverExpensesEditor
+              value={form.expenses ?? seedExpenses()}
+              disabled={saving}
+              nozzles={du.nozzles}
+              onChange={(expenses) => editForm(du.duId, (f) => ({ ...f, expenses }))}
+            />
+
             {/* Last · Cash handed over */}
             <StepCard
               index={hasProducts ? 5 : 4}
@@ -650,12 +664,35 @@ export const HandoverPanel: React.FC<{
                 onChange={(v) => setDrops(du.duId, v)}
                 error={errors[fieldId.drops]}
               />
+              {preview.ownUse > 0 && (
+                <p className="text-xs text-text-muted">
+                  Own use (fuel / stock) <span className="num">−{inr(preview.ownUse)}</span> ·
+                  deducted from cash sales
+                </p>
+              )}
+              {preview.merchandise > 0 && (
+                <p className="text-xs text-text-muted">
+                  Product own use (non-cash) <span className="num">{inr(preview.merchandise)}</span>
+                </p>
+              )}
+              {preview.drawerExpenses > 0 && (
+                <p className="text-xs text-text-muted">
+                  Expenses paid from drawer{' '}
+                  <span className="num">−{inr(preview.drawerExpenses)}</span>
+                </p>
+              )}
               <p className="text-xs leading-relaxed text-text-muted">
                 Expected cash:{' '}
                 <b className="num font-medium text-text-high">{inr(reconciliation.expectedCash)}</b>{' '}
                 = float <span className="num">{inr(reconciliation.openingFloat)}</span> + cash sales{' '}
                 <span className="num">{inr(reconciliation.cashSales)}</span> − drops{' '}
                 <span className="num">{inr(reconciliation.cashDrops)}</span>
+                {preview.drawerExpenses > 0 && (
+                  <>
+                    {' '}
+                    − expenses <span className="num">{inr(preview.drawerExpenses)}</span>
+                  </>
+                )}
               </p>
               {productsCountedIn ? (
                 <p className="text-xs text-text-muted">

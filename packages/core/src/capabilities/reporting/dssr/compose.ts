@@ -5,13 +5,13 @@ import {
   isTwoLevelVarianceSnapshot,
   resolveProductVarianceTolerance,
   round2,
+  roundQty,
   STOCK_VARIANCE_TOLERANCE_PCT,
   type ProductType,
 } from '@pump/shared';
 import type { DssrSourceData } from './ports.js';
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
-const roundQty = (n: number) => Math.round((n + Number.EPSILON) * 1000) / 1000;
 
 interface FuelAgg {
   productId: string | null;
@@ -40,6 +40,10 @@ export function composeDssr(
   let testingVolume = 0;
   let netVolume = 0;
   let fuelSalesValue = 0;
+  let ownUseVolume = 0,
+    ownUseAmount = 0,
+    drawerExpenseTotal = 0;
+  let recorded = false;
   let totalCashVariance = 0;
   // Cash the Drawers took for sales, floats excluded (Σ declared + drops − float).
   let cashSales = 0;
@@ -71,6 +75,12 @@ export function composeDssr(
 
   for (const s of source.shiftSummaries) {
     const snap = s.snapshot as Record<string, any>;
+    if (snap.ownUseVolume != null || snap.ownUseAmount != null || snap.drawerExpenseTotal != null) {
+      recorded = true;
+      ownUseVolume += Number(snap.ownUseVolume ?? 0);
+      ownUseAmount += Number(snap.ownUseAmount ?? 0);
+      drawerExpenseTotal += Number(snap.drawerExpenseTotal ?? 0);
+    }
     const sGross = Number(snap.totalVolume ?? 0);
     const sTesting = Number(snap.totalTesting ?? 0);
     const sNet = Number(snap.totalNetVolume ?? sGross - sTesting);
@@ -344,6 +354,13 @@ export function composeDssr(
 
   return {
     shiftsIncluded: source.shiftSummaries.length,
+    ...(recorded
+      ? {
+          ownUseVolume: roundQty(ownUseVolume),
+          ownUseAmount: round2(ownUseAmount),
+          drawerExpenseTotal: round2(drawerExpenseTotal),
+        }
+      : {}),
     fuel: {
       // `totalVolume` kept = gross, for back-compat; net drives sales value.
       totalVolume: grossVolume,

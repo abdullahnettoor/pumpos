@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { DrizzleTenantReferenceReader } from '../infra/repositories/tenant-reference-reader.js';
-import { and, desc, eq, inArray, lt, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, ne, sql, getTableColumns } from 'drizzle-orm';
 import { schema, type DbClient } from '@pump/db';
 import {
   attendantHandoverSchema,
@@ -48,7 +48,11 @@ import { rowJson, rowJsonNullable, tsIso } from '../infra/sql-json.js';
 import { shiftSequenceSql } from '../infra/shift-sequence-sql.js';
 import { isUuid } from '../infra/is-uuid.js';
 import { netNozzleVolume } from '../infra/shift-summary-sql.js';
-import { assembleReconTotals, reconTotalsJson } from '../infra/repositories/shift-recon-sql.js';
+import {
+  assembleReconTotals,
+  reconTotalsJson,
+  handoverExpensesJson,
+} from '../infra/repositories/shift-recon-sql.js';
 import {
   DrizzleDispenserRepository,
   DrizzleNozzleRepository,
@@ -77,6 +81,10 @@ import {
 } from '../infra/repositories/reporting-repositories.js';
 import { DrizzlePartyBalanceSnapshotRepository } from '../infra/repositories/party-balance-snapshot-repositories.js';
 import { LedgerPostingService } from '../infra/ledger-posting.js';
+import {
+  drawerExpensePosting,
+  handoverPostingReverser,
+} from '../infra/repositories/drawer-expense-posting.js';
 import { DrizzleStockVarianceRepository } from '../infra/repositories/inventory-repositories.js';
 import { DrizzleShiftSummaryProjector } from '../infra/shift-summary-projection.js';
 import { sendResult } from '../infra/send-result.js';
@@ -649,8 +657,8 @@ shiftsRouter.get('/status', async (c) => {
           LEFT JOIN users u ON u.id = sa.user_id
           LEFT JOIN dispenser_units du ON du.id = sa.du_id
           WHERE sa.shift_id = ${dbActiveShift.id}), '[]'::jsonb) AS assignments,
-        COALESCE((SELECT jsonb_agg(${rowJson(schema.attendantHandovers, 'h')} ORDER BY h.created_at, h.id)
-          FROM attendant_handovers h WHERE h.shift_id = ${dbActiveShift.id}), '[]'::jsonb) AS handovers,
+        COALESCE((SELECT jsonb_agg(${rowJson(schema.attendantHandovers, 'h')} || jsonb_build_object('expenses',${handoverExpensesJson(orgId, stationId, dbActiveShift.id, sql`he.handover_id=h.id`)}) ORDER BY h.created_at, h.id)
+          FROM attendant_handovers h WHERE h.shift_id = ${dbActiveShift.id} AND h.organization_id=${orgId} AND h.station_id=${stationId}), '[]'::jsonb) AS handovers,
         COALESCE((SELECT jsonb_agg(${rowJson(schema.handoverTerminalEntries, 'e')} ORDER BY e.created_at, e.id)
           FROM handover_terminal_entries e WHERE e.shift_id = ${dbActiveShift.id}), '[]'::jsonb) AS handover_entries,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -1203,10 +1211,20 @@ shiftsRouter.get('/my-assignment', async (c) => {
       )
       .where(eq(schema.shiftTerminalLinks.shiftId, shift.id)),
     db
-      .select()
+      .select({
+        ...getTableColumns(schema.attendantHandovers),
+        expenses: handoverExpensesJson(
+          user.organizationId,
+          shift.stationId,
+          shift.id,
+          sql`he.handover_id=attendant_handovers.id`,
+        ),
+      })
       .from(schema.attendantHandovers)
       .where(
         and(
+          eq(schema.attendantHandovers.organizationId, user.organizationId),
+          eq(schema.attendantHandovers.stationId, shift.stationId),
           eq(schema.attendantHandovers.shiftId, shift.id),
           eq(schema.attendantHandovers.userId, user.id),
         ),
@@ -1430,6 +1448,12 @@ shiftsRouter.get('/handovers', async (c) => {
   const rows = await db
     .select({
       h: schema.attendantHandovers,
+      expenses: handoverExpensesJson(
+        user.organizationId,
+        shift.stationId,
+        shiftId,
+        sql`he.handover_id=attendant_handovers.id`,
+      ),
       userName: schema.users.fullName,
       duName: schema.dispenserUnits.name,
     })
@@ -1456,8 +1480,9 @@ shiftsRouter.get('/handovers', async (c) => {
     );
   return c.json({
     success: true,
-    data: rows.map(({ h, userName, duName }) => ({
+    data: rows.map(({ h, userName, duName, expenses }) => ({
       ...h,
+      expenses,
       userName: userName ?? 'Unknown',
       duName: duName ?? 'Unknown',
       terminalEntries: entryRows.filter((e) => e.handoverId === h.id),
@@ -1507,6 +1532,7 @@ shiftsRouter.post(
       upiHandedOver,
       nozzleReadings,
       terminalEntries,
+      expenses,
     } = parsed.data;
     // Attendants, and Accountants covering a pump (#301), hand over only their
     // own Drawer: userId comes from the session, and naming someone else is
@@ -1576,6 +1602,7 @@ shiftsRouter.post(
           upiHandedOver,
           nozzleReadings,
           terminalEntries,
+          expenses,
         },
         buildContext(user, { stationId: shift.stationId, businessDayId: shift.businessDayId }),
       );
@@ -1808,6 +1835,7 @@ shiftsRouter.post(
       // re-selecting the shift inside the transaction was a duplicate round-trip.
       await lockStationInventory(tx, user.organizationId, target.stationId);
       const r = await new CloseShift({
+        drawerExpenses: drawerExpensePosting(tx, user.organizationId, command.shiftId),
         context: new DrizzleCloseShiftContextReader(tx),
         shifts: new DrizzleShiftRepository(tx),
         nozzleReadings: new DrizzleNozzleReadingRepository(tx),
@@ -1885,23 +1913,23 @@ shiftsRouter.post(
     const result = await runInTransaction(db, async (tx, events) => {
       if (shift) await lockStationInventory(tx, user.organizationId, shift.stationId);
       const businessDays = new DrizzleBusinessDayRepository(tx);
+      const ctx = buildContext(
+        user,
+        shift ? { stationId: shift.stationId, businessDayId: shift.businessDayId } : undefined,
+      );
       const r = await new ReopenShift({
         shifts: new DrizzleShiftRepository(tx),
         businessDays,
         shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
         summaries: new DrizzleShiftSummaryWriter(tx),
         stockVariances: new DrizzleStockVarianceRepository(tx),
+        handoverPosting: handoverPostingReverser(tx, events),
         events,
-      }).execute(
-        body,
-        buildContext(
-          user,
-          shift ? { stationId: shift.stationId, businessDayId: shift.businessDayId } : undefined,
-        ),
-      );
+      }).execute(body, ctx);
       // Roll back the shift-close money postings; they will be re-posted on re-close.
-      if (r.success && body?.shiftId)
+      if (r.success && body?.shiftId) {
         await new LedgerPostingService(tx).reverseShiftClose(body.shiftId);
+      }
       return r;
     });
     return sendResult(c, result);
