@@ -153,6 +153,22 @@ describe('RefreshShiftSummary', () => {
     expect(store.saved).toBeNull();
   });
 
+  it('no-ops for a cancelled shift even if a summary row exists', async () => {
+    const store = new SummaryStore({ 'sh-1': { openingCash: 0, closingCash: 0 } });
+    const projector = new Projector({ creditSalesTotal: 500 });
+    const result = await new RefreshShiftSummary({
+      shifts: new ShiftRepo([closedShift({ status: 'CANCELLED' })]),
+      summaries: store,
+      projector,
+      events: new InProcessEventDispatcher({ store: new InMemoryEventStore() }),
+    }).execute({ shiftId: 'sh-1' }, makeContext());
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data.refreshed).toBe(false);
+    expect(projector.calls).toBe(0);
+    expect(store.saved).toBeNull();
+  });
+
   it('no-ops when the shift has no stored summary', async () => {
     const store = new SummaryStore({});
     const projector = new Projector({});

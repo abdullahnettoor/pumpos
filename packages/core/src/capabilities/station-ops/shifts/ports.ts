@@ -1,6 +1,6 @@
 import type { Repository } from '../../../kernel/index.js';
 
-export type ShiftStatus = 'OPEN' | 'CLOSED' | 'LOCKED';
+export type ShiftStatus = 'OPEN' | 'CLOSED' | 'LOCKED' | 'CANCELLED';
 
 export interface Shift {
   id: string;
