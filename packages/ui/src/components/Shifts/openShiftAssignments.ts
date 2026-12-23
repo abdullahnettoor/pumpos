@@ -23,18 +23,21 @@ export interface FormTerminalAssignment {
 export interface OpenShiftAssignmentsPayload {
   staffAssignments: { userId: string; duId: string; openingFloat: number }[];
   terminalLinks: { terminalId: string; duId: string | null }[];
+  skippedDuIds?: string[];
 }
 
 export function buildOpenShiftAssignments(
   staffAssignments: FormStaffAssignment[],
   terminalAssignments: FormTerminalAssignment[],
+  skippedDuIds?: ReadonlySet<string>,
 ): OpenShiftAssignmentsPayload {
+  const skipped = skippedDuIds ? [...skippedDuIds] : [];
   return {
-    // An unassigned dispenser is an absent row, not a row with an empty user:
-    // the command's schema requires a non-empty `userId`.
+    // An unassigned or skipped dispenser is an absent row, not a row with an
+    // empty user: the command's schema requires a non-empty `userId`.
     // The Shift's opening cash is the sum of these floats.
     staffAssignments: staffAssignments
-      .filter((a) => a.userId !== '')
+      .filter((a) => a.userId !== '' && !skippedDuIds?.has(a.duId))
       .map((a) => ({ userId: a.userId, duId: a.duId, openingFloat: a.openingFloat ?? 0 })),
     // Every terminal is linked to the shift. `null` is how "shift-wide" is
     // spelled on the wire — the handover reader treats a null link as
@@ -44,5 +47,6 @@ export function buildOpenShiftAssignments(
       terminalId: t.terminalId,
       duId: t.duId || null,
     })),
+    ...(skipped.length > 0 ? { skippedDuIds: skipped } : {}),
   };
 }

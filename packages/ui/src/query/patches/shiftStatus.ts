@@ -269,14 +269,15 @@ export function withUpdatedOpenShiftSetup<T extends ShiftStatusSlice>(
   if (!shift) return status;
 
   const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+  const existingByDu = new Map((shift.staffAssignments ?? []).map((row) => [str(row.duId), row]));
   const nextAssignByDu = new Map(result.staffAssignments.map((a) => [a.duId, a]));
-  const staffAssignments = (shift.staffAssignments ?? []).map((row) => {
-    const next = nextAssignByDu.get(str(row.duId));
-    if (!next) return row;
-    const sameUser = row.userId === next.userId;
-    const nextName = sameUser ? row.userName : labels?.staffNames?.get(next.userId);
+  const staffAssignments = result.staffAssignments.map((next) => {
+    const row = existingByDu.get(next.duId);
+    const sameUser = row?.userId === next.userId;
+    const nextName = sameUser ? row?.userName : labels?.staffNames?.get(next.userId);
     return {
-      ...row,
+      ...(row ?? { duId: next.duId }),
+      duId: next.duId,
       userId: next.userId,
       openingFloat: String(next.openingFloat),
       ...(nextName !== undefined ? { userName: nextName } : {}),

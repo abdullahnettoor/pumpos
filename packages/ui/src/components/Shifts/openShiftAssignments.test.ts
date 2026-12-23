@@ -81,4 +81,21 @@ describe('buildOpenShiftAssignments', () => {
       terminalLinks: [],
     });
   });
+
+  it('excludes skipped DUs from staffAssignments and includes skippedDuIds on the wire (#848)', () => {
+    expect(
+      buildOpenShiftAssignments(
+        [
+          { duId: 'du-1', userId: 'u-1', openingFloat: 1000 },
+          { duId: 'du-2', userId: 'u-2', openingFloat: 500 },
+        ],
+        [{ terminalId: 't-1', duId: '' }],
+        new Set(['du-2']),
+      ),
+    ).toEqual({
+      staffAssignments: [{ duId: 'du-1', userId: 'u-1', openingFloat: 1000 }],
+      terminalLinks: [{ terminalId: 't-1', duId: null }],
+      skippedDuIds: ['du-2'],
+    });
+  });
 });

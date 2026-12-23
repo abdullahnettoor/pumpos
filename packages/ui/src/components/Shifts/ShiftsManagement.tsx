@@ -242,6 +242,8 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   const [staffAssignments, setStaffAssignments] = useState<
     { userId: string; duId: string; openingFloat: number }[]
   >([]);
+  // In-service DUs explicitly toggled "Off this shift" (#848).
+  const [skippedDuIds, setSkippedDuIds] = useState<Set<string>>(() => new Set());
   // Terminal→DU assignment for the shift being opened. duId '' means shift-wide (any DU).
   const [terminalAssignments, setTerminalAssignments] = useState<
     { terminalId: string; duId: string }[]
@@ -426,6 +428,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
         setSelectedTemplateId((prev: string) => prev || statusData.templates[0].id);
       }
       setStaffAssignments(seedStaffAssignments(statusData.dispensers));
+      setSkippedDuIds(new Set());
       if (statusData.terminals) {
         setTerminalAssignments(
           statusData.terminals.map((t: any) => ({ terminalId: t.id, duId: '' })),
@@ -453,7 +456,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
         stationId: selectedStation.id,
         shiftTemplateId: values.shiftTemplateId,
         businessDate: values.businessDate,
-        ...buildOpenShiftAssignments(staffAssignments, terminalAssignments),
+        ...buildOpenShiftAssignments(staffAssignments, terminalAssignments, skippedDuIds),
       };
 
       // If no last shift exists, send the manual override initial readings
@@ -498,6 +501,21 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
 
   const handleOpeningFloatChange = (duId: string, openingFloat: number) => {
     setStaffAssignments((prev) => prev.map((a) => (a.duId === duId ? { ...a, openingFloat } : a)));
+  };
+
+  const handleToggleDuRunning = (duId: string, running: boolean) => {
+    setSkippedDuIds((prev) => {
+      const next = new Set(prev);
+      if (running) next.delete(duId);
+      else next.add(duId);
+      return next;
+    });
+    if (!running) {
+      setStaffAssignments((prev) =>
+        prev.map((a) => (a.duId === duId ? { ...a, userId: '', openingFloat: 0 } : a)),
+      );
+      setTerminalAssignments((prev) => prev.map((t) => (t.duId === duId ? { ...t, duId: '' } : t)));
+    }
   };
 
   const handleTerminalAssignmentChange = (terminalId: string, duId: string) => {
@@ -579,6 +597,10 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
       }
     }
     setStaffAssignments(mergedAssignments);
+    const assignedSnapshotDuIds = new Set(snapshot.staffAssignments.map((a) => a.duId));
+    setSkippedDuIds(
+      new Set(dispensersList.filter((du) => !assignedSnapshotDuIds.has(du.id)).map((du) => du.id)),
+    );
 
     const termById = new Map(snapshot.terminalLinks.map((l) => [l.terminalId, l.duId ?? '']));
     const terminalsList = (data?.terminals ?? []) as Array<{ id: string }>;
@@ -992,6 +1014,8 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
                     staffAssignments={staffAssignments}
                     onStaffAssignmentChange={handleStaffAssignmentChange}
                     onOpeningFloatChange={handleOpeningFloatChange}
+                    skippedDuIds={skippedDuIds}
+                    onToggleDuRunning={handleToggleDuRunning}
                     initialReadings={initialReadings}
                     onInitialReadingChange={handleInitialReadingChange}
                     isOpening={isOpening}
