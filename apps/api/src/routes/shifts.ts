@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { DrizzleTenantReferenceReader } from '../infra/repositories/tenant-reference-reader.js';
-import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, ne, sql } from 'drizzle-orm';
 import { schema, type DbClient } from '@pump/db';
 import {
   attendantHandoverSchema,
@@ -22,6 +22,7 @@ import {
   CloseShift,
   ReopenShift,
   LockShift,
+  CancelShift,
   OpenBusinessDay,
   CloseBusinessDayAndGenerateDssr,
   GetBusinessDayStatus,
@@ -48,6 +49,7 @@ import {
   DrizzleBusinessDayStatusReader,
   DrizzleShiftRepository,
   DrizzleShiftWriteGateReader,
+  DrizzleCancelShiftStateReader,
   DrizzleNozzleReadingRepository,
   DrizzleCloseShiftContextReader,
   DrizzleStockMovementWriter,
@@ -113,6 +115,10 @@ const shiftIdBody = z
 
 const stationIdBody = z
   .object({ stationId: z.string().trim().min(1, 'stationId is required') })
+  .passthrough();
+
+const cancelShiftBody = z
+  .object({ reason: z.string().trim().min(1, 'reason is required') })
   .passthrough();
 
 // GET /api/shifts/business-days/status?stationId=...&date=YYYY-MM-DD
@@ -245,7 +251,7 @@ shiftsRouter.get('/dashboard-summary', async (c) => {
       LEFT JOIN shift_templates t ON t.id = s.shift_template_id
       LEFT JOIN business_days bd ON bd.id = s.business_day_id
       LEFT JOIN shift_summaries ss ON ss.shift_id = s.id
-      WHERE s.organization_id = ${orgId} AND s.station_id = ${stationId} AND s.status <> 'OPEN'
+      WHERE s.organization_id = ${orgId} AND s.station_id = ${stationId} AND s.status IN ('CLOSED', 'LOCKED')
       ORDER BY s.closed_at DESC, s.created_at DESC
       LIMIT 1
     ),
@@ -260,6 +266,7 @@ shiftsRouter.get('/dashboard-summary', async (c) => {
       JOIN business_days bd ON bd.id = s.business_day_id
       WHERE s.organization_id = ${orgId} AND s.station_id = ${stationId}
         AND bd.business_date = ${todayBusinessDate}
+        AND s.status <> 'CANCELLED'
     ),
     today_shifts AS (
       SELECT COALESCE(jsonb_agg(jsonb_build_object(
@@ -276,6 +283,7 @@ shiftsRouter.get('/dashboard-summary', async (c) => {
       LEFT JOIN shift_summaries ss ON ss.shift_id = s.id
       WHERE s.organization_id = ${orgId} AND s.station_id = ${stationId}
         AND bd.business_date = ${todayBusinessDate}
+        AND s.status <> 'CANCELLED'
     )
     SELECT
       (SELECT row_to_json(open_shift) FROM open_shift) AS open_shift,
@@ -539,7 +547,7 @@ shiftsRouter.get('/status', async (c) => {
         FROM shifts s
         LEFT JOIN shift_templates t ON t.id = s.shift_template_id
         LEFT JOIN users u ON u.id = s.closed_by
-        WHERE s.station_id = ${stationId} AND s.status <> 'OPEN'
+        WHERE s.station_id = ${stationId} AND s.status IN ('CLOSED', 'LOCKED')
         ORDER BY s.closed_at DESC, s.created_at DESC
         LIMIT 1) AS last_shift,
       COALESCE((SELECT jsonb_agg(x.j ORDER BY x.closed_at DESC) FROM (
@@ -1783,6 +1791,72 @@ shiftsRouter.post(
   },
 );
 
+// POST /api/shifts/:id/cancel
+shiftsRouter.post(
+  '/:id/cancel',
+  writePolicyGuard('POST /shifts/:id/cancel'),
+  validateJson(cancelShiftBody),
+  async (c) => {
+    const user = c.var.user;
+    if (!can(user, 'shifts.open')) {
+      return c.json(
+        {
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Insufficient permissions to cancel a shift' },
+        },
+        403,
+      );
+    }
+    const shiftId = c.req.param('id');
+    if (!isUuid(shiftId)) {
+      return c.json(
+        { success: false, error: { code: 'NOT_FOUND', message: 'Shift not found' } },
+        404,
+      );
+    }
+    const body = await c.req.json().catch(() => ({}));
+    const db = c.var.db;
+    const [shift] = await db
+      .select({ stationId: schema.shifts.stationId, businessDayId: schema.shifts.businessDayId })
+      .from(schema.shifts)
+      .where(
+        and(eq(schema.shifts.id, shiftId), eq(schema.shifts.organizationId, user.organizationId)),
+      )
+      .limit(1);
+    if (!shift) {
+      return c.json(
+        { success: false, error: { code: 'NOT_FOUND', message: 'Shift not found' } },
+        404,
+      );
+    }
+    if (
+      !isAuthorizedForStation(user, {
+        organizationId: user.organizationId,
+        stationId: shift.stationId,
+      })
+    ) {
+      return c.json(
+        { success: false, error: { code: 'FORBIDDEN', message: 'No access to this station' } },
+        403,
+      );
+    }
+    const result = await runInTransaction(db, async (tx, events) => {
+      await lockStationInventory(tx, user.organizationId, shift.stationId);
+      return new CancelShift({
+        shifts: new DrizzleShiftRepository(tx),
+        businessDays: new DrizzleBusinessDayRepository(tx),
+        shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
+        cancelState: new DrizzleCancelShiftStateReader(tx),
+        events,
+      }).execute(
+        { shiftId, reason: body?.reason },
+        buildContext(user, { stationId: shift.stationId, businessDayId: shift.businessDayId }),
+      );
+    });
+    return sendResult(c, result);
+  },
+);
+
 // POST /api/shifts/lock
 shiftsRouter.post(
   '/lock',
@@ -2006,6 +2080,7 @@ shiftsRouter.get('/shift-summaries', async (c) => {
       and(
         eq(schema.shifts.stationId, stationId),
         eq(schema.shifts.organizationId, user.organizationId),
+        ne(schema.shifts.status, 'CANCELLED'),
         ...(before ? [lt(schema.shiftSummaries.generatedAt, before)] : []),
       ),
     )
@@ -2041,6 +2116,7 @@ shiftsRouter.get('/shift-summaries/:shiftId', async (c) => {
       and(
         eq(schema.shiftSummaries.shiftId, c.req.param('shiftId')),
         eq(schema.shifts.organizationId, user.organizationId),
+        ne(schema.shifts.status, 'CANCELLED'),
       ),
     )
     .limit(1);

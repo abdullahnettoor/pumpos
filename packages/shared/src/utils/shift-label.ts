@@ -10,20 +10,24 @@
  *    (data-modeling rules) and no column stores this; the label is projected at
  *    read time from the business date plus the ordering of that day's shifts.
  *    Report snapshots freeze it the way they freeze every other figure.
- * 2. **Stable under voiding.** The sequence is taken over *every* shift the
- *    business day ever had, including voided/archived ones. A voided shift
- *    keeps its slot, so a label printed on yesterday's statement still names
- *    the same shift tomorrow. Filtering the voided rows out before sequencing
- *    would renumber every later shift of the day — never do it.
+ * 2. **Stable under voiding; empty cancellations do not take a slot.** The
+ *    sequence is taken over every shift the business day actually ran,
+ *    including voided/archived closed ones (so a label printed on yesterday's
+ *    statement still names the same shift tomorrow). Shifts with
+ *    `status === 'CANCELLED'` — empty zero-state shifts cancelled before any
+ *    activity or statement existed — are excluded so re-opening occupies the
+ *    same slot.
  *
  * Numbering resets with each business day.
  */
 
-/** A shift as far as sequencing is concerned: when it opened, and which one it is. */
+/** A shift as far as sequencing is concerned: when it opened, which one it is, and optionally its status. */
 export interface SequencableShift {
   id: string;
   /** ISO timestamp. Ties break on `id` so the order is total and stable. */
   openedAt: string | Date | null | undefined;
+  /** When provided, `'CANCELLED'` shifts are excluded from sequence numbering. */
+  status?: string | null;
 }
 
 /** `2026-09-17` + `2` → `20260917-2`. */
@@ -52,19 +56,22 @@ const openedAtMs = (value: string | Date | null | undefined): number => {
  * this ordering — `(opened_at, id)` ascending — and the tests here are what
  * pins it.
  *
- * Pass every shift of the day — voided ones included — or later shifts will
- * renumber (see rule 2 above).
+ * Pass every non-cancelled shift of the day — voided closed ones included — or
+ * later shifts will renumber (see rule 2 above). Shifts with
+ * `status === 'CANCELLED'` are filtered out automatically.
  */
 export function deriveShiftSequences(shifts: readonly SequencableShift[]): Map<string, number> {
-  const ordered = [...shifts].sort((a, b) => {
-    const delta = openedAtMs(a.openedAt) - openedAtMs(b.openedAt);
-    if (delta !== 0) return delta;
-    // Plain codepoint comparison, deliberately not `localeCompare`: Postgres
-    // orders `uuid` by its 16 raw bytes, which for the canonical lowercase hex
-    // form is exactly this. A collation-aware compare treats the hyphens
-    // differently and would let the server and the client disagree.
-    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-  });
+  const ordered = shifts
+    .filter((shift) => shift.status !== 'CANCELLED')
+    .sort((a, b) => {
+      const delta = openedAtMs(a.openedAt) - openedAtMs(b.openedAt);
+      if (delta !== 0) return delta;
+      // Plain codepoint comparison, deliberately not `localeCompare`: Postgres
+      // orders `uuid` by its 16 raw bytes, which for the canonical lowercase hex
+      // form is exactly this. A collation-aware compare treats the hyphens
+      // differently and would let the server and the client disagree.
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    });
   const out = new Map<string, number>();
   ordered.forEach((shift, index) => out.set(shift.id, index + 1));
   return out;

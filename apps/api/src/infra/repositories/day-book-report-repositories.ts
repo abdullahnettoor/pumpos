@@ -84,6 +84,7 @@ export class DrizzleDayBookReportReader implements DayBookReader {
       LEFT JOIN products p ON p.id = n.product_id
         AND p.organization_id = ${query.organizationId}::uuid
       WHERE bd.business_date = ${query.date}
+        AND s.status <> 'CANCELLED'
         AND COALESCE(nr.volume_sold - nr.testing_volume, 0) > 0
       GROUP BY s.id, bd.business_date, p.name, n.product_id
       ORDER BY MIN(nr.created_at), s.id

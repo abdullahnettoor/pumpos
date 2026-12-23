@@ -14,6 +14,9 @@ export interface Shift {
   closedBy: string | null;
   closedAt: string | null;
   lockedAt: string | null;
+  cancelledAt?: string | null;
+  cancelledBy?: string | null;
+  cancelReason?: string | null;
   /**
    * Read-only: the sum of the Shift's Opening Floats (ADR 0005, #278). Not
    * stored on the shift; adapters derive it from the staff assignments.
@@ -318,4 +321,38 @@ export interface ShiftSummaryStore extends ShiftSummaryWriter {
  */
 export interface ShiftSummaryProjector {
   project(shift: Shift, baseSnapshot: Record<string, unknown>): Promise<Record<string, unknown>>;
+}
+
+export interface ShiftZeroStateCounts {
+  handovers: number;
+  sales: number;
+  customerTransactions: number;
+  ledgerEntries: number;
+  stockMovements: number;
+}
+
+export interface ShiftSetupSnapshot {
+  shiftTemplateId: string;
+  businessDate: string;
+  staffAssignments: {
+    userId: string;
+    duId: string;
+    openingFloat: number;
+  }[];
+  terminalLinks: {
+    terminalId: string;
+    duId: string | null;
+  }[];
+}
+
+/** Reads zero-state activity counts and setup snapshot for cancelling an empty Shift. */
+export interface CancelShiftStateReader {
+  countActivity(organizationId: string, shiftId: string): Promise<ShiftZeroStateCounts>;
+  loadSetupSnapshot(
+    organizationId: string,
+    shiftId: string,
+  ): Promise<{
+    staffAssignments: ShiftSetupSnapshot['staffAssignments'];
+    terminalLinks: ShiftSetupSnapshot['terminalLinks'];
+  }>;
 }

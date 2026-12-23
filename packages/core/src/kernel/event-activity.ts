@@ -251,6 +251,9 @@ export const EventActivityCatalog = {
   ]),
   [BusinessEvents.SHIFT_REOPENED]: warning(BusinessEvents.SHIFT_REOPENED, 'Shift reopened'),
   [BusinessEvents.SHIFT_LOCKED]: danger(BusinessEvents.SHIFT_LOCKED, 'Shift locked'),
+  [BusinessEvents.SHIFT_CANCELLED]: warning(BusinessEvents.SHIFT_CANCELLED, 'Shift cancelled', [
+    template('shift-cancelled.v1', 'Cancelled an empty shift: {reason}.', { reason: 'text' }),
+  ]),
   [BusinessEvents.ATTENDANT_ASSIGNED]: info(
     BusinessEvents.ATTENDANT_ASSIGNED,
     'Attendant assigned',
