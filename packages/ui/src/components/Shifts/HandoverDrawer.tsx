@@ -285,8 +285,6 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
   const [cashBreakdown, setCashBreakdown] = useState<CashBreakdown>(
     () => (existingHandover?.denominationCount as CashBreakdown | null) ?? {},
   );
-  // Starts open only when editing a handover that already has drops (#304).
-  const [hasDrops, setHasDrops] = useState(() => Number(existingHandover?.cashDrops) > 0);
   const [expenses, setExpenses] = useState(() => seedExpenses(existingHandover?.expenses));
   const preview = expensePreview(expenses);
   const {
@@ -1466,15 +1464,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
             className="flex flex-col gap-2 border-t border-border-soft pt-4"
             aria-label="Cash"
           >
-            <SectionHeader
-              title="Cash"
-              subtitle="Count includes the float"
-              trailing={
-                !hasDrops ? (
-                  <HandoverAddButton label="Add drop" onClick={() => setHasDrops(true)} />
-                ) : undefined
-              }
-            />
+            <SectionHeader title="Cash" subtitle="Count includes the float" />
             <div className="grid grid-cols-2 gap-3">
               <div className="flex min-w-0 flex-col gap-0.5">
                 <FieldLabel htmlFor="handover-cash">Cash handed over (₹)</FieldLabel>
@@ -1509,69 +1499,25 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
                 </div>
                 <FieldError message={errors.cashHandedOver?.message} />
               </div>
+              {/* Single scalar drop beside cash handed over until #589 tracks
+                  per-drop records separately. */}
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-[12px] font-medium text-ink-muted">Credit chits total</span>
-                <span
-                  className="flex h-9 items-center justify-end rounded-input border border-dashed border-border-strong bg-surface-alt px-3 font-mono text-[13px] text-ink-default"
-                  title="From the credit sales above"
-                >
-                  {formatMoney(creditTotal)}
+                <FieldLabel htmlFor="handover-cash-drops">Cash drops (₹)</FieldLabel>
+                <Input
+                  id="handover-cash-drops"
+                  type="number"
+                  step="any"
+                  min="0"
+                  placeholder="0"
+                  className="text-right font-mono"
+                  {...register('cashDrops')}
+                />
+                <span className="text-[12px] text-ink-muted">
+                  Taken mid-shift (e.g. to the safe)
                 </span>
-                <span className="text-[12px] text-ink-muted">From the credit sales above</span>
-              </div>
-            </div>
-            {/* Most handovers have no mid-shift drop, so the field sits behind
-                the header "+ Add drop" action (#304, #324). Removing it zeroes
-                the value so a hidden amount can never skew the variance. Drops
-                become their own records in #589. */}
-            {hasDrops && (
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center justify-between gap-3 rounded-card border border-border-soft bg-surface px-3 py-2">
-                  <div className="flex min-w-0 flex-col">
-                    <label
-                      htmlFor="handover-cash-drops"
-                      className="text-[13px] font-semibold text-ink-strong"
-                    >
-                      Cash drops (₹)
-                    </label>
-                    <span className="text-[12px] text-ink-muted">
-                      Taken from this pouch mid-shift (e.g. to the safe)
-                    </span>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <Input
-                      id="handover-cash-drops"
-                      inputSize="sm"
-                      type="number"
-                      step="any"
-                      min="0"
-                      placeholder="0"
-                      autoFocus={!existingHandover}
-                      className="w-28 text-right font-mono"
-                      {...register('cashDrops')}
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      iconOnly
-                      aria-label="Remove cash drop"
-                      title="Remove cash drop"
-                      onClick={() => {
-                        setHasDrops(false);
-                        setValue('cashDrops', '', {
-                          shouldValidate: true,
-                          shouldDirty: true,
-                        });
-                      }}
-                    >
-                      <Icon name="x" size="xs" />
-                    </Button>
-                  </div>
-                </div>
                 <FieldError message={errors.cashDrops?.message} />
               </div>
-            )}
+            </div>
           </section>
 
           <section className="flex flex-col gap-2" aria-label="Reconciliation">
