@@ -4,7 +4,8 @@
  * the figure an attendant sees before saving is the one the server records.
  *
  * The pouch holds the Opening Float plus the Drawer's cash sales, less what was
- * dropped. Cash sales are the expected total (metered fuel + merchandise cash)
+ * dropped or spent. Cash sales exclude discounts and internal consumption and are
+ * the portion of metered fuel + merchandise cash
  * not settled by card, UPI, credit or OMC card.
  */
 
@@ -25,6 +26,11 @@ export interface DrawerReconciliationInput {
   omcCardSales: number;
   cashHandedOver: number;
   cashDrops: number;
+  drawerExpenses?: number;
+  /** Rupee value of metered fuel own use only. Shelf stock never enters merchandiseCash. */
+  ownUse?: number;
+  /** Only discounts not already netted from the sale amount. */
+  discounts?: number;
 }
 
 export interface DrawerReconciliation {
@@ -50,13 +56,31 @@ export function reconcileDrawer(input: DrawerReconciliationInput): DrawerReconci
   const nonCash =
     input.cardHandedOver + input.upiHandedOver + input.creditSales + input.omcCardSales;
   const declaredTotal = input.cashHandedOver + nonCash;
-  const rawExpectedCash = input.openingFloat + expectedTotal - nonCash - input.cashDrops;
+  const cashSales = expectedTotal - nonCash - (input.discounts ?? 0) - (input.ownUse ?? 0);
+  const rawExpectedCash =
+    input.openingFloat + cashSales - input.cashDrops - (input.drawerExpenses ?? 0);
   return {
     expectedTotal,
     nonCash,
     declaredTotal,
-    cashSales: roundPaise(expectedTotal - nonCash),
+    cashSales: roundPaise(cashSales),
     expectedCash: roundPaise(rawExpectedCash),
     varianceAmount: roundPaise(input.cashHandedOver - rawExpectedCash),
   };
+}
+
+/**
+ * Recover a Drawer's cash sales from its stored reconciliation figures:
+ * `expectedCash = openingFloat + cashSales - cashDrops - drawerExpenses`,
+ * so `cashSales = expectedCash - openingFloat + cashDrops + drawerExpenses`.
+ */
+export function deriveDrawerCashSales(input: {
+  expectedCash: number;
+  openingFloat: number;
+  cashDrops: number;
+  drawerExpenseTotal?: number;
+}): number {
+  return roundPaise(
+    input.expectedCash - input.openingFloat + input.cashDrops + (input.drawerExpenseTotal ?? 0),
+  );
 }

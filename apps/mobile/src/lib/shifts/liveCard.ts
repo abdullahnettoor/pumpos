@@ -3,7 +3,12 @@
  * View-only: everything here is read from the server's own figures (handover
  * rows, reconciliation totals), never recomputed.
  */
-import { handoverStatus, isHandoverDue, type DuStatus as SharedDuStatus } from '@pump/shared';
+import {
+  dispenserLabel,
+  handoverStatus,
+  isHandoverDue,
+  type DuStatus as SharedDuStatus,
+} from '@pump/shared';
 import { businessDateLabel } from '../dates.js';
 import { elapsedLabel, sinceLabel } from '../home/live.js';
 import { num } from '../num.js';
@@ -58,7 +63,12 @@ export function deriveLiveShiftCard(
     const h = handovers.get(`${a.userId}:${a.duId}`);
     return {
       key: String(a.id ?? `${a.userId}:${a.duId}:${i}`),
-      duName: String(a.duName ?? a.duCode ?? 'DU'),
+      duName: String(
+        dispenserLabel({
+          duCode: typeof a.duCode === 'string' ? a.duCode : null,
+          duName: typeof a.duName === 'string' ? a.duName : null,
+        }) || 'DU',
+      ),
       attendant: String(a.userName ?? 'Attendant'),
       status: handoverStatus(Boolean(h), due),
       declared: h ? num(h.cashHandedOver) : null,

@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   useMyAssignment,
+  expensePreview,
+  seedExpenses,
   useProducts,
   useCustomers,
   useAllVehicles,
@@ -18,6 +20,7 @@ import { TONE_TEXT } from '../ui/index.js';
 import { num } from '../lib/num.js';
 import { CashCountSheet } from './CashCountSheet.js';
 import { CustomerSaleForm } from './handover/CustomerSaleForm.js';
+import { ExpensesForm } from './handover/ExpensesForm.js';
 import { NumberField } from './handover/Fields.js';
 import { CalculatorIcon } from './handover/icons.js';
 import {
@@ -35,6 +38,7 @@ import {
   cashStep,
   collectHandoverErrors,
   creditStep,
+  expensesStep,
   fieldErrorMap,
   fieldId,
   merchTotal,
@@ -74,6 +78,7 @@ const STEP_TITLE: Record<StepId, string> = {
   credit: 'Credit & fuel-card sales',
   terminals: 'Card / UPI',
   products: 'Products sold',
+  expenses: 'Expenses & own use',
   cash: 'Cash handed over',
 };
 
@@ -252,7 +257,8 @@ export const HandoverPanel: React.FC<{
     merchNonCash,
     merchRows,
   });
-  const formInvalid = errorList.length > 0;
+  const invalidExpenses = dus.some((du) => expensePreview(forms[du.duId].expenses).invalid);
+  const formInvalid = errorList.length > 0 || invalidExpenses;
 
   /** Echo what the server accepted back into the form, so the inputs read as saved. */
   const onHandoverAccepted = (du: AssignedDu, result: RecordHandoverResult) =>
@@ -262,6 +268,7 @@ export const HandoverPanel: React.FC<{
         ...(current[du.duId] ?? forms[du.duId]),
         cash: blankZero(result.handover.cashHandedOver),
         drops: blankZero(result.handover.cashDrops),
+        expenses: seedExpenses(result.expenses),
         aggregateCard: blankZero(result.handover.cardHandedOver),
         aggregateUpi: blankZero(result.handover.upiHandedOver),
         readings: Object.fromEntries(
@@ -439,6 +446,7 @@ export const HandoverPanel: React.FC<{
     ),
   );
 
+  if (invalidExpenses) failingSteps.push('Expenses & own use');
   const productsCard = (index: number) => (
     <StepCard
       index={index}
@@ -517,6 +525,7 @@ export const HandoverPanel: React.FC<{
         const reconciliation = reconciliations[du.duId];
         if (!form || !reconciliation) return null;
         const duProducts = duProductsFor(du);
+        const preview = expensePreview(form.expenses);
         const credit = creditByDu[du.duId] || [];
         const omc = omcByDu[du.duId] || [];
         const errors = fieldErrorMap(errorList, du.duId);
@@ -527,6 +536,7 @@ export const HandoverPanel: React.FC<{
         const readings = readingsStep(du, form);
         const credits = creditStep(credit, omc);
         const terminals = terminalsStep(du, form, aggregateNonCashAllowed);
+        const expensesState = expensesStep(form.expenses);
         const cash = cashStep(form, recorded);
         // Products are recorded once per person, so they sit in the set of the DU
         // whose Drawer counts their cash (#419); the others say where it went.
@@ -622,9 +632,24 @@ export const HandoverPanel: React.FC<{
             {/* 4 · Products sold (once per person) */}
             {hasProducts ? productsCard(4) : null}
 
-            {/* Last · Cash handed over */}
+            {/* 5 · Expenses & own use (drawer cash spending + internal stock) */}
             <StepCard
               index={hasProducts ? 5 : 4}
+              title={STEP_TITLE.expenses}
+              status={expensesState.status}
+              summary={expensesState.summary}
+            >
+              <ExpensesForm
+                value={form.expenses ?? seedExpenses()}
+                disabled={saving}
+                nozzles={du.nozzles}
+                onChange={(expenses) => editForm(du.duId, (f) => ({ ...f, expenses }))}
+              />
+            </StepCard>
+
+            {/* Last · Cash handed over */}
+            <StepCard
+              index={hasProducts ? 6 : 5}
               title={STEP_TITLE.cash}
               status={cash.status}
               summary={cash.summary}
@@ -650,12 +675,35 @@ export const HandoverPanel: React.FC<{
                 onChange={(v) => setDrops(du.duId, v)}
                 error={errors[fieldId.drops]}
               />
+              {preview.ownUse > 0 && (
+                <p className="text-xs text-text-muted">
+                  Own use (fuel) <span className="num">−{inr(preview.ownUse)}</span> · deducted from
+                  cash sales
+                </p>
+              )}
+              {preview.merchandise > 0 && (
+                <p className="text-xs text-text-muted">
+                  Product own use (non-cash) <span className="num">{inr(preview.merchandise)}</span>
+                </p>
+              )}
+              {preview.drawerExpenses > 0 && (
+                <p className="text-xs text-text-muted">
+                  Expenses paid from drawer{' '}
+                  <span className="num">−{inr(preview.drawerExpenses)}</span>
+                </p>
+              )}
               <p className="text-xs leading-relaxed text-text-muted">
                 Expected cash:{' '}
                 <b className="num font-medium text-text-high">{inr(reconciliation.expectedCash)}</b>{' '}
                 = float <span className="num">{inr(reconciliation.openingFloat)}</span> + cash sales{' '}
                 <span className="num">{inr(reconciliation.cashSales)}</span> − drops{' '}
                 <span className="num">{inr(reconciliation.cashDrops)}</span>
+                {preview.drawerExpenses > 0 && (
+                  <>
+                    {' '}
+                    − expenses <span className="num">{inr(preview.drawerExpenses)}</span>
+                  </>
+                )}
               </p>
               {productsCountedIn ? (
                 <p className="text-xs text-text-muted">

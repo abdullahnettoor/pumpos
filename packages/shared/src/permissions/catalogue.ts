@@ -88,6 +88,7 @@ const CATALOGUE = {
 
   // Shifts
   'shifts.open': def('Shifts', 'Open a shift', OMS, { requires: ['pages.shifts'] }),
+  'shifts.editActive': def('Shifts', 'Edit active shift setup', OM, { requires: ['pages.shifts'] }),
   'shifts.close': def('Shifts', 'Close a shift', OMS, { requires: ['pages.shifts'] }),
   'shifts.reopen': def('Shifts', 'Reopen a closed shift', OM, { requires: ['pages.shifts'] }),
   'shifts.closeDay': def('Shifts', 'Close / reopen a business day', OM, {

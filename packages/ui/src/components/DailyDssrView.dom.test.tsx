@@ -115,6 +115,17 @@ const view = (dailyDssr: unknown, role: Role | null = 'Owner') =>
   );
 
 describe('DailyDssrView (ADR 0005: sales-only)', () => {
+  it('shows the recorded own use and drawer expenses separately', () => {
+    view(
+      snapshotRow('2026-03-01', { ownUseVolume: 2.125, ownUseAmount: 250, drawerExpenseTotal: 45 }),
+    );
+    expect(screen.getByText('Own use').nextElementSibling?.textContent).toBe(
+      '2.125 L fuel · ₹250.00 fuel / stock',
+    );
+    expect(screen.getByText('Drawer expenses (Office)').nextElementSibling?.textContent).toBe(
+      '₹45.00',
+    );
+  });
   it('renders gross margin and ignores office keys left in old snapshots', () => {
     view({
       businessDate: '2026-03-01',

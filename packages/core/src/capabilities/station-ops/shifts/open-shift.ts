@@ -1,11 +1,5 @@
 import { z } from 'zod';
-import {
-  currentFuelPriceByProduct,
-  fuelsWithoutRate,
-  isValidBusinessDate,
-  noRateInEffectMessage,
-  resolveBusinessDate,
-} from '@pump/shared';
+import { isValidBusinessDate, resolveBusinessDate } from '@pump/shared';
 import {
   BusinessEvents,
   conflictError,
@@ -28,13 +22,13 @@ import type { BusinessDay, BusinessDayWriteRepository } from '../business-days/i
 import type { NozzleRepository } from '../../station-setup/nozzles/index.js';
 import type { FuelPriceRepository } from '../../station-setup/pricing/index.js';
 import type {
-  NozzleReading,
   NozzleReadingRepository,
   Shift,
   ShiftRepository,
   StaffAssignmentInput,
   TerminalLinkInput,
 } from './ports.js';
+import { prepareSeededNozzleReadings } from './seed-nozzle-readings.js';
 
 export interface OpenShiftCommand {
   stationId: string;
@@ -42,6 +36,8 @@ export interface OpenShiftCommand {
   /** Business day this shift anchors to (YYYY-MM-DD). Defaults to today. */
   businessDate?: string;
   staffAssignments?: StaffAssignmentInput[];
+  /** In-service dispensers explicitly turned off for this shift (#848). */
+  skippedDuIds?: string[];
   terminalLinks?: TerminalLinkInput[];
   initialReadings?: { nozzleId: string; openingReading: number }[];
 }
@@ -62,6 +58,7 @@ const schema = z.object({
       }),
     )
     .optional(),
+  skippedDuIds: z.array(z.string().min(1)).optional(),
   terminalLinks: z
     .array(z.object({ terminalId: z.string().min(1), duId: z.string().nullish() }))
     .optional(),
@@ -179,36 +176,60 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
     }
 
     /*
-     * Every dispenser in service needs somebody accountable for it.
+     * Every dispenser in service must be explicitly accounted for: either
+     * assigned to an attendant (active this shift) or listed in `skippedDuIds`
+     * (off this shift, e.g. low-traffic night shift, #848). This preserves the
+     * #258 protection against accidentally leaving a dispenser blank.
      *
-     * Checked here rather than only in the form because the form is not the
-     * only caller — the mobile client, an API caller and a replayed offline
-     * write all arrive here. And it has to be refused rather than warned
-     * about: nothing writes `shift_staff_assignments` after this point, so a
-     * dispenser opened with nobody on it can never be handed over, and the
-     * only way out is to close and re-open, discarding the opening readings
-     * (#258).
-     *
-     * The escape is the dispenser's own status: a pump nobody is working is a
-     * pump not in use. One attendant may cover several, so a short-staffed
-     * shift spreads rather than skips.
+     * At least 1 in-service dispenser must be active when the station has
+     * in-service dispensers. A dispenser cannot be both assigned and skipped,
+     * and every skipped dispenser must belong to this station and be in
+     * service.
      *
      * Read after `lockStation`, and used for BOTH this check and the nozzle
      * seeding below, so the two can never disagree about which pumps are
-     * running. The station lock does not cover `UpdateDispenser`, though, so a
-     * status flip landing inside this transaction could still be missed — the
-     * window is one transaction wide and the outcome is a shift that ran a
-     * pump for one period longer than intended, which the next open corrects.
+     * running.
      */
     const inServiceDuIds = new Set(
       await this.deps.dispensers.listInServiceIds(ctx.organizationId, cmd.stationId),
     );
     const assignedDuIds = new Set((cmd.staffAssignments ?? []).map((a) => a.duId));
-    const unattendedDuIds = [...inServiceDuIds].filter((duId) => !assignedDuIds.has(duId));
+    const skippedDuIds = unique(cmd.skippedDuIds ?? []);
+    const skippedDuIdSet = new Set(skippedDuIds);
+
+    const unknownSkippedDuIds = skippedDuIds.filter((duId) => !inServiceDuIds.has(duId));
+    if (unknownSkippedDuIds.length > 0) {
+      return err(
+        validationError('Skipped dispensers must be dispensers in service at this station', {
+          duIds: unknownSkippedDuIds,
+        }),
+      );
+    }
+
+    const overlappingDuIds = skippedDuIds.filter((duId) => assignedDuIds.has(duId));
+    if (overlappingDuIds.length > 0) {
+      return err(
+        validationError('A dispenser cannot be both assigned and skipped in the same shift', {
+          duIds: overlappingDuIds,
+        }),
+      );
+    }
+
+    const unattendedDuIds = [...inServiceDuIds].filter(
+      (duId) => !assignedDuIds.has(duId) && !skippedDuIdSet.has(duId),
+    );
     if (unattendedDuIds.length > 0) {
       return err(
         validationError('Every dispenser in service needs an attendant before the shift can open', {
           duIds: unattendedDuIds,
+        }),
+      );
+    }
+
+    if (inServiceDuIds.size > 0 && assignedDuIds.size === 0) {
+      return err(
+        validationError('At least one dispenser must be active to open a shift', {
+          skippedDuIds,
         }),
       );
     }
@@ -231,39 +252,36 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
     const now = ctx.clock.now();
     const nowIso = now.toISOString();
 
-    // The nozzles this shift reads: those of the dispensers in service.
+    // The nozzles this shift reads: only those on active (assigned) dispensers.
+    // Skipped DUs get no readings rows so the next shift that turns them back
+    // ON picks up their last prior closing reading cleanly (#848).
     const allNozzles = await this.deps.nozzles.listByStation(ctx.organizationId, cmd.stationId);
-    const nozzles = allNozzles.filter((n) => inServiceDuIds.has(n.duId));
+    const nozzles = allNozzles.filter((n) => assignedDuIds.has(n.duId));
 
-    // The rate each nozzle sells at for the whole shift: its fuel's price in
-    // effect now. A scheduled price, effective later, is not used (#619); the
-    // shift keeps its opening rate until it is closed.
-    const prices = await this.deps.fuelPrices.listByStation(
-      ctx.organizationId,
-      cmd.stationId,
-      nowIso,
-    );
-    const currentPrice = currentFuelPriceByProduct(prices, now);
-
-    /*
-     * A fuel with no rate in effect would sell at ₹0 for the whole shift, and
-     * every litre of it would read as the Attendant's surplus. Refused, before
-     * anything is written (#630). Only fuels on the nozzles above count: a
-     * fuel no running pump sells does not block the open.
-     */
-    const unrated = fuelsWithoutRate(nozzles, (productId) => currentPrice.has(productId));
-    if (unrated.length > 0) {
-      const names = await this.deps.fuels.findNames(ctx.organizationId, unrated);
-      // By name: the nozzle order is the database's, and the message should not vary.
-      const fuels = unrated
-        .map((id) => ({ id, name: names.get(id) ?? 'A fuel' }))
-        .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-      return err(
-        validationError(noRateInEffectMessage(fuels.map((f) => f.name)), {
-          productIds: fuels.map((f) => f.id),
-        }),
-      );
+    const initialByNozzle = new Map<string, number>();
+    for (const ir of cmd.initialReadings ?? []) {
+      initialByNozzle.set(ir.nozzleId, ir.openingReading);
     }
+
+    // Reserve shift id so seeded readings can be validated (incl. rate check, #630)
+    // before any Business Day or Shift rows are written.
+    const shiftId = ctx.ids.newId();
+    const readingsResult = await prepareSeededNozzleReadings({
+      organizationId: ctx.organizationId,
+      stationId: cmd.stationId,
+      shiftId,
+      nozzles,
+      now,
+      ids: ctx.ids,
+      initialReadings: initialByNozzle,
+      deps: {
+        nozzleReadings: this.deps.nozzleReadings,
+        fuelPrices: this.deps.fuelPrices,
+        fuels: this.deps.fuels,
+      },
+    });
+    if (!readingsResult.success) return readingsResult;
+    const readings = readingsResult.data;
 
     const events: DomainEvent[] = [];
 
@@ -334,7 +352,7 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
 
     // Create the shift.
     const shift: Shift = {
-      id: ctx.ids.newId(),
+      id: shiftId,
       organizationId: ctx.organizationId,
       stationId: cmd.stationId,
       businessDayId: businessDay.id,
@@ -360,31 +378,8 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
       await this.deps.shifts.addTerminalLinks(shift.id, cmd.terminalLinks);
     }
 
-    // Seed nozzle opening readings, for the dispensers actually in service.
-    if (nozzles.length > 0) {
-      const lastClosing = await this.deps.nozzleReadings.lastClosingByNozzleIds(
-        nozzles.map((n) => n.id),
-      );
-      const initialByNozzle = new Map<string, number>();
-      for (const ir of cmd.initialReadings ?? [])
-        initialByNozzle.set(ir.nozzleId, ir.openingReading);
-
-      const readings: NozzleReading[] = nozzles.map((n) => {
-        const opening =
-          lastClosing.get(n.id) ?? initialByNozzle.get(n.id) ?? Number(n.currentReading);
-        return {
-          id: ctx.ids.newId(),
-          shiftId: shift.id,
-          nozzleId: n.id,
-          openingReading: String(opening),
-          closingReading: String(opening),
-          volumeSold: '0',
-          testingVolume: '0',
-          // Every fuel here has a rate in effect: checked above.
-          unitPrice: currentPrice.get(n.productId)!.price,
-          createdAt: nowIso,
-        };
-      });
+    // Seed nozzle opening readings, for the active (assigned) dispensers.
+    if (readings.length > 0) {
       await this.deps.nozzleReadings.saveMany(readings);
     }
 
@@ -404,6 +399,7 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
             duId: a.duId,
             openingFloat: a.openingFloat,
           })),
+          skippedDuIds,
         },
         presentation: {
           templateId: 'shift-opened.v2',

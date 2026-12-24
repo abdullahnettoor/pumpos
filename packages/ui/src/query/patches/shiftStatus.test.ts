@@ -5,11 +5,39 @@ import {
   withAcceptedHandover,
   withCustomerSale,
   withoutCustomerSale,
+  withUpdatedOpenShiftSetup,
   type CustomerSaleEntry,
   type ShiftStatusSlice,
 } from './shiftStatus.js';
 
 describe('withAcceptedHandover', () => {
+  it('replaces staged expenses with the accepted lines and read-format totals', () => {
+    const expenses = [
+      {
+        id: 'e',
+        categoryId: 'c',
+        mode: 'CASH_DRAWER' as const,
+        amount: 25,
+        note: null,
+        vehicleNumber: null,
+        unitPrice: null,
+        nozzleId: null,
+        productId: null,
+        quantity: null,
+        postedExpenseId: null,
+      },
+    ];
+    const after = withAcceptedHandover(cachedStatus(), {
+      ...ravisHandover,
+      expenses,
+      drawerExpenseTotal: 25,
+    });
+    expect(after.activeShift.handovers.find((h) => h.userId === 'u-ravi')).toMatchObject({
+      expenses,
+      drawerExpenseTotal: '25',
+      ownUseTotal: '0',
+    });
+  });
   it('records the Drawer from the answer: handover row, readings and reconciliation row', () => {
     const before = cachedStatus();
     const after = withAcceptedHandover(before, ravisHandover);
@@ -46,6 +74,8 @@ describe('withAcceptedHandover', () => {
       openingFloat: 500,
       cashSales: null,
       cashDrops: 0,
+      drawerExpenseTotal: 0,
+      ownUseTotal: 0,
       expectedCash: 10750,
       cashHandedOver: 10700,
       variance: -50,
@@ -115,6 +145,64 @@ describe('withAcceptedHandover', () => {
     expect(withAcceptedHandover(before, other)).toBe(before);
     const idle: ShiftStatusSlice = { activeShift: null };
     expect(withAcceptedHandover(idle, ravisHandover)).toBe(idle);
+  });
+});
+
+describe('withUpdatedOpenShiftSetup', () => {
+  it('patches openingFloat, attendantId + label, terminalLinks, and recalculated handovers', () => {
+    const before = {
+      ...cachedStatus(),
+      activeShift: {
+        ...cachedStatus().activeShift,
+        terminalLinks: [
+          { id: 'tl-1', terminalId: 't-1', duId: 'du-1', label: 'POS A' },
+          { id: 'tl-2', terminalId: 't-2', duId: null, label: 'POS B' },
+        ],
+      },
+    };
+    const after = withUpdatedOpenShiftSetup(
+      before,
+      {
+        shiftId: before.activeShift.id,
+        isZeroState: false,
+        reason: 'Fixed extra zero typo',
+        staffAssignments: [
+          { duId: 'du-1', userId: 'u-meena', openingFloat: 2000 },
+          { duId: 'du-2', userId: 'u-ravi', openingFloat: 1000 },
+        ],
+        terminalLinks: [
+          { terminalId: 't-1', duId: null },
+          { terminalId: 't-2', duId: 'du-2' },
+        ],
+        recalculatedHandovers: [
+          {
+            id: 'h-2',
+            openingFloat: '1000',
+            expectedCash: '13614',
+            varianceAmount: '-614',
+          },
+        ],
+        reattributedCounts: { handovers: 0, sales: 0, customerTransactions: 0 },
+      },
+      { staffNames: new Map([['u-meena', 'Meena']]) },
+    );
+
+    expect(after.activeShift.staffAssignments[0]).toMatchObject({
+      duId: 'du-1',
+      userId: 'u-meena',
+      userName: 'Meena',
+      openingFloat: '2000',
+    });
+    expect(after.activeShift.terminalLinks).toEqual([
+      { id: 'tl-1', terminalId: 't-1', duId: null, label: 'POS A' },
+      { id: 'tl-2', terminalId: 't-2', duId: 'du-2', label: 'POS B' },
+    ]);
+    expect(after.activeShift.handovers[0]).toMatchObject({
+      id: 'h-2',
+      openingFloat: '1000',
+      expectedCash: '13614',
+      varianceAmount: '-614',
+    });
   });
 });
 
@@ -188,5 +276,34 @@ describe('withCustomerSale / withoutCustomerSale', () => {
     const after = withoutCustomerSale(withSale, 'shift-1', 'ct-1');
     expect(after.activeShift.staffAssignments[0].creditSales).toEqual([]);
     expect(withoutCustomerSale(after, 'shift-1', 'ct-1')).toBe(after);
+  });
+});
+
+describe('withUpdatedOpenShiftSetup (#848)', () => {
+  it('adds newly activated DUs and removes deactivated DUs immediately', () => {
+    const before = cachedStatus();
+    const after = withUpdatedOpenShiftSetup(
+      before,
+      {
+        shiftId: 'shift-1',
+        isZeroState: true,
+        reason: null,
+        staffAssignments: [
+          { duId: 'du-1', userId: 'u-ravi', openingFloat: 2000 },
+          { duId: 'du-3', userId: 'u-meena', openingFloat: 500 },
+        ],
+        terminalLinks: [],
+        recalculatedHandovers: [],
+        reattributedCounts: { handovers: 0, sales: 0, customerTransactions: 0 },
+      },
+      { staffNames: new Map([['u-meena', 'Meena']]) },
+    );
+    expect(after.activeShift.staffAssignments.map((a: any) => a.duId)).toEqual(['du-1', 'du-3']);
+    expect(after.activeShift.staffAssignments[1]).toMatchObject({
+      duId: 'du-3',
+      userId: 'u-meena',
+      openingFloat: '500',
+      userName: 'Meena',
+    });
   });
 });

@@ -1,5 +1,6 @@
-import { and, eq, getTableColumns, gte, inArray, desc, or, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, gte, inArray, desc, ne, or, sql } from 'drizzle-orm';
 import { schema, type DbClient, type DbExecutor } from '@pump/db';
+import { readShiftActivityCounts } from './shift-activity-sql.js';
 import type {
   BusinessDay,
   BusinessDayRepository,
@@ -14,6 +15,9 @@ import type {
   ShiftWriteGateReader,
   ShiftWriteGateRows,
   ShiftWriteLockTarget,
+  CancelShiftStateReader,
+  ShiftActivityCounts,
+  CancelledShiftSetupSnapshot,
   StaffAssignmentInput,
   TerminalLinkInput,
   NozzleReading,
@@ -34,7 +38,9 @@ import type {
   FuelNameReader,
 } from '@pump/core';
 import { rowJson, tsIso } from '../sql-json.js';
+import { businessDateSettings, type HandoverExpenseInput } from '@pump/shared';
 import {
+  handoverExpensesJson,
   assembleReconTotals,
   creditSaleLinesJson,
   reconTotalsJson,
@@ -295,7 +301,13 @@ const shiftColumns = {
 };
 type ShiftRow = typeof schema.shifts.$inferSelect & { openingCash: string };
 
-type ShiftTimestamps = 'openedAt' | 'closedAt' | 'lockedAt' | 'createdAt' | 'updatedAt';
+type ShiftTimestamps =
+  | 'openedAt'
+  | 'closedAt'
+  | 'lockedAt'
+  | 'cancelledAt'
+  | 'createdAt'
+  | 'updatedAt';
 type GatedShiftRow = Timestamped<typeof schema.shifts.$inferSelect, ShiftTimestamps>;
 
 function toGatedShift(r: GatedShiftRow): GatedShift {
@@ -311,6 +323,9 @@ function toGatedShift(r: GatedShiftRow): GatedShift {
     closedBy: r.closedBy,
     closedAt: isoOrNull(r.closedAt),
     lockedAt: isoOrNull(r.lockedAt),
+    cancelledAt: isoOrNull(r.cancelledAt),
+    cancelledBy: r.cancelledBy ?? null,
+    cancelReason: r.cancelReason ?? null,
     closingCash: r.closingCash,
     denominationCount: r.denominationCount,
     createdAt: isoOf(r.createdAt),
@@ -455,6 +470,9 @@ export class DrizzleShiftRepository implements ShiftRepository {
         closedBy: s.closedBy,
         closedAt: s.closedAt ? new Date(s.closedAt) : null,
         lockedAt: s.lockedAt ? new Date(s.lockedAt) : null,
+        cancelledAt: s.cancelledAt ? new Date(s.cancelledAt) : null,
+        cancelledBy: s.cancelledBy ?? null,
+        cancelReason: s.cancelReason ?? null,
         closingCash: s.closingCash,
         denominationCount: s.denominationCount,
         createdAt: new Date(s.createdAt),
@@ -468,6 +486,9 @@ export class DrizzleShiftRepository implements ShiftRepository {
           closedBy: s.closedBy,
           closedAt: s.closedAt ? new Date(s.closedAt) : null,
           lockedAt: s.lockedAt ? new Date(s.lockedAt) : null,
+          cancelledAt: s.cancelledAt ? new Date(s.cancelledAt) : null,
+          cancelledBy: s.cancelledBy ?? null,
+          cancelReason: s.cancelReason ?? null,
           closingCash: s.closingCash,
           denominationCount: s.denominationCount,
           updatedAt: new Date(s.updatedAt),
@@ -523,13 +544,26 @@ export class DrizzleNozzleReadingRepository implements NozzleReadingRepository {
       createdAt: r.createdAt.toISOString(),
     };
   }
-  async lastClosingByNozzleIds(nozzleIds: string[]): Promise<Map<string, number>> {
+  async lastClosingByNozzleIds(
+    nozzleIds: string[],
+    organizationId?: string,
+  ): Promise<Map<string, number>> {
     const m = new Map<string, number>();
     if (nozzleIds.length === 0) return m;
     const rows = await this.db
-      .select()
+      .select({
+        nozzleId: schema.nozzleReadings.nozzleId,
+        closingReading: schema.nozzleReadings.closingReading,
+      })
       .from(schema.nozzleReadings)
-      .where(inArray(schema.nozzleReadings.nozzleId, nozzleIds))
+      .innerJoin(schema.shifts, eq(schema.nozzleReadings.shiftId, schema.shifts.id))
+      .where(
+        and(
+          inArray(schema.nozzleReadings.nozzleId, nozzleIds),
+          organizationId ? eq(schema.shifts.organizationId, organizationId) : undefined,
+          ne(schema.shifts.status, 'CANCELLED'),
+        ),
+      )
       .orderBy(desc(schema.nozzleReadings.createdAt));
     for (const r of rows) {
       if (!m.has(r.nozzleId)) m.set(r.nozzleId, Number(r.closingReading));
@@ -581,7 +615,11 @@ export class DrizzleHandoverContextReader implements HandoverContextReader {
     shiftId: string,
     attendantId: string,
     duId: string,
+    expenses?: HandoverExpenseInput[],
   ): Promise<HandoverContext> {
+    const products =
+      expenses?.flatMap((e) => (e.mode === 'STOCK_OWN_USE' && e.productId ? [e.productId] : [])) ??
+      [];
     // ONE statement for the whole handover context (#231): the previous eight
     // Promise.all selects were serialized on the wire by the max:1 driver —
     // eight round-trips inside the handover transaction.
@@ -595,6 +633,9 @@ export class DrizzleHandoverContextReader implements HandoverContextReader {
             'status', u.status)
           FROM users u
           WHERE u.id = ${attendantId} AND u.organization_id = ${organizationId}) AS attendant,
+        ${handoverExpensesJson(organizationId, stationId, shiftId, sql`he.du_id=${duId} AND he.attendant_id=${attendantId}`)} AS expenses,
+        ${expenses?.length ? sql`(SELECT jsonb_agg(id) FROM expense_categories WHERE organization_id=${organizationId} AND id IN ${expenses.map((e) => e.categoryId)})` : sql`NULL`} AS categories,
+        ${products.length ? sql`(SELECT jsonb_object_agg(id,selling_price) FROM products WHERE organization_id=${organizationId} AND id IN ${products} AND is_active AND stock_tracked AND inventory_type='ITEM' AND product_type<>'FUEL')` : sql`NULL`} AS merchandise_prices,
         (SELECT jsonb_build_object(
             'id', d.id,
             'organizationId', d.organization_id,
@@ -620,6 +661,7 @@ export class DrizzleHandoverContextReader implements HandoverContextReader {
               'id', nr.id,
               'shiftId', nr.shift_id,
               'nozzleId', nr.nozzle_id,
+              'productId', nz.product_id,
               'openingReading', nr.opening_reading::text,
               'closingReading', nr.closing_reading::text,
               'volumeSold', nr.volume_sold::text,
@@ -699,6 +741,9 @@ export class DrizzleHandoverContextReader implements HandoverContextReader {
 
     return {
       attendant: (row.attendant as HandoverContext['attendant']) ?? null,
+      expenses: row.expenses ?? [],
+      expenseCategoryIds: row.categories ?? [],
+      merchandisePrices: row.merchandise_prices ?? {},
       dispenser: (row.dispenser as HandoverContext['dispenser']) ?? null,
       assigned: Boolean(row.assigned),
       openingFloat: Number(row.opening_float ?? 0),
@@ -724,7 +769,11 @@ export class DrizzleHandoverContextReader implements HandoverContextReader {
 export class DrizzleHandoverRepository implements HandoverRepository {
   constructor(private readonly db: DbExecutor) {}
 
-  async replaceCurrent(handover: AttendantHandover, terminalEntries: HandoverTerminalEntry[]) {
+  async replaceCurrent(
+    handover: AttendantHandover,
+    terminalEntries: HandoverTerminalEntry[],
+    expenseActorId?: string,
+  ) {
     await this.db.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`${handover.organizationId}:${handover.stationId}:${handover.shiftId}:${handover.attendantId}:${handover.duId}`}, 0))`,
     );
@@ -735,7 +784,7 @@ export class DrizzleHandoverRepository implements HandoverRepository {
         id, organization_id, station_id, shift_id, user_id, du_id,
         cash_handed_over, card_handed_over, upi_handed_over, credit_handed_over,
         testing_volume, expected_sales, opening_float, cash_drops, expected_cash,
-        variance_amount, denomination_count, created_at
+        drawer_expense_total, own_use_total, variance_amount, denomination_count, created_at
       ) VALUES (
         ${handover.id}, ${handover.organizationId}, ${handover.stationId},
         ${handover.shiftId}, ${handover.attendantId}, ${handover.duId},
@@ -743,7 +792,8 @@ export class DrizzleHandoverRepository implements HandoverRepository {
         ${handover.upiHandedOver}::numeric, ${handover.creditHandedOver}::numeric,
         ${handover.testingVolume}::numeric, ${handover.expectedSales}::numeric,
         ${handover.openingFloat}::numeric, ${handover.cashDrops}::numeric,
-        ${handover.expectedCash}::numeric, ${handover.varianceAmount}::numeric,
+        ${handover.expectedCash}::numeric, ${handover.drawerExpenseTotal ?? 0},
+        ${handover.ownUseTotal ?? 0}, ${handover.varianceAmount}::numeric,
         ${handover.denominationCount ? JSON.stringify(handover.denominationCount) : null}::jsonb,
         ${handover.createdAt}::timestamp
       )
@@ -757,6 +807,8 @@ export class DrizzleHandoverRepository implements HandoverRepository {
         expected_sales = EXCLUDED.expected_sales,
         opening_float = EXCLUDED.opening_float,
         cash_drops = EXCLUDED.cash_drops,
+        drawer_expense_total = EXCLUDED.drawer_expense_total,
+        own_use_total = EXCLUDED.own_use_total,
         expected_cash = EXCLUDED.expected_cash,
         variance_amount = EXCLUDED.variance_amount,
         denomination_count = EXCLUDED.denomination_count,
@@ -827,7 +879,39 @@ export class DrizzleHandoverRepository implements HandoverRepository {
         );
     }
 
+    if (expenseActorId) {
+      const t = schema.handoverExpenses;
+      if (row.replaced)
+        await this.db
+          .delete(t)
+          .where(
+            and(
+              eq(t.organizationId, handover.organizationId),
+              eq(t.stationId, handover.stationId),
+              eq(t.handoverId, row.id),
+            ),
+          );
+      if (handover.expenses?.length)
+        await this.db.insert(t).values(
+          handover.expenses.map((e) => ({
+            ...e,
+            organizationId: handover.organizationId,
+            stationId: handover.stationId,
+            shiftId: handover.shiftId,
+            handoverId: row.id,
+            duId: handover.duId,
+            attendantId: handover.attendantId,
+            createdBy: expenseActorId,
+            amount: String(e.amount),
+            quantity: e.quantity?.toString() ?? null,
+            unitPrice: e.unitPrice?.toString() ?? null,
+          })),
+        );
+    }
     const saved: AttendantHandover = {
+      expenses: handover.expenses,
+      drawerExpenseTotal: handover.drawerExpenseTotal,
+      ownUseTotal: handover.ownUseTotal,
       id: row.id,
       organizationId: row.organizationId,
       stationId: row.stationId,
@@ -891,10 +975,12 @@ export class DrizzleCloseShiftContextReader implements CloseShiftContextReader {
   async load(organizationId: string, shiftId: string): Promise<CloseShiftContext> {
     const [row] = (await this.db.execute(sql`
       WITH locked_shift AS (
-        SELECT * FROM shifts WHERE id = ${shiftId} FOR UPDATE
+        SELECT * FROM shifts WHERE id = ${shiftId} AND organization_id=${organizationId} FOR UPDATE
       )
       SELECT
         (SELECT ${rowJson(schema.shifts, 's')} FROM locked_shift s) AS shift,
+        (SELECT settings FROM stations WHERE organization_id=${organizationId} AND id=(SELECT station_id FROM locked_shift)) AS station_settings,
+        ${handoverExpensesJson(organizationId, sql`(SELECT station_id FROM locked_shift)`, shiftId)} AS expenses,
         COALESCE((SELECT jsonb_agg(${rowJson(schema.nozzleReadings, 'nr')} ORDER BY nr.created_at, nr.id)
           FROM nozzle_readings nr WHERE nr.shift_id = ${shiftId}), '[]'::jsonb) AS readings,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -908,10 +994,73 @@ export class DrizzleCloseShiftContextReader implements CloseShiftContextReader {
 
     return {
       shift: (row.shift as CloseShiftContext['shift']) ?? null,
+      // Read settings.timezone inline to preserve the single-query close read (#229).
+      timeZone: businessDateSettings(row.station_settings).timeZone,
+      expenses: row.expenses ?? [],
       readings: (row.readings as CloseShiftContext['readings']) ?? [],
       nozzles: (row.nozzles as CloseShiftContext['nozzles']) ?? [],
       totals: assembleReconTotals(row.recon ?? {}),
       creditSales: ((row.credit_sales as CreditSaleLineRow[]) ?? []).map(toCreditSaleRecord),
+    };
+  }
+}
+
+// ---------------- Cancel Empty Shift ----------------
+export class DrizzleCancelShiftStateReader implements CancelShiftStateReader {
+  constructor(private readonly db: DbExecutor) {}
+
+  async countActivity(
+    organizationId: string,
+    stationId: string,
+    shiftId: string,
+  ): Promise<ShiftActivityCounts> {
+    return readShiftActivityCounts(this.db, organizationId, stationId, shiftId);
+  }
+
+  async loadSetupSnapshot(
+    organizationId: string,
+    shiftId: string,
+  ): Promise<{
+    staffAssignments: CancelledShiftSetupSnapshot['staffAssignments'];
+    terminalLinks: CancelledShiftSetupSnapshot['terminalLinks'];
+  }> {
+    const [row] = (await this.db.execute(sql`
+      SELECT
+        COALESCE((
+          SELECT jsonb_agg(jsonb_build_object(
+            'userId', sa.user_id,
+            'duId', sa.du_id,
+            'openingFloat', sa.opening_float::float8
+          ) ORDER BY sa.assigned_at, sa.id)
+          FROM shift_staff_assignments sa
+          JOIN shifts sh ON sh.id = sa.shift_id
+          WHERE sh.organization_id = ${organizationId} AND sa.shift_id = ${shiftId}
+        ), '[]'::jsonb) AS staff_assignments,
+        COALESCE((
+          SELECT jsonb_agg(jsonb_build_object(
+            'terminalId', tl.terminal_id,
+            'duId', tl.du_id
+          ) ORDER BY tl.assigned_at, tl.id)
+          FROM shift_terminal_links tl
+          JOIN shifts sh ON sh.id = tl.shift_id
+          WHERE sh.organization_id = ${organizationId} AND tl.shift_id = ${shiftId}
+        ), '[]'::jsonb) AS terminal_links
+    `)) as unknown as [Record<string, unknown> | undefined];
+
+    const staffRaw =
+      (row?.staff_assignments as CancelledShiftSetupSnapshot['staffAssignments']) ?? [];
+    const terminalsRaw =
+      (row?.terminal_links as CancelledShiftSetupSnapshot['terminalLinks']) ?? [];
+    return {
+      staffAssignments: staffRaw.map((a) => ({
+        userId: a.userId,
+        duId: a.duId,
+        openingFloat: Number(a.openingFloat ?? 0),
+      })),
+      terminalLinks: terminalsRaw.map((t) => ({
+        terminalId: t.terminalId,
+        duId: t.duId ?? null,
+      })),
     };
   }
 }

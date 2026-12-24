@@ -46,6 +46,21 @@ describe('deriveShiftVariance', () => {
     expect(deriveShiftVariance({}).headline).toBe(0);
   });
 
+  it('prefers duCode over duName, backfilling from handovers on legacy snapshots', () => {
+    const v = deriveShiftVariance({
+      cashVarianceModel: 2,
+      attendantVariance: -120,
+      officeCountVariance: 0,
+      handovers: [{ duId: 'd1', duCode: 'DU-1' }],
+      drawers: [
+        { duId: 'd1', duName: 'Dispenser 1', variance: -120 },
+        { duId: 'd2', duCode: 'DU-2', duName: 'Dispenser 2', variance: 0 },
+      ],
+    });
+    expect(v.drawersOff).toEqual([{ name: 'DU-1', variance: -120 }]);
+    expect(v.headlineNote).toBe('DU-1 short');
+  });
+
   it('treats sub-paisa noise as balanced', () => {
     expect(deriveShiftVariance({ cashVariance: 0.001 }).headlineNote).toBe('Balanced');
   });

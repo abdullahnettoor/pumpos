@@ -58,8 +58,10 @@ describe('useInvalidateOperational', () => {
     );
   });
 
-  it('refreshes the Expense Report', () => {
-    expect(invalidatedKeysAfterOperationalWrite()).toContain(queryKeys.expenseReportPrefix()[0]);
+  it('refreshes both Office Expenses and the Expense Report after shift close', () => {
+    const keys = invalidatedKeysAfterOperationalWrite();
+    expect(keys).toContain(queryKeys.expenses()[0]);
+    expect(keys).toContain(queryKeys.expenseReportPrefix()[0]);
   });
 
   it('refreshes the Income Report', () => {

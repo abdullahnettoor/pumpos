@@ -1,4 +1,11 @@
-import { compareNatural, dispenserLabel, productCashOwner, reconcileDrawer } from '@pump/shared';
+import {
+  compareNatural,
+  deriveDrawerCashSales,
+  dispenserLabel,
+  num,
+  productCashOwner,
+  reconcileDrawer,
+} from '@pump/shared';
 
 // ── Nozzle readings ─────────────────────────────────────────────────────────
 
@@ -43,11 +50,6 @@ export interface HandoverNozzles {
   /** Litres metered and not testing, per fuel product (credit lines may not exceed it). */
   meteredByProduct: Map<string, number>;
 }
-
-const num = (v: unknown) => {
-  const x = Number(v ?? 0);
-  return Number.isFinite(x) ? x : 0;
-};
 
 /**
  * The Handover's nozzle figures, as the drawer computed them before the
@@ -111,10 +113,7 @@ export function handoverNozzles(
  * round 2); a figure shown alone is rounded by its money format.
  */
 export const sumAmounts = (lines: { amount?: number | string | null }[]): number =>
-  lines.reduce((s, l) => {
-    const n = Number(l.amount ?? 0);
-    return Number.isFinite(n) ? s + n : s;
-  }, 0);
+  lines.reduce((s, l) => s + num(l.amount), 0);
 
 /** The drawer's form, as the reconciliation reads it. */
 export interface HandoverReconFormInput {
@@ -137,11 +136,6 @@ export interface HandoverReconFormInput {
   openingFloat: number;
 }
 
-const amount = (v: unknown) => {
-  const n = Number(v ?? 0);
-  return Number.isFinite(n) ? n : 0;
-};
-
 /**
  * The drawer's form mapped to the reconciliation's inputs, the way the save
  * payload carries them: card / UPI from the DU's terminal batches (or the
@@ -153,22 +147,22 @@ export function handoverReconInput(f: HandoverReconFormInput): HandoverReconInpu
   terminalUpi: number;
 } {
   const terminalCard = sumAmounts(
-    f.terminals.map((t) => ({ amount: amount(f.values.terminalCard?.[t.terminalId]) })),
+    f.terminals.map((t) => ({ amount: num(f.values.terminalCard?.[t.terminalId]) })),
   );
   const terminalUpi = sumAmounts(
-    f.terminals.map((t) => ({ amount: amount(f.values.terminalUpi?.[t.terminalId]) })),
+    f.terminals.map((t) => ({ amount: num(f.values.terminalUpi?.[t.terminalId]) })),
   );
   const has = f.terminals.length > 0;
   return {
     fuelSales: f.fuelSales,
     productCash: f.productCash,
-    card: has ? terminalCard : f.aggregateAllowed ? amount(f.values.cardHandedOver) : 0,
-    upi: has ? terminalUpi : f.aggregateAllowed ? amount(f.values.upiHandedOver) : 0,
+    card: has ? terminalCard : f.aggregateAllowed ? num(f.values.cardHandedOver) : 0,
+    upi: has ? terminalUpi : f.aggregateAllowed ? num(f.values.upiHandedOver) : 0,
     credit: sumAmounts(f.creditLines),
     omc: sumAmounts(f.omcLines),
     openingFloat: f.openingFloat,
-    drops: amount(f.values.cashDrops),
-    declaredCash: amount(f.values.cashHandedOver),
+    drops: num(f.values.cashDrops),
+    declaredCash: num(f.values.cashHandedOver),
     terminalCard,
     terminalUpi,
   };
@@ -209,6 +203,8 @@ export interface HandoverRecon {
 }
 
 export interface HandoverReconInput {
+  ownUse?: number;
+  drawerExpenses?: number;
   fuelSales: number;
   productCash: number;
   card: number;
@@ -234,6 +230,8 @@ export function handoverRecon(i: HandoverReconInput): HandoverRecon {
     omcCardSales: i.omc,
     cashHandedOver: i.declaredCash,
     cashDrops: i.drops,
+    ownUse: i.ownUse,
+    drawerExpenses: i.drawerExpenses,
   });
   return {
     source: 'preview',
@@ -255,6 +253,7 @@ export function handoverRecon(i: HandoverReconInput): HandoverRecon {
 
 /** The slice of the server's accepted Handover the reconciliation reads. */
 export interface AcceptedHandover {
+  drawerExpenseTotal?: number;
   handover: {
     cashHandedOver: string | number;
     cardHandedOver: string | number;
@@ -273,18 +272,22 @@ export interface AcceptedHandover {
 
 /** The server's figures, laid out as the same lines (cash sales is what makes them add up). */
 export function acceptedHandoverRecon(a: AcceptedHandover): HandoverRecon {
-  const n = (v: string | number) => Number(v) || 0;
   return {
     source: 'accepted',
     fuelSales: paise(a.expectedFuelSales),
     productCash: paise(a.merchandiseCash),
-    cardUpi: paise(n(a.handover.cardHandedOver) + n(a.handover.upiHandedOver)),
+    cardUpi: paise(num(a.handover.cardHandedOver) + num(a.handover.upiHandedOver)),
     creditOmc: paise(a.creditSales + a.omcCardSales),
-    cashSales: paise(a.expectedCash - a.openingFloat + a.cashDrops),
+    cashSales: deriveDrawerCashSales({
+      expectedCash: a.expectedCash,
+      openingFloat: a.openingFloat,
+      cashDrops: a.cashDrops,
+      drawerExpenseTotal: a.drawerExpenseTotal,
+    }),
     openingFloat: paise(a.openingFloat),
     drops: paise(a.cashDrops),
     expected: paise(a.expectedCash),
-    declaredCash: paise(n(a.handover.cashHandedOver)),
+    declaredCash: paise(num(a.handover.cashHandedOver)),
     declaredTotal: paise(a.declaredTotal),
     variance: paise(a.varianceAmount),
   };

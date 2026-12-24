@@ -162,6 +162,7 @@ export class DrizzleInsightsSalesReader implements InsightsSalesReader {
         FROM closed_days cd
         JOIN shifts s
           ON s.business_day_id = cd.id AND s.organization_id = ${org} AND s.station_id = ${st}
+         AND s.status IN ('CLOSED', 'LOCKED')
         JOIN shift_summaries ss ON ss.shift_id = s.id
         LEFT JOIN shift_templates t ON t.id = s.shift_template_id
         GROUP BY s.shift_template_id, t.name

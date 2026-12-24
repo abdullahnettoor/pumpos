@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isBalancedVariance, varianceReasonSchema } from '@pump/shared';
+import { dispenserLabel, isBalancedVariance, varianceReasonSchema } from '@pump/shared';
 import type { PendingTankDipWorkflow } from '../../query/stockCountMutation.js';
 import type { ShiftCloseStep } from '../../nav-intent/routes.js';
 import { toPaise } from '../../utils/ledgerWindow.js';
@@ -352,6 +352,7 @@ export interface CloseDrawerInput {
   attendantId: string;
   attendantName: string | null;
   duId?: string;
+  duCode?: string | null;
   duName: string | null;
   openingFloat: Num;
   cashSales: Num | null;
@@ -403,7 +404,7 @@ export function closeDrawerRows(input: {
     input.drawers.length > 0
       ? input.drawers.map((d) => {
           const assignment = assignmentOf(d.attendantId, d.duId);
-          const du = assignment ? duText(assignment) : d.duName || '';
+          const du = assignment ? duText(assignment) : dispenserLabel(d) || '';
           const pending = d.cashHandedOver == null;
           return {
             key: DRAWER_KEY(d.attendantId, d.duId ?? ''),
@@ -544,7 +545,7 @@ export function closeWarnings(input: {
   for (const sa of input.assignments) {
     if (!input.handovers.some((h) => h.userId === sa.userId && h.duId === sa.duId)) {
       warnings.push(
-        `Handover not recorded for attendant ${sa.userName} on dispenser ${sa.duName || 'DU'}.`,
+        `Handover not recorded for attendant ${sa.userName} on dispenser ${dispenserLabel(sa) || 'DU'}.`,
       );
     }
   }

@@ -284,6 +284,128 @@ describe('two-level cash variance (#287)', () => {
 });
 
 describe('CloseShift', () => {
+  it('recovers drawer spending, posts a linked Office expense and splits fuel without posting own use to cash', async () => {
+    const shift = openShiftRow();
+    const stock = new StockWriter();
+    const store = new InMemoryEventStore();
+    const paid = {
+      id: 'paid',
+      mode: 'CASH_DRAWER' as const,
+      categoryId: 'tea',
+      amount: 50,
+      note: 'Tea',
+      postedExpenseId: null,
+      productId: null,
+      quantity: null,
+      nozzleId: null,
+      unitPrice: null,
+      vehicleNumber: null,
+    };
+    const fuel = {
+      ...paid,
+      id: 'fuel',
+      mode: 'STOCK_OWN_USE' as const,
+      productId: 'pet',
+      nozzleId: 'n1',
+      quantity: 2,
+      unitPrice: 100,
+      amount: 200,
+    };
+    const oil = { ...fuel, id: 'oil', productId: 'oil', nozzleId: null, quantity: 1, amount: 100 };
+    const saved: unknown[] = [];
+    const linked: unknown[] = [];
+    const result = await new CloseShift({
+      context: {
+        async load() {
+          return {
+            shift,
+            readings: [{ ...reading(), volumeSold: '10', testingVolume: '1' }],
+            nozzles: [nozzle()],
+            creditSales: [],
+            expenses: [paid, fuel, oil],
+            totals: { ...emptyTotals, cashSales: 550, drawerExpenseTotal: 50 },
+          };
+        },
+      },
+      shifts: new ShiftRepo([shift]),
+      nozzleReadings: new ReadingRepo([]),
+      stockMovements: stock,
+      summaries: new SummaryWriter(),
+      events: new InProcessEventDispatcher({ store }),
+      drawerExpenses: {
+        cashAccount: async () => 'cash',
+        references: { exists: async () => true },
+        docNumbers: { next: async () => 'EXP-1' },
+        accounts: {
+          findById: async () => ({
+            id: 'cash',
+            organizationId: 'org-1',
+            stationId: 'st-1',
+            accountType: 'CASH_IN_HAND',
+            name: 'Cash',
+            isActive: true,
+            openingBalance: '0',
+            openingDate: null,
+            metadata: null,
+            createdAt: '',
+            updatedAt: '',
+          }),
+          save: async () => {},
+          existsByName: async () => false,
+        },
+        expenses: {
+          findById: async () => null,
+          save: async (e) => {
+            saved.push(e);
+          },
+        },
+        postAndLink: async (id, e) => {
+          linked.push([id, e.id]);
+        },
+      },
+    }).execute(
+      { shiftId: shift.id, closingCash: 550 },
+      { ...makeContext(), timeZone: 'Pacific/Auckland' },
+    );
+    expect(result).toMatchObject({
+      success: true,
+      data: {
+        cashSales: 600,
+        snapshot: {
+          cashVariance: 0,
+          totalNetVolume: 7,
+          totalFuelSalesValue: 700,
+          ownUseVolume: 2,
+          ownUseAmount: 300,
+          drawerExpenseTotal: 50,
+        },
+      },
+    });
+    expect(saved).toMatchObject([
+      {
+        id: 'c-1',
+        amount: '50',
+        fundingAccountId: 'cash',
+        entryDate: '2026-03-16',
+        categoryId: 'tea',
+        metadata: { source: 'HANDOVER_CASH_DRAWER', shiftId: 'sh-1', handoverExpenseId: 'paid' },
+      },
+    ]);
+    expect(linked).toEqual([['paid', 'c-1']]);
+    expect(store.events.map((e) => e.eventType)).toContain(BusinessEvents.EXPENSE_RECORDED);
+    expect(stock.saved).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ movementType: 'Sale', quantity: '-7' }),
+        expect.objectContaining({ movementType: 'OWN_CONSUMPTION', quantity: '-2', tankId: 'tk1' }),
+        expect.objectContaining({
+          movementType: 'OWN_CONSUMPTION',
+          quantity: '-1',
+          productId: 'oil',
+          tankId: null,
+        }),
+      ]),
+    );
+  });
   it('sums four Drawers with different floats and one drop (#278)', async () => {
     const drawer = (i: number, openingFloat: number, cashSales: number, cashDrops = 0) => {
       const expectedCash = openingFloat + cashSales - cashDrops;

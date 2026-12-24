@@ -1,4 +1,4 @@
-import { inr } from '@pump/ui';
+import { expensePreview, inr, type DrawerExpenses } from '@pump/ui';
 import {
   dispenserLabel,
   drawerProductCash,
@@ -27,7 +27,7 @@ import {
  * highlights cannot drift apart.
  */
 
-export type StepId = 'readings' | 'credit' | 'terminals' | 'products' | 'cash';
+export type StepId = 'readings' | 'credit' | 'terminals' | 'products' | 'expenses' | 'cash';
 
 /**
  * `na`: the step cannot apply (no Payment Terminal and the Station does not
@@ -272,8 +272,19 @@ export function productsStep(
   return { status: 'done', summary: `${plural(complete.length, 'item')} · ${inr(total)}` };
 }
 
+/** Step 5 (optional). Drawer cash expenses & fuel/product own use staged on handover. */
+export function expensesStep(expenses?: DrawerExpenses): StepState {
+  const rows = expenses?.rows ?? [];
+  const preview = expensePreview(expenses);
+  if (preview.invalid) return { status: 'error', summary: 'Fix the highlighted entries' };
+  if (rows.length === 0) return { status: 'not-started', summary: 'None · optional' };
+  const total = preview.drawerExpenses + preview.ownUse + preview.merchandise;
+  const label = rows.length === 1 ? '1 entry' : `${rows.length} entries`;
+  return { status: 'done', summary: `${label} · ${inr(total)}` };
+}
+
 /**
- * Step 5. Done once a valid amount is entered (zero counts: an empty drawer is
+ * Last step. Done once a valid amount is entered (zero counts: an empty drawer is
  * an answer) or the Handover has already been recorded and left untouched.
  */
 export function cashStep(form: DuFormState, recorded: boolean): StepState {
@@ -318,9 +329,9 @@ export function productCashCountedIn(du: AssignedDu, dus: readonly AssignedDu[])
 
 /**
  * One Drawer's reconciliation as the server will compute it on save (the shared
- * `reconcileDrawer`, ADR 0005): `expectedCash` is float + cash sales − drops,
- * where cash sales are the metered fuel plus product cash less everything
- * settled by card, UPI, credit or fuel card.
+ * `reconcileDrawer`, ADR 0005): float + cash sales − drops − drawer expenses.
+ * Cash sales exclude metered own use and sales settled by card, UPI, credit
+ * or fuel card. Merchandise own use never entered product cash.
  *
  * `merchCash` is the attendant's whole product cash. A product sale carries no
  * DU, so it is counted in ONE Drawer, the first of `dus` by code (#419), and
@@ -340,8 +351,11 @@ export function reconcileDu(input: {
   const { card, upi } = declaredNonCash(du, form, input.aggregateNonCashAllowed);
   const openingFloat = Number(du.openingFloat || 0);
   const cashDrops = num(form.drops);
+  const { ownUse, drawerExpenses } = expensePreview(form.expenses);
   return {
     ...reconcileDrawer({
+      ownUse,
+      drawerExpenses,
       openingFloat,
       expectedFuelSales: duFuelSales(du, form),
       merchandiseCash: drawerProductCash({

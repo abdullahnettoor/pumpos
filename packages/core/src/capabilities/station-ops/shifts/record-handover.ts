@@ -1,5 +1,14 @@
 import { z } from 'zod';
-import { denominationCountSchema, drawerProductCash, reconcileDrawer } from '@pump/shared';
+import {
+  denominationCountSchema,
+  drawerProductCash,
+  reconcileDrawer,
+  handoverExpenseSchema,
+  round2,
+  type HandoverExpenseInput,
+  type HandoverExpense,
+} from '@pump/shared';
+import { stageExpenses } from './handover-expenses.js';
 import {
   BusinessEvents,
   err,
@@ -20,6 +29,7 @@ import type {
 } from './ports.js';
 
 export interface RecordHandoverCommand {
+  expenses?: HandoverExpenseInput[];
   shiftId: string;
   attendantId: string;
   duId: string;
@@ -51,6 +61,9 @@ export interface RecordHandoverDeps extends ShiftWriteDeps {
 }
 
 export interface RecordHandoverResult {
+  expenses: HandoverExpense[];
+  drawerExpenseTotal: number;
+  ownUseTotal: number;
   handover: AttendantHandover;
   terminalEntries: HandoverTerminalEntry[];
   nozzleReadings: AcceptedHandoverReading[];
@@ -83,6 +96,7 @@ const commandSchema = z
     cashHandedOver: amount,
     denominationCount: denominationCountSchema.nullable().optional(),
     cashDrops: amount.optional(),
+    expenses: z.array(handoverExpenseSchema).optional(),
     cardHandedOver: amount.optional(),
     upiHandedOver: amount.optional(),
     nozzleReadings: z
@@ -153,6 +167,7 @@ export class RecordHandover implements UseCase<RecordHandoverCommand, RecordHand
       shift.id,
       cmd.attendantId,
       cmd.duId,
+      cmd.expenses,
     );
     if (!source.attendant || source.attendant.organizationId !== ctx.organizationId)
       return err(notFoundError('Attendant', cmd.attendantId));
@@ -315,9 +330,23 @@ export class RecordHandover implements UseCase<RecordHandoverCommand, RecordHand
       ? submittedTerminals.reduce((sum, entry) => sum + entry.upiAmount, 0)
       : Number(cmd.upiHandedOver ?? 0);
 
+    const staged = stageExpenses(cmd.expenses, source, expectedNozzles, acceptedReadings, () =>
+      ctx.ids.newId(),
+    );
+    if (!staged.success) return staged;
+    const expenses = staged.data;
+    const sumMode = (mode: HandoverExpense['mode']) =>
+      round2(expenses.reduce((s, e) => s + (e.mode === mode ? e.amount : 0), 0));
+    const drawerExpenseTotal = sumMode('CASH_DRAWER');
+    const ownUseTotal = sumMode('STOCK_OWN_USE');
+    const fuelOwnUseTotal = round2(
+      expenses.reduce((s, e) => s + (e.mode === 'STOCK_OWN_USE' && e.nozzleId ? e.amount : 0), 0),
+    );
+    if (drawerExpenseTotal >= 1e10 || ownUseTotal >= 1e10)
+      return err(validationError('Handover expense total exceeds the supported amount'));
     const cashHandedOver = Number(cmd.cashHandedOver);
     // Drawer Reconciliation (ADR 0005), shared with the mobile live preview:
-    // the pouch holds the float plus the DU's cash sales, less what was dropped.
+    // the pouch holds the float plus the DU's cash sales, less drops and spending.
     // DU cash sales are the metered total not settled by card, UPI, credit or OMC card.
     const openingFloat = source.openingFloat;
     const cashDrops = Number(cmd.cashDrops ?? 0);
@@ -329,6 +358,8 @@ export class RecordHandover implements UseCase<RecordHandoverCommand, RecordHand
       productCash: source.merchandiseCash,
     });
     const { expectedTotal, declaredTotal, expectedCash, varianceAmount } = reconcileDrawer({
+      drawerExpenses: drawerExpenseTotal,
+      ownUse: fuelOwnUseTotal,
       openingFloat,
       expectedFuelSales,
       merchandiseCash,
@@ -341,6 +372,9 @@ export class RecordHandover implements UseCase<RecordHandoverCommand, RecordHand
     });
     const now = ctx.clock.now().toISOString();
     const handover: AttendantHandover = {
+      expenses,
+      drawerExpenseTotal,
+      ownUseTotal,
       id: ctx.ids.newId(),
       organizationId: ctx.organizationId,
       stationId: shift.stationId,
@@ -371,7 +405,11 @@ export class RecordHandover implements UseCase<RecordHandoverCommand, RecordHand
       createdAt: now,
     }));
 
-    const saved = await this.deps.handovers.replaceCurrent(handover, entries);
+    const saved = await this.deps.handovers.replaceCurrent(
+      handover,
+      entries,
+      cmd.expenses === undefined ? undefined : (ctx.actorId ?? cmd.attendantId),
+    );
     await this.deps.handovers.updateReadings(acceptedReadings);
     await this.deps.events.publish([
       eventFromContext(ctx, {
@@ -389,6 +427,8 @@ export class RecordHandover implements UseCase<RecordHandoverCommand, RecordHand
           dispenserId: cmd.duId,
           dispenserName: source.dispenser.name,
           disposition: saved.replaced ? 'REPLACED' : 'CREATED',
+          drawerExpenseTotal,
+          ownUseTotal,
           cashHandedOver,
           cardHandedOver,
           upiHandedOver,
@@ -411,6 +451,9 @@ export class RecordHandover implements UseCase<RecordHandoverCommand, RecordHand
 
     return ok({
       handover: saved.handover,
+      expenses,
+      drawerExpenseTotal,
+      ownUseTotal,
       terminalEntries: saved.terminalEntries,
       nozzleReadings: acceptedReadings,
       expectedFuelSales,

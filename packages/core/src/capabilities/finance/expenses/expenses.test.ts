@@ -83,6 +83,31 @@ describe('RecordExpense (Office Record, ADR 0005)', () => {
 });
 
 describe('VoidExpense', () => {
+  it('only voids a drawer expense when its own shift reopens', async () => {
+    const expenses = new ExpenseRepo();
+    const recorded = await record(expenses, {}).result;
+    if (!recorded.success) throw new Error('setup');
+    await expenses.save({
+      ...recorded.data,
+      metadata: { source: 'HANDOVER_CASH_DRAWER', shiftId: 'sh-1', handoverExpenseId: 'he-1' },
+    });
+    const { store, events } = eventBus();
+    const uc = new VoidExpense({ expenses, events });
+    const cmd = { id: recorded.data.id };
+    for (const reopeningShiftId of [undefined, 'sh-2']) {
+      expect(await uc.execute(cmd, officeCtx(), reopeningShiftId)).toMatchObject({
+        success: false,
+        error: { message: 'Reopen the shift to change a drawer expense' },
+      });
+    }
+    expect(store.events).toHaveLength(0);
+    expect(await uc.execute(cmd, officeCtx(), 'sh-1')).toMatchObject({
+      success: true,
+      data: { status: 'VOIDED' },
+    });
+    expect(store.events).toHaveLength(1);
+  });
+
   it('voids an entry, keeps it (soft) and emits EXPENSE_VOIDED', async () => {
     const expenses = new ExpenseRepo();
     const recorded = await record(expenses, {}).result;

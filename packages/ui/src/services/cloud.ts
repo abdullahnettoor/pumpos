@@ -18,6 +18,9 @@ import {
   ShiftOpenPayload,
   ShiftClosePayload,
   AttendantHandoverInput,
+  type HandoverExpense,
+  UpdateOpenShiftSetupBody,
+  CancelShiftBody,
   FinalizeOnboardingPayload,
   FinalizeOnboardingResult,
   AccessDocument,
@@ -106,6 +109,48 @@ export { setAuthToken } from './auth/tokenStore.js';
 
 export type RecordHandoverPayload = AttendantHandoverInput;
 
+export type UpdateOpenShiftSetupPayload = UpdateOpenShiftSetupBody;
+
+export interface UpdateOpenShiftSetupResult {
+  shiftId: string;
+  isZeroState: boolean;
+  reason: string | null;
+  staffAssignments: Array<{ duId: string; userId: string; openingFloat: number }>;
+  terminalLinks: Array<{ terminalId: string; duId: string | null }>;
+  recalculatedHandovers: Array<{
+    id: string;
+    openingFloat: string;
+    expectedCash: string;
+    varianceAmount: string;
+  }>;
+  reattributedCounts: {
+    handovers: number;
+    sales: number;
+    customerTransactions: number;
+  };
+}
+
+export type CancelShiftPayload = CancelShiftBody;
+
+export interface CancelledShiftSetupSnapshot {
+  shiftTemplateId: string;
+  businessDate: string;
+  staffAssignments: Array<{ duId: string; userId: string; openingFloat: number }>;
+  terminalLinks: Array<{ terminalId: string; duId: string | null }>;
+}
+
+export interface CancelShiftResult {
+  shift: {
+    id: string;
+    status: 'CANCELLED';
+    cancelledAt: string | null;
+    cancelledBy: string | null;
+    cancelReason: string | null;
+    [key: string]: unknown;
+  };
+  setupSnapshot: CancelledShiftSetupSnapshot;
+}
+
 export interface RecordHandoverResult {
   handover: {
     id: string;
@@ -153,7 +198,10 @@ export interface RecordHandoverResult {
   creditSales: number;
   omcCardSales: number;
   declaredTotal: number;
-  /** Drawer Reconciliation (ADR 0005): float + DU cash sales − drops. */
+  expenses: HandoverExpense[];
+  drawerExpenseTotal: number;
+  ownUseTotal: number;
+  /** Drawer Reconciliation (ADR 0005): float + DU cash sales − drops − expenses. */
   openingFloat: number;
   cashDrops: number;
   expectedCash: number;
@@ -1038,6 +1086,30 @@ export class CloudShiftService {
     return request<any>(
       '/shifts/reopen',
       { method: 'POST', body: JSON.stringify({ shiftId }) },
+      { idempotencyKey: opts?.idempotencyKey },
+    );
+  }
+
+  async updateShiftSetup(
+    shiftId: string,
+    payload: UpdateOpenShiftSetupPayload,
+    opts?: { idempotencyKey?: string },
+  ): Promise<UpdateOpenShiftSetupResult> {
+    return request<UpdateOpenShiftSetupResult>(
+      `/shifts/${encodeURIComponent(shiftId)}/setup`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      { idempotencyKey: opts?.idempotencyKey },
+    );
+  }
+
+  async cancelShift(
+    shiftId: string,
+    payload: CancelShiftPayload,
+    opts?: { idempotencyKey?: string },
+  ): Promise<CancelShiftResult> {
+    return request<CancelShiftResult>(
+      `/shifts/${encodeURIComponent(shiftId)}/cancel`,
+      { method: 'POST', body: JSON.stringify(payload) },
       { idempotencyKey: opts?.idempotencyKey },
     );
   }

@@ -52,6 +52,38 @@ describe('deriveForecourt live', () => {
     expect(m.dus[0].fuels).toBe('N3 (HSD)');
   });
 
+  it('prefers dispenser code over dispenser name', () => {
+    const m = deriveForecourt({
+      ...base,
+      status: {
+        activeShift: shift({
+          staffAssignments: [
+            {
+              id: 'a1',
+              userId: 'u1',
+              duId: 'd1',
+              duCode: 'DU-1',
+              duName: 'Dispenser 1',
+              userName: 'Ravi',
+              openingFloat: 2000,
+            },
+            {
+              id: 'a2',
+              userId: 'u2',
+              duId: 'd2',
+              duName: 'Dispenser 2',
+              userName: 'Sita',
+              openingFloat: 2000,
+            },
+          ],
+        }),
+      },
+      now: ist('17:12'),
+    });
+    if (m.kind !== 'live') throw new Error('expected live');
+    expect(m.dus.map((d) => d.duName)).toEqual(['Dispenser 2', 'DU-1']);
+  });
+
   it('Handover due once past the scheduled end', () => {
     const m = deriveForecourt({ ...base, status: { activeShift: shift() }, now: ist('22:20') });
     if (m.kind !== 'live') throw new Error('expected live');

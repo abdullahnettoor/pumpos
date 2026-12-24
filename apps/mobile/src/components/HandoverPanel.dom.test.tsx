@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vite-plus/test';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 /**
  * The mobile handover is what an attendant actually submits at the end of a
@@ -17,7 +17,13 @@ const mutateAsync = vi.fn();
 const recordMerchandiseHandover = vi.fn();
 const assignment: { data: unknown; isLoading: boolean } = { data: null, isLoading: false };
 const merchHandovers: { data: unknown[] } = { data: [] };
-const products: { data: unknown[] } = { data: [] };
+const products = {
+  data: [] as unknown[],
+  isPending: false,
+  isError: false,
+  fetchStatus: 'idle' as const,
+  refetch: vi.fn(),
+};
 
 vi.mock('@pump/ui', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
@@ -43,9 +49,12 @@ vi.mock('@pump/ui', async (importOriginal) => {
 vi.mock('./CashCountSheet.js', () => ({ CashCountSheet: () => null }));
 
 const { HandoverPanel } = await import('./HandoverPanel.js');
+const { queryKeys } = await import('@pump/ui');
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 
 const NOZZLE = '33333333-3333-4333-8333-333333333333';
+const CATEGORY = '11111111-1111-4111-8111-111111111111';
+const OIL = '22222222-2222-4222-8222-222222222222';
 
 /**
  * A faithful `RecordHandoverResult` echo. The panel reads
@@ -105,6 +114,10 @@ const withClient = (ui: React.ReactElement) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  client.setQueryData(queryKeys.expenseCategories(), [{ id: CATEGORY, name: 'Generator' }]);
+  client.setQueryData(queryKeys.products(), [
+    { id: OIL, name: 'Oil', productType: 'LUBRICANT', sellingPrice: 25 },
+  ]);
   const wrap = (node: React.ReactElement) => (
     <QueryClientProvider client={client}>{node}</QueryClientProvider>
   );
@@ -193,6 +206,56 @@ describe('HandoverPanel (mobile)', () => {
       assignment.data = makeAssignment();
     });
 
+    it('edits and removes cash and own use and keeps merchandise out of expected cash', async () => {
+      products.data = [{ id: OIL, name: 'Oil', productType: 'LUBRICANT', sellingPrice: 25 }];
+      withClient(<HandoverPanel />);
+      fireEvent.change(screen.getByLabelText(/N1 · Petrol/), { target: { value: '1050' } });
+      fireEvent.change(screen.getByLabelText(/^Cash \(₹\)/), { target: { value: '4650' } });
+
+      fireEvent.click(screen.getByRole('button', { name: /Expenses & own use/ }));
+      fireEvent.click(screen.getByRole('button', { name: '+ Cash expense' }));
+      fireEvent.change(screen.getByLabelText(/^Expense category/), { target: { value: CATEGORY } });
+      fireEvent.change(screen.getByLabelText(/^Amount \(₹\)/), { target: { value: '50' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add entry' }));
+      expect(screen.getByText(/Expenses paid from drawer/).textContent).toContain('−₹50.00');
+
+      fireEvent.click(screen.getByRole('button', { name: '+ Fuel / stock' }));
+      fireEvent.change(screen.getByLabelText(/^Expense category/), { target: { value: CATEGORY } });
+      fireEvent.change(screen.getByLabelText(/^Fuel or product/), { target: { value: NOZZLE } });
+      fireEvent.change(screen.getByLabelText('Quantity for own use'), { target: { value: '2' } });
+      fireEvent.change(screen.getByLabelText(/^Vehicle no\./), { target: { value: 'KL01' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add entry' }));
+      expect(screen.getByText(/Own use \(fuel\)/).textContent).toContain('−₹200.00');
+
+      fireEvent.change(screen.getByLabelText(/^Cash drops/), { target: { value: '100' } });
+      fireEvent.click(screen.getByRole('button', { name: '+ Fuel / stock' }));
+      fireEvent.change(screen.getByLabelText(/^Expense category/), { target: { value: CATEGORY } });
+      fireEvent.change(screen.getByLabelText(/^Fuel or product/), { target: { value: OIL } });
+      fireEvent.change(screen.getByLabelText('Quantity for own use'), { target: { value: '3' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add entry' }));
+      expect(screen.getByText(/Product own use/).textContent).toContain('₹75.00');
+      expect(screen.getByText(/Expected cash:/).textContent).toContain('₹4,650.00');
+      const summary = within(screen.getByLabelText('Handover summary'));
+      expect(summary.getByText('Variance').nextElementSibling?.textContent).toBe('Balanced');
+      fireEvent.click(screen.getByLabelText('Remove expense 1'));
+      fireEvent.click(screen.getByLabelText('Remove expense 2'));
+      expect(screen.getByText(/Expected cash:/).textContent).toContain('₹4,700.00');
+      save();
+      await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+      expect(mutateAsync.mock.calls[0][0].payload).toMatchObject({
+        cashDrops: 100,
+        expenses: [
+          {
+            mode: 'STOCK_OWN_USE',
+            categoryId: CATEGORY,
+            nozzleId: NOZZLE,
+            quantity: 2,
+            vehicleNumber: 'KL01',
+          },
+        ],
+      });
+    });
+
     it('sends the readings and cash for the assigned dispenser unit', async () => {
       withClient(<HandoverPanel />);
       await waitFor(() => expect(screen.getByLabelText(/N1 · Petrol/)).toBeDefined());
@@ -210,6 +273,30 @@ describe('HandoverPanel (mobile)', () => {
       expect(payload.nozzleReadings).toEqual([
         { nozzleId: NOZZLE, closingReading: 1050, testingVolume: 0 },
       ]);
+    });
+
+    it('prefills staged expenses and leaves them untouched on a cash drop edit', async () => {
+      const data = makeAssignment();
+      assignment.data = {
+        ...data,
+        dispenserUnits: [
+          {
+            ...data.dispenserUnits[0],
+            handover: {
+              cashHandedOver: '4850',
+              expenses: [{ id: 'saved', mode: 'CASH_DRAWER', categoryId: CATEGORY, amount: 50 }],
+            },
+          },
+        ],
+      };
+      withClient(<HandoverPanel />);
+      expect(screen.getByText(/1 entry · ₹50/)).toBeDefined();
+      fireEvent.change(screen.getByLabelText(/N1 · Petrol/), { target: { value: '1050' } });
+      fireEvent.change(screen.getByLabelText(/^Cash drops/), { target: { value: '100' } });
+      expect(screen.getByText(/Expected cash:/).textContent).toContain('₹4,850.00');
+      save();
+      await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+      expect(mutateAsync.mock.calls[0][0].payload).not.toHaveProperty('expenses');
     });
 
     it("sends this Drawer's cash drops (ADR 0005)", async () => {

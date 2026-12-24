@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { num } from '@pump/shared';
 import { InfoTip } from '../primitives/InfoTip.js';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -11,6 +12,7 @@ import {
   Icon,
   Input,
   InteractiveTable,
+  Panel,
   SectionHeader,
   SegmentedControl,
   Select,
@@ -28,6 +30,7 @@ import {
   useCustomers,
   useMerchandiseHandovers,
   useMerchandiseSales,
+  useUpdateOpenShiftSetupMutation,
 } from '../../query/hooks.js';
 import {
   CloudTransactionService,
@@ -48,6 +51,9 @@ import { DRAWER_KEY } from './liveShiftInputs.js';
 import { CloseNote } from './CloseShiftSteps.js';
 import { denominationCountError } from './closeShiftModel.js';
 import { HandoverProductSaleDrawer } from './HandoverProductSaleDrawer.js';
+import { HandoverAddButton } from './HandoverAddButton.js';
+import { HandoverExpensesEditor } from './HandoverExpensesEditor.js';
+import { expensePreview, seedExpenses } from './handoverExpenses.js';
 import {
   acceptedHandoverRecon,
   handoverNozzles,
@@ -144,9 +150,29 @@ interface HandoverDrawerProps {
   merchandiseNonCash?: number;
   /** This Drawer's Opening Float, issued at shift open (ADR 0005). */
   openingFloat?: number;
+  /** Whether the operator may edit this open shift's setup inline (#841). */
+  canEditSetup?: boolean;
+  /** Whether the open shift still has zero operational activity (#841). */
+  isZeroState?: boolean;
+  /** Current shift's full staff assignments, preserved when updating this DU's float. */
+  shiftStaffAssignments?: Array<{
+    duId: string;
+    userId: string;
+    openingFloat?: number | string | null;
+  }>;
+  /** Called after an inline opening float edit is saved. */
+  onOpeningFloatUpdated?: (openingFloat: number) => void;
   /** Called after a credit line is added/voided so the parent can refetch status. */
   onCreditChanged?: () => void | Promise<void>;
-  existingHandover: any;
+  existingHandover:
+    | (Partial<RecordHandoverResult['handover']> & {
+        terminalEntries?: RecordHandoverResult['terminalEntries'];
+        expenses?: RecordHandoverResult['expenses'];
+        drawerExpenseTotal?: string;
+        ownUseTotal?: string;
+      })
+    | null
+    | undefined;
   onSaveSuccess: () => void;
   /** Owner / Manager: a product sale line with no MRP offers Set MRP (#638). */
   canSetMrp?: boolean;
@@ -154,9 +180,8 @@ interface HandoverDrawerProps {
 
 /**
  * The Handover drawer (#534): one Drawer's nozzle readings, card / UPI
- * batches, customer sales, cash and drops, and the reconciliation that reads
- * expected = float + fuel cash + product cash − drops, with its variance in
- * the shared vocabulary.
+ * batches, customer sales, cash, drops and expenses. Expected cash is float
+ * plus cash sales (excluding metered own use) less drops and drawer spending.
  *
  * The body only exists while the drawer is open, so everything it prefills from
  * props is an initial value rather than something an effect has to push in and
@@ -220,6 +245,10 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
   productCashCountedIn = null,
   merchandiseNonCash = 0,
   openingFloat = 0,
+  canEditSetup = false,
+  isZeroState = false,
+  shiftStaffAssignments,
+  onOpeningFloatUpdated,
   onCreditChanged,
   existingHandover,
   onSaveSuccess,
@@ -240,14 +269,24 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
   const [keySession, setKeySession] = useState(() => officeSubmitKeys.session(keyScope));
   const renewKeySession = () => setKeySession(officeSubmitKeys.session(keyScope));
   const recordHandover = useRecordHandoverMutation();
+  const updateShiftSetup = useUpdateOpenShiftSetupMutation(stationId);
   const queryClient = useQueryClient();
+  const [floatOverride, setFloatOverride] = useState<number | null>(null);
+  const [floatEditOpen, setFloatEditOpen] = useState(false);
+  const [floatDraft, setFloatDraft] = useState('');
+  const [floatReason, setFloatReason] = useState('');
+  const [floatError, setFloatError] = useState<string | null>(null);
+  const [floatKeySession, setFloatKeySession] = useState(() =>
+    officeSubmitKeys.session(`shift:float:${shiftId}:${duId}`),
+  );
+  const effectiveOpeningFloat = floatOverride ?? (Number(openingFloat) || 0);
   // Denomination counts for the handover cash (held here so re-opening the
   // popover preserves them). Reset when the drawer opens.
   const [cashBreakdown, setCashBreakdown] = useState<CashBreakdown>(
     () => (existingHandover?.denominationCount as CashBreakdown | null) ?? {},
   );
-  // Starts open only when editing a handover that already has drops (#304).
-  const [hasDrops, setHasDrops] = useState(() => Number(existingHandover?.cashDrops) > 0);
+  const [expenses, setExpenses] = useState(() => seedExpenses(existingHandover?.expenses));
+  const preview = expensePreview(expenses);
   const {
     register,
     handleSubmit,
@@ -261,7 +300,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
     // helpful anchor, and testing pre-fills from the previously-saved value so
     // re-saving a handover cannot silently zero a calibration volume.
     defaultValues: (() => {
-      const existingEntries: any[] = existingHandover?.terminalEntries ?? [];
+      const existingEntries = existingHandover?.terminalEntries ?? [];
       const nozzleReadings: Record<string, Typed> = {};
       const nozzleTesting: Record<string, Typed> = {};
       for (const nz of nozzles) {
@@ -308,10 +347,6 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
     card: duTerminals.some((t: any) => t.supportsCard),
     upi: duTerminals.some((t: any) => t.supportsUpi),
   };
-  const terminalGrid =
-    terminalCols.card && terminalCols.upi
-      ? 'grid-cols-[minmax(0,1fr)_8rem_8rem]'
-      : 'grid-cols-[minmax(0,1fr)_8rem]';
   const aggregateAllowed = !stationHasConfiguredTerminals;
 
   // ---- Fuel-on-credit (credit chits) declared for this (attendant, DU) ----
@@ -697,11 +732,17 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
     omcLines,
     fuelSales: fuel.fuelSales,
     productCash: Number(merchandiseCash) || 0,
-    openingFloat: Number(openingFloat) || 0,
+    openingFloat: effectiveOpeningFloat,
   });
   const terminalCardTotal = reconInput.terminalCard;
   const terminalUpiTotal = reconInput.terminalUpi;
-  const recon = acceptedResult ? acceptedHandoverRecon(acceptedResult) : handoverRecon(reconInput);
+  const recon = acceptedResult
+    ? acceptedHandoverRecon(acceptedResult)
+    : handoverRecon({
+        ...reconInput,
+        ownUse: preview.ownUse,
+        drawerExpenses: preview.drawerExpenses,
+      });
   const productNonCash = Number(merchandiseNonCash) || 0;
   const shownVolume = acceptedResult
     ? acceptedResult.nozzleReadings.reduce((sum, reading) => sum + reading.grossVolume, 0)
@@ -732,6 +773,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
     .filter((o) => o.lit > o.metered + 0.001);
 
   const onSubmit = async (values: HandoverFormValues) => {
+    if (preview.invalid) return;
     setError(null);
 
     // Terminals are assigned but no card/UPI declared: legitimate when no
@@ -740,9 +782,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
     if (hasTerminals && !zeroTerminalsConfirmed) {
       const terminalTotal = duTerminals.reduce(
         (sum: number, t: any) =>
-          sum +
-          Number(values.terminalCard?.[t.terminalId] ?? 0) +
-          Number(values.terminalUpi?.[t.terminalId] ?? 0),
+          sum + num(values.terminalCard?.[t.terminalId]) + num(values.terminalUpi?.[t.terminalId]),
         0,
       );
       if (terminalTotal === 0) {
@@ -781,6 +821,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
         cashHandedOver: Number(values.cashHandedOver),
         denominationCount: Object.keys(cashBreakdown).length > 0 ? cashBreakdown : undefined,
         cashDrops: Number(values.cashDrops || 0),
+        ...preview.payload,
         ...(aggregateAllowed
           ? {
               cardHandedOver: Number(values.cardHandedOver || 0),
@@ -792,8 +833,8 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
           ? duTerminals.map((t: any) => ({
               terminalId: t.terminalId,
               duId: t.duId ?? null,
-              cardAmount: Number(values.terminalCard?.[t.terminalId] ?? 0),
-              upiAmount: Number(values.terminalUpi?.[t.terminalId] ?? 0),
+              cardAmount: num(values.terminalCard?.[t.terminalId]),
+              upiAmount: num(values.terminalUpi?.[t.terminalId]),
             }))
           : undefined,
       };
@@ -827,6 +868,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
         });
       }
       acceptedFormFingerprintRef.current = JSON.stringify(getValues());
+      setExpenses(seedExpenses(result.expenses));
       setAcceptedResult(result);
       // The Drawer's row on the board and the close page confirms it (#606).
       flashRows([DRAWER_KEY(userId, duId)]);
@@ -933,6 +975,92 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
     },
   ];
 
+  // ── The Card & UPI table: one row per terminal assigned to this DU ───────
+  const bothTerminalMethods = terminalCols.card && terminalCols.upi;
+  const terminalMethodConfig = {
+    card: {
+      header: 'Card (₹)',
+      idPrefix: 'tc',
+      supportsKey: 'supportsCard' as const,
+      values: formValues.terminalCard,
+      fieldName: 'terminalCard' as const,
+      unsupportedLabel: 'No card',
+    },
+    upi: {
+      header: 'UPI (₹)',
+      idPrefix: 'tu',
+      supportsKey: 'supportsUpi' as const,
+      values: formValues.terminalUpi,
+      fieldName: 'terminalUpi' as const,
+      unsupportedLabel: 'No UPI',
+    },
+  };
+  const terminalMethodColumn = (method: 'card' | 'upi'): TableColumn<any> => {
+    const cfg = terminalMethodConfig[method];
+    const getVal = (t: any) => num(cfg.values?.[t.terminalId]);
+    return {
+      id: method,
+      header: cfg.header,
+      kind: 'money',
+      sortable: false,
+      width: bothTerminalMethods ? '21%' : '28%',
+      value: getVal,
+      text: (t: any) => (t[cfg.supportsKey] ? formatMoney(getVal(t)) : cfg.unsupportedLabel),
+      cell: (t: any) =>
+        t[cfg.supportsKey] ? (
+          <div className="flex justify-end">
+            <Input
+              id={`${cfg.idPrefix}-${t.terminalId}`}
+              aria-label={`${cfg.header}, ${t.label}`}
+              inputSize="sm"
+              type="number"
+              step="any"
+              min="0"
+              placeholder="0"
+              className="w-28 text-right font-mono"
+              {...register(`${cfg.fieldName}.${t.terminalId}`)}
+            />
+          </div>
+        ) : (
+          <span className="text-[12px] text-ink-faint">{cfg.unsupportedLabel}</span>
+        ),
+    };
+  };
+  const terminalColumns: TableColumn<any>[] = [
+    {
+      id: 'machine',
+      header: 'Machine',
+      kind: 'text',
+      sortable: false,
+      width: bothTerminalMethods ? '40%' : undefined,
+      value: (t) => t.label,
+      text: (t) => (t.provider ? `${t.label} · ${t.provider}` : t.label),
+      cell: (t) => (
+        <div className="min-w-0 truncate">
+          <span className="font-semibold text-ink-strong">{t.label}</span>
+          {t.provider && <span className="text-ink-muted"> · {t.provider}</span>}
+        </div>
+      ),
+    },
+    ...(terminalCols.card ? [terminalMethodColumn('card')] : []),
+    ...(terminalCols.upi ? [terminalMethodColumn('upi')] : []),
+    ...(bothTerminalMethods
+      ? [
+          {
+            id: 'total',
+            header: 'Total',
+            kind: 'money' as const,
+            sortable: false,
+            width: '18%',
+            // Matches handoverReconInput: sum unconditionally so row and footer totals never diverge.
+            value: (t: any) =>
+              num(formValues.terminalCard?.[t.terminalId]) +
+              num(formValues.terminalUpi?.[t.terminalId]),
+          },
+        ]
+      : []),
+  ];
+
   const footer = (
     <div className="flex w-full items-center gap-3">
       <Button type="button" variant="secondary" size="md" onClick={onClose}>
@@ -947,7 +1075,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
         form={formId}
         variant="primary"
         size="md"
-        disabled={anyInvalid}
+        disabled={anyInvalid || preview.invalid}
         loading={submitting}
       >
         {acceptedResult ? 'Save changes' : 'Save handover & readings'}
@@ -968,7 +1096,7 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
         } · attendant handover`}
         footer={footer}
       >
-        <Form id={formId} onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-6">
+        <Form id={formId} onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
           {error && (
             <CloseNote tone="danger" role="alert">
               {error}
@@ -1010,77 +1138,26 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
               subtitle={hasTerminals ? 'Batch totals per machine' : undefined}
             />
             {hasTerminals ? (
-              <div className="flex flex-col gap-1.5">
-                {/* Column labels once (#603); each machine is one centred row. */}
-                <div className={cn('grid items-end gap-3 px-3', terminalGrid)} aria-hidden="true">
-                  <span className="text-[12px] font-medium text-ink-muted">Machine</span>
-                  {terminalCols.card && (
-                    <span className="text-right text-[12px] font-medium text-ink-muted">
-                      Card (₹)
-                    </span>
-                  )}
-                  {terminalCols.upi && (
-                    <span className="text-right text-[12px] font-medium text-ink-muted">
-                      UPI (₹)
-                    </span>
-                  )}
-                </div>
-                {duTerminals.map((t: any) => (
-                  <div
-                    key={t.terminalId}
-                    className={cn(
-                      'grid items-center gap-3 rounded-input border border-border-soft bg-surface px-3 py-2',
-                      terminalGrid,
-                    )}
-                  >
-                    <div className="min-w-0 truncate text-[13px] font-semibold text-ink-strong">
-                      {t.label}
-                      {t.provider && (
-                        <span className="font-normal text-ink-muted"> · {t.provider}</span>
-                      )}
-                    </div>
-                    {terminalCols.card &&
-                      (t.supportsCard ? (
-                        <Input
-                          id={`tc-${t.terminalId}`}
-                          aria-label={`Card (₹), ${t.label}`}
-                          inputSize="sm"
-                          type="number"
-                          step="any"
-                          min="0"
-                          placeholder="0"
-                          className="text-right font-mono"
-                          {...register(`terminalCard.${t.terminalId}`)}
-                        />
-                      ) : (
-                        <span className="text-right text-[12px] text-ink-faint">No card</span>
-                      ))}
-                    {terminalCols.upi &&
-                      (t.supportsUpi ? (
-                        <Input
-                          id={`tu-${t.terminalId}`}
-                          aria-label={`UPI (₹), ${t.label}`}
-                          inputSize="sm"
-                          type="number"
-                          step="any"
-                          min="0"
-                          placeholder="0"
-                          className="text-right font-mono"
-                          {...register(`terminalUpi.${t.terminalId}`)}
-                        />
-                      ) : (
-                        <span className="text-right text-[12px] text-ink-faint">No UPI</span>
-                      ))}
-                  </div>
-                ))}
-                <dl className="flex flex-col gap-1 px-1">
-                  <ReconLine
-                    muted
-                    label="Batch totals"
-                    value={`Card ${formatMoney(terminalCardTotal)} · UPI ${formatMoney(terminalUpiTotal)}`}
-                  />
-                </dl>
-              </div>
+              <Panel flush>
+                <InteractiveTable
+                  bare
+                  dense
+                  columns={terminalColumns}
+                  rows={duTerminals}
+                  rowKey={(t) => t.terminalId}
+                  totalRow={{
+                    label: 'Total',
+                    derive: false,
+                    values: {
+                      ...(terminalCols.card ? { card: terminalCardTotal } : {}),
+                      ...(terminalCols.upi ? { upi: terminalUpiTotal } : {}),
+                      ...(bothTerminalMethods
+                        ? { total: terminalCardTotal + terminalUpiTotal }
+                        : {}),
+                    },
+                  }}
+                />
+              </Panel>
             ) : aggregateAllowed ? (
               <div className="flex flex-col gap-1">
                 <div className="grid grid-cols-2 gap-3">
@@ -1124,23 +1201,39 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
           </section>
 
           {/* 3. Customer sales (on-account fuel) for this DU */}
-          <section className="flex flex-col gap-2" aria-label="Customer sales">
-            <div className="flex items-center gap-1.5 px-0.5">
-              <h2 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">
-                Customer sales
-              </h2>
-              <InfoTip label="About customer sales">
-                Fuel billed to a customer's account (Credit / Fleet / Regular receivable) or paid by
-                an OMC fleet card (settled to the CMS account — not a receivable). Each line is
-                recorded immediately; the fuel is already metered, so it sits on the declared side.
-              </InfoTip>
-              <span className="text-[12px] text-ink-muted">Receivables, not cash</span>
-              {creditTotal + omcTotal > 0 && (
-                <span className="ml-auto font-mono text-[13px] text-ink-strong">
-                  {formatMoney(creditTotal + omcTotal)}
-                </span>
-              )}
-            </div>
+          <section
+            className="flex flex-col gap-2 border-t border-border-soft pt-4"
+            aria-label="Customer sales"
+          >
+            <SectionHeader
+              title="Customer sales"
+              titleAddon={
+                <InfoTip label="About customer sales">
+                  Fuel billed to a customer's account (Credit / Fleet / Regular receivable) or paid
+                  by an OMC fleet card (settled to the CMS account — not a receivable). Each line is
+                  recorded immediately; the fuel is already metered, so it sits on the declared
+                  side.
+                </InfoTip>
+              }
+              subtitle="Receivables, not cash"
+              trailing={
+                creditTotal + omcTotal > 0 || !ccOpen ? (
+                  <>
+                    {creditTotal + omcTotal > 0 && (
+                      <span className="font-mono text-[13px] tabular-nums text-ink-strong">
+                        {formatMoney(creditTotal + omcTotal)}
+                      </span>
+                    )}
+                    {!ccOpen && (
+                      <HandoverAddButton
+                        ariaLabel="Add customer sale"
+                        onClick={() => setCcOpen(true)}
+                      />
+                    )}
+                  </>
+                ) : undefined
+              }
+            />
 
             {volumeOverages.length > 0 && (
               <CloseNote tone="warning">
@@ -1178,22 +1271,8 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
                 onVoid={(id) => runTask(removeOmcLine(id), 'Could not void the OMC card sale.')}
               />
             )}
-            {creditGroups.length === 0 && omcLines.length === 0 && !ccOpen && (
-              <p className="text-[12px] text-ink-muted">None this shift.</p>
-            )}
 
-            {!ccOpen ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                className="self-start"
-                leftIcon={<Icon name="plus" size="xs" />}
-                onClick={() => setCcOpen(true)}
-              >
-                Add customer sale
-              </Button>
-            ) : (
+            {ccOpen && (
               // The picker needs the customers and vehicles: a failed load says
               // so, with Retry, rather than offering an empty list.
               <DataSection
@@ -1367,8 +1446,24 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
             )}
           </section>
 
-          {/* 4. Cash handed over, and drops */}
-          <section className="flex flex-col gap-2" aria-label="Cash">
+          {/* 4. Expenses & own use (drawer cash spending + internal stock) */}
+          <div className="border-t border-border-soft pt-4">
+            <HandoverExpensesEditor
+              value={expenses}
+              nozzles={nozzles}
+              disabled={submitting}
+              onChange={(next) => {
+                setExpenses(next);
+                setAcceptedResult(null);
+              }}
+            />
+          </div>
+
+          {/* 5. Cash handed over, and drops */}
+          <section
+            className="flex flex-col gap-2 border-t border-border-soft pt-4"
+            aria-label="Cash"
+          >
             <SectionHeader title="Cash" subtitle="Count includes the float" />
             <div className="grid grid-cols-2 gap-3">
               <div className="flex min-w-0 flex-col gap-0.5">
@@ -1404,72 +1499,27 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
                 </div>
                 <FieldError message={errors.cashHandedOver?.message} />
               </div>
+              {/* Single scalar drop beside cash handed over until #589 tracks
+                  per-drop records separately. */}
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-[12px] font-medium text-ink-muted">Credit chits total</span>
-                <span
-                  className="flex h-9 items-center justify-end rounded-input border border-dashed border-border-strong bg-surface-alt px-3 font-mono text-[13px] text-ink-default"
-                  title="From the credit sales above"
-                >
-                  {formatMoney(creditTotal)}
-                </span>
-                <span className="text-[12px] text-ink-muted">From the credit sales above</span>
-              </div>
-            </div>
-            {/* Most handovers have no mid-shift drop, so the field sits on its own
-                row behind "+ Add cash drop" (#304, #324). Removing it zeroes the
-                value so a hidden amount can never skew the variance. Drops become
-                their own records in #589. */}
-            {!hasDrops ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                className="self-start"
-                leftIcon={<Icon name="plus" size="xs" />}
-                onClick={() => setHasDrops(true)}
-              >
-                Add cash drop
-              </Button>
-            ) : (
-              <div className="flex flex-col gap-0.5">
-                <FieldLabel htmlFor="handover-cash-drops">Cash drops (₹)</FieldLabel>
-                <div className="flex items-center gap-2">
-                  <Input
-                    id="handover-cash-drops"
-                    type="number"
-                    step="any"
-                    min="0"
-                    placeholder="0"
-                    autoFocus={!existingHandover}
-                    className="w-[calc(50%-6px)] text-right font-mono"
-                    {...register('cashDrops')}
-                  />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="md"
-                    iconOnly
-                    aria-label="Remove cash drop"
-                    title="Remove cash drop"
-                    leftIcon={<Icon name="x" size="sm" />}
-                    onClick={() => {
-                      setHasDrops(false);
-                      setValue('cashDrops', '', {
-                        shouldValidate: true,
-                        shouldDirty: true,
-                      });
-                    }}
-                  />
+                <div className="flex items-center gap-1">
+                  <FieldLabel htmlFor="handover-cash-drops">Cash drops (₹)</FieldLabel>
+                  <InfoTip label="About cash drops">Taken mid-shift (e.g. to the safe).</InfoTip>
                 </div>
-                <span className="text-[12px] text-ink-muted">
-                  Cash taken from this pouch mid-shift (e.g. to the safe).
-                </span>
+                <Input
+                  id="handover-cash-drops"
+                  type="number"
+                  step="any"
+                  min="0"
+                  placeholder="0"
+                  className="text-right font-mono"
+                  {...register('cashDrops')}
+                />
                 <FieldError message={errors.cashDrops?.message} />
               </div>
-            )}
+            </div>
           </section>
 
-          {/* 5. Reconciliation: expected = float + fuel cash + product cash − drops */}
           <section className="flex flex-col gap-2" aria-label="Reconciliation">
             <SectionHeader
               title="Reconciliation"
@@ -1496,18 +1546,21 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
                         type="button"
                         variant="ghost"
                         size="xs"
-                        className="h-6 px-1.5 text-brand"
+                        iconOnly
+                        className="h-6 w-6 text-brand"
+                        aria-label={
+                          productCashCountedIn != null
+                            ? "Edit attendant's product sales"
+                            : `Edit ${userName}'s product sales`
+                        }
+                        title={
+                          productCashCountedIn != null
+                            ? "Edit attendant's product sales"
+                            : `Edit ${userName}'s product sales`
+                        }
                         onClick={() => setProductSale((p) => ({ open: true, token: p.token + 1 }))}
                       >
-                        {productCashCountedIn != null ? (
-                          // Product sales are per attendant: every Drawer can edit them.
-                          "Edit attendant's product sales"
-                        ) : (
-                          <>
-                            Edit
-                            <span className="sr-only"> {userName}'s product sales</span>
-                          </>
-                        )}
+                        <Icon name="pencil" size="xs" />
                       </Button>
                     </DataSection>
                   </>
@@ -1527,9 +1580,187 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
               )}
               <ReconLine label="Card · UPI" value={minus(recon.cardUpi)} />
               <ReconLine label="Credit · OMC card" value={minus(recon.creditOmc)} />
+              {preview.ownUse > 0 && (
+                <ReconLine label="Own use (fuel)" value={minus(preview.ownUse)} />
+              )}
+              {preview.merchandise > 0 && (
+                <ReconLine
+                  muted
+                  label="Product own use (non-cash)"
+                  value={formatMoney(preview.merchandise)}
+                />
+              )}
               <ReconLine total label="Cash sales" value={formatMoney(recon.cashSales)} />
-              <ReconLine label="Opening float" value={plus(recon.openingFloat)} />
+              <ReconLine
+                label={
+                  <>
+                    Opening float
+                    {canEditSetup && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        iconOnly
+                        className="h-6 w-6 text-brand"
+                        aria-label={`Edit opening float for ${userName}`}
+                        title="Edit opening float"
+                        onClick={() => {
+                          setFloatDraft(
+                            effectiveOpeningFloat !== 0 ? String(effectiveOpeningFloat) : '',
+                          );
+                          setFloatReason('');
+                          setFloatError(null);
+                          setFloatKeySession(
+                            officeSubmitKeys.session(`shift:float:${shiftId}:${duId}`),
+                          );
+                          setFloatEditOpen((open) => !open);
+                        }}
+                      >
+                        <Icon name="pencil" size="xs" />
+                      </Button>
+                    )}
+                  </>
+                }
+                value={plus(recon.openingFloat)}
+              />
+              {floatEditOpen && (
+                <div
+                  className="flex flex-col gap-2 rounded-input border border-border-soft bg-surface-alt p-2.5"
+                  aria-label="Edit opening float"
+                >
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div className="flex flex-col gap-1">
+                      <FieldLabel htmlFor={`inline-float-${duId}`}>
+                        New opening float (₹)
+                      </FieldLabel>
+                      <Input
+                        id={`inline-float-${duId}`}
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="any"
+                        placeholder="0"
+                        value={floatDraft}
+                        onChange={(e) => {
+                          setFloatDraft(e.target.value);
+                          if (floatError) setFloatError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') e.preventDefault();
+                        }}
+                        className="font-mono tabular-nums"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <FieldLabel htmlFor={`inline-float-reason-${duId}`}>
+                        {isZeroState ? 'Reason (optional)' : 'Reason (required)'}
+                      </FieldLabel>
+                      <Input
+                        id={`inline-float-reason-${duId}`}
+                        type="text"
+                        placeholder={isZeroState ? 'Optional note' : 'Why are you changing this?'}
+                        value={floatReason}
+                        onChange={(e) => {
+                          setFloatReason(e.target.value);
+                          if (floatError) setFloatError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') e.preventDefault();
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <FieldError message={floatError ?? undefined} />
+                  <div className="flex items-center justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      disabled={updateShiftSetup.isPending}
+                      onClick={() => {
+                        setFloatEditOpen(false);
+                        setFloatError(null);
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="xs"
+                      loading={updateShiftSetup.isPending}
+                      disabled={updateShiftSetup.isPending}
+                      onClick={() => {
+                        const nextFloat = floatDraft.trim() === '' ? 0 : Number(floatDraft);
+                        if (!Number.isFinite(nextFloat) || nextFloat < 0) {
+                          setFloatError('Enter a valid non-negative opening float.');
+                          return;
+                        }
+                        const trimmedReason = floatReason.trim();
+                        if (!isZeroState && !trimmedReason) {
+                          setFloatError('Enter a reason to update an active shift.');
+                          return;
+                        }
+                        const baseAssignments =
+                          shiftStaffAssignments && shiftStaffAssignments.length > 0
+                            ? shiftStaffAssignments.map((a) => ({
+                                duId: a.duId,
+                                userId: a.userId,
+                                openingFloat:
+                                  a.duId === duId && a.userId === userId
+                                    ? nextFloat
+                                    : Number(a.openingFloat ?? 0) || 0,
+                              }))
+                            : [{ duId, userId, openingFloat: nextFloat }];
+                        const payload = {
+                          reason: trimmedReason || null,
+                          staffAssignments: baseAssignments,
+                        };
+                        void sendKeyed(floatKeySession, payload, (idempotencyKey) =>
+                          updateShiftSetup.mutateAsync({
+                            shiftId,
+                            payload,
+                            idempotencyKey,
+                          }),
+                        )
+                          .then((answer) => {
+                            setFloatOverride(nextFloat);
+                            if (acceptedResult) {
+                              const updated = answer.recalculatedHandovers.find(
+                                (h) => h.id === acceptedResult.handover.id,
+                              );
+                              if (updated) {
+                                setAcceptedResult({
+                                  ...acceptedResult,
+                                  openingFloat: Number(updated.openingFloat),
+                                  expectedCash: Number(updated.expectedCash),
+                                  varianceAmount: Number(updated.varianceAmount),
+                                });
+                              } else {
+                                setAcceptedResult(null);
+                              }
+                            }
+                            setFloatEditOpen(false);
+                            setFloatError(null);
+                            onOpeningFloatUpdated?.(nextFloat);
+                          })
+                          .catch((err: any) => {
+                            setFloatError(err?.message || 'Could not update opening float.');
+                          });
+                      }}
+                    >
+                      Save float
+                    </Button>
+                  </div>
+                </div>
+              )}
               <ReconLine label="Cash drops" value={minus(recon.drops)} />
+              {preview.drawerExpenses > 0 && (
+                <ReconLine
+                  label="Expenses paid from drawer"
+                  value={minus(preview.drawerExpenses)}
+                />
+              )}
               <ReconLine total label="Expected in drawer" value={formatMoney(recon.expected)} />
               <ReconLine label="Declared cash" value={formatMoney(recon.declaredCash)} />
               <ReconLine

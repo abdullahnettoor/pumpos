@@ -69,3 +69,36 @@ describe('SectionHeader controls (#567)', () => {
     ).toEqual(['range', 'search']);
   });
 });
+
+describe('SectionHeader titleAddon and trailing', () => {
+  it('renders titleAddon beside the heading and trailing controls at the right', () => {
+    render(
+      <SectionHeader
+        title="Customer sales"
+        titleAddon={<span data-testid="addon">i</span>}
+        subtitle="Receivables, not cash"
+        trailing={<button type="button">Add</button>}
+      />,
+    );
+    const header = screen.getByTestId('section-header-customer-sales');
+    const heading = screen.getByRole('heading', { level: 2, name: 'Customer sales' });
+    expect(heading.nextElementSibling?.getAttribute('data-testid')).toBe('addon');
+    const addBtn = screen.getByRole('button', { name: 'Add' });
+    expect(header.contains(addBtn)).toBe(true);
+    expect(addBtn.parentElement?.className).toContain('ml-auto');
+  });
+
+  it('ignores false titleAddon and trailing values without rendering empty wrappers', () => {
+    render(
+      <SectionHeader
+        title="Cash"
+        subtitle="Count includes the float"
+        titleAddon={false}
+        trailing={false}
+      />,
+    );
+    const header = screen.getByTestId('section-header-cash');
+    expect(header.className).toBe('flex items-baseline gap-2 px-0.5');
+    expect(header.children).toHaveLength(2);
+  });
+});

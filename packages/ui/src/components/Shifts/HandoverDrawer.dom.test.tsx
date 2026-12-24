@@ -17,6 +17,8 @@ const recordCollection = vi.fn();
 const voidCreditSale = vi.fn();
 const voidOmcCardSale = vi.fn();
 
+const updateShiftSetup = vi.fn();
+
 vi.mock('../../services/cloud.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   CloudTransactionService: class {
@@ -61,9 +63,50 @@ const queries: { customers: () => FakeQuery; productSales: () => FakeQuery } = {
 vi.mock('../../query/hooks.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useAllVehicles: () => loaded([]),
+  useExpenseCategories: () => loaded([{ id: NOZZLE_B, name: 'Generator' }]),
+  useProducts: () =>
+    loaded([
+      {
+        id: NOZZLE_C,
+        name: 'Oil',
+        productType: 'LUBRICANT',
+        inventoryType: 'ITEM',
+        stockTracked: true,
+        sellingPrice: 25,
+      },
+      {
+        id: 'prod-service',
+        name: 'Car Wash',
+        productType: 'OTHER',
+        inventoryType: 'ITEM',
+        stockTracked: false,
+        sellingPrice: 200,
+      },
+      {
+        id: 'prod-bulk-lube',
+        name: 'Bulk Grease',
+        productType: 'LUBRICANT',
+        inventoryType: 'BULK',
+        stockTracked: true,
+        sellingPrice: 150,
+      },
+      { id: 'prod-petrol', name: 'Petrol', productType: 'FUEL', sellingPrice: 100 },
+    ]),
   useCustomers: () => queries.customers(),
   useMerchandiseHandovers: () => queries.productSales(),
   useMerchandiseSales: () => loaded([]),
+  useUpdateOpenShiftSetupMutation: () => ({
+    mutateAsync: ({
+      shiftId,
+      payload,
+      idempotencyKey,
+    }: {
+      shiftId: string;
+      payload: unknown;
+      idempotencyKey?: string;
+    }) => updateShiftSetup(shiftId, payload, { idempotencyKey }),
+    isPending: false,
+  }),
 }));
 
 // The Edit link opens the Handover Product Sale drawer; its own form is pinned
@@ -145,6 +188,7 @@ describe('HandoverDrawer', () => {
     recordCollection.mockReset();
     voidCreditSale.mockReset().mockResolvedValue({});
     voidOmcCardSale.mockReset().mockResolvedValue({});
+    updateShiftSetup.mockReset();
     queries.customers = () => loaded([]);
     queries.productSales = () => loaded([]);
     // Only the noise these tests provoke on purpose; React's act() and
@@ -162,6 +206,134 @@ describe('HandoverDrawer', () => {
   it('renders nothing while closed', () => {
     renderWithProviders(<HandoverDrawer {...baseProps({ isOpen: false })} />);
     expect(screen.queryByText(/Handover ·/)).toBeNull();
+  });
+
+  it('edits cash and own use inline, deducts only cash and fuel, and clears the staged list', async () => {
+    renderWithProviders(<HandoverDrawer {...baseProps()} />);
+    setReading(NOZZLE_A, '1050');
+    setField('cashHandedOver', '4650');
+    const change = (label: RegExp, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    expect(screen.queryByRole('radiogroup', { name: 'Expense mode' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Add expense \/ own use/ }));
+    const addEntryBtn = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Add entry' });
+    expect(addEntryBtn().disabled).toBe(true);
+    change(/^Expense category/, NOZZLE_B);
+    change(/^Amount \(₹\)/, '50');
+    expect(addEntryBtn().disabled).toBe(false);
+    fireEvent.click(addEntryBtn());
+    expect(rowValue('Expenses paid from drawer')).toBe('−₹50.00');
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Fuel / stock own use' }));
+    expect(screen.queryByText(/Car Wash/)).toBeNull();
+    expect(screen.queryByText(/Bulk Grease/)).toBeNull();
+    change(/^Expense category/, NOZZLE_B);
+    change(/^Fuel or product/, NOZZLE_A);
+    change(/^Quantity/, '2');
+    fireEvent.click(addEntryBtn());
+    expect(rowValue('Own use (fuel)')).toBe('−₹200.00');
+
+    change(/^Expense category/, NOZZLE_B);
+    change(/^Fuel or product/, NOZZLE_C);
+    change(/^Quantity/, '3');
+    fireEvent.click(addEntryBtn());
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+    setField('cashDrops', '100');
+    expect(rowValue('Cash drops')).toBe('−₹100.00');
+    expect(rowValue('Own use (fuel)')).toBe('−₹200.00');
+    expect(rowValue('Product own use')).toBe('₹75.00');
+    expect(rowValue('Expected in drawer')).toBe('₹4,650.00');
+    expect(variance().textContent).toBe('Balanced');
+    for (const i of [3, 2, 1]) fireEvent.click(screen.getByLabelText(`Remove expense ${i}`));
+    expect(rowValue('Expected in drawer')).toBe('₹4,900.00');
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync.mock.calls[0][0].payload).toMatchObject({ expenses: [], cashDrops: 100 });
+  });
+
+  it('keeps staged fuel selected when only its product ID is recorded', () => {
+    renderWithProviders(
+      <HandoverDrawer
+        {...baseProps({
+          existingHandover: {
+            cashHandedOver: '4950',
+            expenses: [
+              {
+                id: 'fuel',
+                mode: 'STOCK_OWN_USE',
+                categoryId: NOZZLE_B,
+                productId: 'prod-petrol',
+                quantity: 1,
+                unitPrice: 100,
+                amount: 100,
+              },
+            ],
+          },
+        })}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Generator/ }));
+    expect(screen.getByLabelText<HTMLSelectElement>(/^Fuel or product/).value).toBe('prod-petrol');
+  });
+
+  it('shows staged rows and omits expenses on a drops-only edit', async () => {
+    renderWithProviders(
+      <HandoverDrawer
+        {...baseProps({
+          existingHandover: {
+            cashHandedOver: '4850',
+            cashDrops: '25',
+            expenses: [{ id: 'existing', mode: 'CASH_DRAWER', categoryId: NOZZLE_B, amount: 50 }],
+          },
+        })}
+      />,
+    );
+    setReading(NOZZLE_A, '1050');
+    expect(screen.getByText('Paid from drawer')).toBeDefined();
+    setField('cashDrops', '100');
+    expect(rowValue('Expected in drawer')).toBe('₹4,850.00');
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync.mock.calls[0][0].payload).not.toHaveProperty('expenses');
+  });
+
+  it('sends edited cash and merchandise using the input contract, without persisted prices or ids', async () => {
+    renderWithProviders(
+      <HandoverDrawer
+        {...baseProps({
+          existingHandover: {
+            cashHandedOver: '4950',
+            expenses: [
+              { id: 'cash', mode: 'CASH_DRAWER', categoryId: NOZZLE_B, amount: 50 },
+              {
+                id: 'stock',
+                mode: 'STOCK_OWN_USE',
+                categoryId: NOZZLE_B,
+                productId: NOZZLE_C,
+                quantity: 1,
+                unitPrice: 25,
+                amount: 25,
+              },
+            ],
+          },
+        })}
+      />,
+    );
+    setReading(NOZZLE_A, '1050');
+    fireEvent.click(screen.getByRole('button', { name: /Paid from drawer/ }));
+    fireEvent.change(screen.getByLabelText('Amount (₹)'), { target: { value: '65.50' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save entry' }));
+    fireEvent.click(screen.getByRole('button', { name: /Oil/ }));
+    fireEvent.change(screen.getByLabelText('Quantity for own use'), { target: { value: '2.125' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save entry' }));
+    expect(rowValue('Product own use')).toBe('₹53.13');
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync.mock.calls[0][0].payload.expenses).toEqual([
+      { mode: 'CASH_DRAWER', categoryId: NOZZLE_B, amount: 65.5 },
+      { mode: 'STOCK_OWN_USE', categoryId: NOZZLE_B, productId: NOZZLE_C, quantity: 2.125 },
+    ]);
   });
 
   it('identifies the attendant and their dispenser unit', () => {
@@ -264,7 +436,6 @@ describe('HandoverDrawer', () => {
       );
       setReading(NOZZLE_A, '1050'); // ₹5,000 fuel
       setField('cardHandedOver', '1500');
-      fireEvent.click(screen.getByRole('button', { name: /Add cash drop/ }));
       setField('cashDrops', '2000');
       setField('cashHandedOver', '3000');
       expect(rowValue('Card · UPI')).toBe('−₹1,500.00');
@@ -551,41 +722,35 @@ describe('HandoverDrawer', () => {
     });
   });
 
-  // #304/#324: most handovers have no drop, so the field hides behind "+ Add cash drop".
-  describe('cash drops row', () => {
-    const addButton = () => screen.queryByRole('button', { name: /Add cash drop/ });
-    const removeButton = () => screen.getByRole('button', { name: 'Remove cash drop' });
-
-    it('hides the drops field on a new handover until "Add cash drop" is clicked', () => {
+  describe('cash drops input', () => {
+    it('shows the drops field enabled beside cash handed over without the redundant credit chits box', () => {
       renderWithProviders(<HandoverDrawer {...baseProps()} />);
-      expect(input('cashDrops')).toBeNull();
-      fireEvent.click(addButton()!);
-      expect(input('cashDrops')).not.toBeNull();
-      expect(addButton()).toBeNull();
+      expect(input('cashDrops').disabled).toBe(false);
+      expect(screen.queryByRole('button', { name: /Add drop/ })).toBeNull();
+      expect(screen.queryByText('Credit chits total')).toBeNull();
+      expect(screen.queryByText(/Taken mid-shift/)).toBeNull();
+      const tip = screen.getByRole('button', { name: 'About cash drops' });
+      fireEvent.focus(tip);
+      expect(screen.getByRole('tooltip').textContent).toMatch(/Taken mid-shift/);
     });
 
-    it('starts open showing the drops of an edited handover that had them', async () => {
+    it('prefills the drops of an edited handover that had them', async () => {
       renderWithProviders(
         <HandoverDrawer
           {...baseProps({ existingHandover: { cashHandedOver: '4000', cashDrops: '1000' } })}
         />,
       );
-      expect(addButton()).toBeNull();
       await waitFor(() => expect(input('cashDrops').value).toBe('1000'));
     });
 
-    it('zeroes the drops when removed, and the variance follows', async () => {
+    it('updates variance when drops are entered and cleared', async () => {
       renderWithProviders(<HandoverDrawer {...baseProps()} />);
       setReading(NOZZLE_A, '1050'); // expects ₹5,000
       setField('cashHandedOver', '4000');
-      fireEvent.click(addButton()!);
       setField('cashDrops', '1000'); // 4,000 + 1,000 dropped = balanced
       await waitFor(() => expect(variance().textContent).toBe('Balanced'));
-      fireEvent.click(removeButton());
-      expect(input('cashDrops')).toBeNull();
+      setField('cashDrops', '');
       await waitFor(() => expect(variance().textContent).toBe('−₹1,000.00'));
-      fireEvent.click(addButton()!);
-      expect(input('cashDrops').value).toBe('');
     });
   });
 
@@ -753,5 +918,163 @@ describe('HandoverDrawer', () => {
     fireEvent.change(testingInput, { target: { value: '2' } });
     expect(testingInput.isConnected).toBe(true);
     expect(document.activeElement).toBe(testingInput);
+  });
+
+  it('renders Card and UPI terminals in a table with live totals and keeps focus', () => {
+    renderWithProviders(
+      <HandoverDrawer
+        {...baseProps({
+          stationHasConfiguredTerminals: true,
+          terminals: [
+            {
+              terminalId: 't-1',
+              duId: 'du-1',
+              label: 'Card / UPI 1',
+              provider: 'Demo Bank',
+              supportsCard: true,
+              supportsUpi: true,
+            },
+            {
+              terminalId: 't-2',
+              duId: 'du-1',
+              label: 'Card Only 2',
+              provider: 'Demo Bank',
+              supportsCard: true,
+              supportsUpi: false,
+            },
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.getByText('No UPI')).toBeDefined();
+    const card1 = screen.getByLabelText('Card (₹), Card / UPI 1') as HTMLInputElement;
+    const upi1 = screen.getByLabelText('UPI (₹), Card / UPI 1') as HTMLInputElement;
+    const card2 = screen.getByLabelText('Card (₹), Card Only 2') as HTMLInputElement;
+
+    card1.focus();
+    fireEvent.change(card1, { target: { value: '1200' } });
+    expect(document.activeElement).toBe(card1);
+    fireEvent.change(upi1, { target: { value: '300' } });
+    fireEvent.change(card2, { target: { value: '500' } });
+
+    const table = card1.closest('table')!;
+    const rows = table.querySelectorAll('tbody tr');
+    expect(rows[0].textContent).toContain('₹1,500.00');
+    expect(rows[1].textContent).toContain('₹500.00');
+    const footer = table.querySelector('tfoot')!;
+    expect(footer.textContent).toContain('₹1,700.00');
+    expect(footer.textContent).toContain('₹300.00');
+    expect(footer.textContent).toContain('₹2,000.00');
+  });
+
+  it('keeps row and footer totals aligned when a saved amount sits on a disabled method', () => {
+    renderWithProviders(
+      <HandoverDrawer
+        {...baseProps({
+          stationHasConfiguredTerminals: true,
+          existingHandover: {
+            cashHandedOver: '0',
+            terminalEntries: [{ terminalId: 't-card-only', cardAmount: 400, upiAmount: 100 }],
+          },
+          terminals: [
+            {
+              terminalId: 't-both',
+              duId: 'du-1',
+              label: 'POS 1',
+              supportsCard: true,
+              supportsUpi: true,
+            },
+            {
+              terminalId: 't-card-only',
+              duId: 'du-1',
+              label: 'POS 2',
+              supportsCard: true,
+              supportsUpi: false,
+            },
+          ],
+        })}
+      />,
+    );
+    const table = screen.getByLabelText('Card (₹), POS 2').closest('table')!;
+    expect(table.querySelectorAll('tbody tr')[1].textContent).toContain('₹500.00');
+    expect(table.querySelector('tfoot')!.textContent).toContain('₹500.00');
+  });
+
+  it('omits "None this shift." copy when Customer sales and Expenses are empty', () => {
+    renderWithProviders(<HandoverDrawer {...baseProps()} />);
+    expect(screen.queryByText('None this shift.')).toBeNull();
+  });
+
+  describe('inline opening float edit (#841)', () => {
+    it('hides the Opening float Edit button when canEditSetup is false', () => {
+      renderWithProviders(
+        <HandoverDrawer {...baseProps({ openingFloat: 20000, canEditSetup: false })} />,
+      );
+      expect(screen.queryByRole('button', { name: /Edit opening float/i })).toBeNull();
+    });
+
+    it('updates opening float inline, sends full staffAssignments, and refreshes Expected & Variance immediately', async () => {
+      updateShiftSetup.mockResolvedValueOnce({
+        shiftId: 'shift-1',
+        isZeroState: false,
+        reason: 'Extra zero typo',
+        staffAssignments: [
+          { duId: 'du-1', userId: 'user-1', openingFloat: 2000 },
+          { duId: 'du-2', userId: 'user-2', openingFloat: 1000 },
+        ],
+        terminalLinks: [],
+        recalculatedHandovers: [],
+        reattributedCounts: { handovers: 0, sales: 0, customerTransactions: 0 },
+      });
+
+      renderWithProviders(
+        <HandoverDrawer
+          {...baseProps({
+            openingFloat: 20000,
+            canEditSetup: true,
+            isZeroState: false,
+            shiftStaffAssignments: [
+              { duId: 'du-1', userId: 'user-1', openingFloat: 20000 },
+              { duId: 'du-2', userId: 'user-2', openingFloat: 1000 },
+            ],
+          })}
+        />,
+      );
+
+      // 10 L @ ₹100 = ₹1,000 fuel sales + ₹20,000 float = ₹21,000 expected.
+      setReading(NOZZLE_A, '1010');
+      setField('cashHandedOver', '3000');
+      expect(rowValue('Opening float')).toBe('+₹20,000.00');
+      expect(rowValue('Expected in drawer')).toBe('₹21,000.00');
+      expect(variance().textContent).toContain('18,000.00');
+
+      fireEvent.click(screen.getByRole('button', { name: /Edit opening float/i }));
+      fireEvent.change(screen.getByLabelText(/New opening float/i), { target: { value: '2000' } });
+
+      // Active shift requires a reason.
+      fireEvent.click(screen.getByRole('button', { name: 'Save float' }));
+      expect(screen.getByText(/Enter a reason/i)).toBeDefined();
+      expect(updateShiftSetup).not.toHaveBeenCalled();
+
+      fireEvent.change(screen.getByLabelText(/Reason/i), { target: { value: 'Extra zero typo' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save float' }));
+
+      await waitFor(() => expect(updateShiftSetup).toHaveBeenCalledTimes(1));
+      const [shiftId, payload] = updateShiftSetup.mock.calls[0];
+      expect(shiftId).toBe('shift-1');
+      expect(payload).toEqual({
+        reason: 'Extra zero typo',
+        staffAssignments: [
+          { duId: 'du-1', userId: 'user-1', openingFloat: 2000 },
+          { duId: 'du-2', userId: 'user-2', openingFloat: 1000 },
+        ],
+      });
+
+      // Immediately updated preview: ₹1,000 fuel + ₹2,000 float = ₹3,000 expected -> Balanced.
+      await waitFor(() => expect(rowValue('Opening float')).toBe('+₹2,000.00'));
+      expect(rowValue('Expected in drawer')).toBe('₹3,000.00');
+      expect(variance().textContent).toContain('Balanced');
+    });
   });
 });

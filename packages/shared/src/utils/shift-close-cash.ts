@@ -68,13 +68,15 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  * Two-level variance (#287). Attendant variance = Σ (declared + drops −
  * expected) per Drawer; office count variance = counted − Σ declared (less
  * unassigned drops at close). The ledger receives Σ declared cash sales plus
- * named drops at close; attendant shortages are not posted.
+ * named drops at close and drawer spending. Metered fuel own use was already
+ * deducted at handover; merchandise own use never enters cash sales.
  */
 export function computeShiftCloseCash<D extends CloseCashDrawer>(
   totals: {
     openingFloat: number;
     cashSales: number;
     handoverCashDrops: number;
+    drawerExpenseTotal?: number;
     drawers: D[];
   },
   closingCash: number,
@@ -110,7 +112,8 @@ export function computeShiftCloseCash<D extends CloseCashDrawer>(
     attendantVariance,
     drawerCloseCashDrops: round2(named),
     unassignedCloseCashDrops: round2(unassigned),
-    cashSales: round2(totals.cashSales + named),
+    // The office counts only cash received. Recover drawer spending for the ledger.
+    cashSales: round2(totals.cashSales + named + (totals.drawerExpenseTotal ?? 0)),
     expectedDrawerCash,
     cashVariance: round2(closingCash - expectedDrawerCash),
   };
@@ -121,6 +124,33 @@ export const VARIANCE_EPSILON = 0.005;
 
 /** True when a variance is zero to the paisa. */
 export const isBalancedVariance = (v: number) => Math.abs(v) < VARIANCE_EPSILON;
+
+/**
+ * Read a Shift Summary snapshot's `drawers`, backfilling `duCode` from
+ * `snap.handovers` for immutable snapshots closed before drawers carried
+ * `duCode` directly. One rule shared by web/desktop, PDF, and mobile.
+ */
+export function snapshotDrawersWithCodes<D extends Record<string, unknown>>(snap: {
+  drawers?: unknown;
+  handovers?: unknown;
+}): (D & { duCode: string | null })[] {
+  const handovers = Array.isArray(snap.handovers)
+    ? (snap.handovers as Record<string, unknown>[])
+    : [];
+  const duCodeByDuId = new Map<string, string>();
+  for (const h of handovers) {
+    if (typeof h.duId === 'string' && h.duId && typeof h.duCode === 'string' && h.duCode) {
+      duCodeByDuId.set(h.duId, h.duCode);
+    }
+  }
+  const drawers = Array.isArray(snap.drawers) ? (snap.drawers as D[]) : [];
+  return drawers.map((d) => {
+    const own = typeof d.duCode === 'string' && d.duCode ? d.duCode : null;
+    const fromHandover =
+      typeof d.duId === 'string' && d.duId ? (duCodeByDuId.get(d.duId) ?? null) : null;
+    return { ...d, duCode: own ?? fromHandover };
+  });
+}
 
 /** The lines of the close-shift cash summary (#307). They add up:
  *  openingFloats + cashDeclared − handoverDrops − unassignedCloseDrops =
@@ -140,6 +170,7 @@ export interface CloseCashRecon<D extends CloseCashDrawer = CloseCashDrawer> {
   openingFloat?: number | string | null;
   cashSales?: number | string | null;
   handoverCashDrops?: number | string | null;
+  drawerExpenseTotal?: number | string | null;
   drawers?: D[] | null;
 }
 
@@ -185,6 +216,7 @@ export function buildCloseCashSummary<D extends CloseCashDrawer>(input: {
     openingFloat: Number(recon.openingFloat || 0),
     cashSales: Number(recon.cashSales || 0),
     handoverCashDrops: Number(recon.handoverCashDrops || 0),
+    drawerExpenseTotal: Number(recon.drawerExpenseTotal || 0),
     drawers: Array.isArray(recon.drawers) ? recon.drawers : [],
   };
   const closeCash = computeShiftCloseCash(

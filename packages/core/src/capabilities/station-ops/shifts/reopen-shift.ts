@@ -20,9 +20,18 @@ export interface ReopenShiftCommand {
   shiftId: string;
 }
 
+export interface HandoverPostingReverser {
+  /**
+   * Reverse shift-close stock movements and void linked Cash-from-Drawer Office
+   * Expenses while reopening under the shift/station write locks.
+   */
+  reverseForShift(shift: Shift, ctx: ExecutionContext): Promise<Result<void>>;
+}
+
 export interface ReopenShiftDeps extends ShiftWriteDeps {
   summaries: ShiftSummaryWriter;
   stockVariances: StockVarianceRepository;
+  handoverPosting?: HandoverPostingReverser;
   events: EventPublisher;
 }
 
@@ -99,6 +108,10 @@ export class ReopenShift implements UseCase<ReopenShiftCommand, Shift> {
     };
     await this.deps.shifts.save(reopened);
     await this.deps.summaries.deleteForShift(shift.id);
+    if (this.deps.handoverPosting) {
+      const reversed = await this.deps.handoverPosting.reverseForShift(reopened, ctx);
+      if (!reversed.success) return reversed;
+    }
 
     await this.deps.events.publish([
       eventFromContext(ctx, {

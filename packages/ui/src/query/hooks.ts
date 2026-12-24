@@ -35,6 +35,11 @@ import {
   type UserPermissionsView,
 } from '@pump/shared';
 import { patchQueryData } from './patches/applyPatch.js';
+import {
+  withCancelledActiveShift,
+  withUpdatedOpenShiftSetup,
+  type ShiftStatusSlice,
+} from './patches/shiftStatus.js';
 import { flashRows } from '../utils/rowFlash.js';
 import {
   withRecordedCurrentPrice,
@@ -60,12 +65,16 @@ import type {
 } from '@pump/shared';
 import type {
   BusinessDayStatusResponse,
+  CancelShiftPayload,
+  CancelShiftResult,
   DailyCashBook,
   DashboardSummary,
   FuelPrice,
   FundingAccount,
   FinancialAccountRow,
   SupplierPaymentRow,
+  UpdateOpenShiftSetupPayload,
+  UpdateOpenShiftSetupResult,
 } from '../services/cloud.js';
 import type {
   AccessDocument,
@@ -601,6 +610,8 @@ export const mutationKeys = {
   officeRecord: () => ['record-office-record'] as const,
   voidOfficeRecord: () => ['void-office-record'] as const,
   fuelPrice: () => ['record-fuel-price'] as const,
+  updateOpenShiftSetup: () => ['update-open-shift-setup'] as const,
+  cancelShift: () => ['cancel-shift'] as const,
 } as const;
 
 type Options<T> = Omit<UseQueryOptions<T, Error, T, readonly unknown[]>, 'queryKey' | 'queryFn'>;
@@ -2800,6 +2811,69 @@ export function useRecordProductSale(stationId: string | null | undefined) {
       }
       // The seller's Product sales row confirms it (#606).
       flashRows([answer?.sale?.attendantId]);
+      void invalidate(stationId);
+    },
+  });
+}
+
+/**
+ * Update an OPEN shift's setup (opening floats, attendant assignments, POS
+ * terminal links). Patches server-returned figures into the cached shift status
+ * synchronously and starts operational invalidation in the background (#841).
+ */
+export function useUpdateOpenShiftSetupMutation(stationId: string | null | undefined) {
+  const invalidate = useInvalidateOperational();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: mutationKeys.updateOpenShiftSetup(),
+    mutationFn: (vars: {
+      shiftId: string;
+      payload: UpdateOpenShiftSetupPayload;
+      idempotencyKey?: string;
+      labels?: { staffNames?: Map<string, string> };
+    }): Promise<UpdateOpenShiftSetupResult> =>
+      shiftService.updateShiftSetup(vars.shiftId, vars.payload, {
+        idempotencyKey: vars.idempotencyKey,
+      }),
+    // Synchronous on purpose (pump-data-caching rule 6).
+    onSuccess: (answer, vars) => {
+      if (stationId) {
+        patchQueryData<ShiftStatusSlice>(qc, queryKeys.shiftStatus(stationId, false), (status) =>
+          withUpdatedOpenShiftSetup(status, answer, vars.labels),
+        );
+      }
+      void invalidate(stationId);
+    },
+  });
+}
+
+/**
+ * Cancel an empty (zero-state) OPEN shift. Invalidates operational queries in
+ * the background without gating success feedback on the refetch (#841).
+ */
+export function useCancelShiftMutation(stationId: string | null | undefined) {
+  const invalidate = useInvalidateOperational();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: mutationKeys.cancelShift(),
+    mutationFn: (vars: {
+      shiftId: string;
+      payload: CancelShiftPayload;
+      idempotencyKey?: string;
+    }): Promise<CancelShiftResult> =>
+      shiftService.cancelShift(vars.shiftId, vars.payload, {
+        idempotencyKey: vars.idempotencyKey,
+      }),
+    // Synchronous on purpose (pump-data-caching rule 6).
+    onSuccess: (_answer, vars) => {
+      if (stationId) {
+        patchQueryData<ShiftStatusSlice>(qc, queryKeys.shiftStatus(stationId, false), (status) =>
+          withCancelledActiveShift(status, vars.shiftId),
+        );
+        patchQueryData<ShiftStatusSlice>(qc, queryKeys.shiftStatus(stationId, true), (status) =>
+          withCancelledActiveShift(status, vars.shiftId),
+        );
+      }
       void invalidate(stationId);
     },
   });

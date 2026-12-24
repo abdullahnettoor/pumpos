@@ -666,4 +666,104 @@ describe('OpenShiftForm', () => {
       expect(openButton().disabled).toBe(true);
     });
   });
+
+  describe('preventive opening float warning (#841)', () => {
+    const DUS = [{ id: 'du-1', code: 'DU-1', name: 'Pump One' }];
+    const STAFF = [{ id: 'u-1', fullName: 'Ravi' }];
+    const SUMMARY = {
+      snapshotData: {
+        openingCash: 2000,
+        drawers: [{ duId: 'du-1', openingFloat: 2000 }],
+      },
+    };
+
+    it('shows a non-blocking warning when entered float exceeds 3x the previous shift float', async () => {
+      renderForm(
+        {
+          dispensers: DUS,
+          staff: STAFF,
+          lastShift: { id: 'sh-prev' },
+          lastShiftSummary: SUMMARY,
+          staffAssignments: [{ duId: 'du-1', userId: 'u-1', openingFloat: 20000 }],
+        },
+        { requestedState: 'OPEN', openBusinessDays: [{ businessDate: TODAY }] },
+      );
+
+      expect(screen.getByTestId('float-warning-du-1').textContent).toBe(
+        'Usually ₹2,000 — double-check for an extra zero',
+      );
+      await waitFor(() => expect(openButton().disabled).toBe(false));
+    });
+
+    it('does not warn when entered float is at or below 3x the previous shift float', () => {
+      renderForm({
+        dispensers: DUS,
+        staff: STAFF,
+        lastShift: { id: 'sh-prev' },
+        lastShiftSummary: SUMMARY,
+        staffAssignments: [{ duId: 'du-1', userId: 'u-1', openingFloat: 6000 }],
+      });
+
+      expect(screen.queryByTestId('float-warning-du-1')).toBeNull();
+    });
+  });
+
+  describe('per-shift DU toggle (#848)', () => {
+    const DUS = [
+      { id: 'du-1', code: 'DU-1', name: 'Pump One' },
+      { id: 'du-2', code: 'DU-2', name: 'Pump Two' },
+    ];
+    const STAFF = [{ id: 'u-1', fullName: 'Ravi' }];
+
+    it('renders the running switch per DU and calls onToggleDuRunning when toggled', () => {
+      const onToggleDuRunning = vi.fn();
+      renderForm({
+        dispensers: DUS,
+        staff: STAFF,
+        staffAssignments: [
+          { duId: 'du-1', userId: 'u-1', openingFloat: 500 },
+          { duId: 'du-2', userId: '', openingFloat: 0 },
+        ],
+        skippedDuIds: new Set<string>(),
+        onToggleDuRunning,
+      });
+
+      const du2Switch = document.getElementById('running-du-2') as HTMLInputElement;
+      expect(du2Switch.checked).toBe(true);
+      fireEvent.click(du2Switch);
+      expect(onToggleDuRunning).toHaveBeenCalledWith('du-2', false);
+    });
+
+    it('excludes a skipped DU from unattended blocking validation and hides its inputs', () => {
+      renderForm({
+        dispensers: DUS,
+        staff: STAFF,
+        staffAssignments: [
+          { duId: 'du-1', userId: 'u-1', openingFloat: 500 },
+          { duId: 'du-2', userId: '', openingFloat: 0 },
+        ],
+        skippedDuIds: new Set(['du-2']),
+        onToggleDuRunning: vi.fn(),
+      });
+
+      expect(openButton().disabled).toBe(false);
+      expect(document.getElementById('attendant-du-2')).toBeNull();
+      expect(screen.getByText(/Off this shift — no attendant/i)).toBeDefined();
+    });
+
+    it('blocks opening when all DUs are turned off for the shift', () => {
+      renderForm({
+        dispensers: DUS,
+        staff: STAFF,
+        staffAssignments: [],
+        skippedDuIds: new Set(['du-1', 'du-2']),
+        onToggleDuRunning: vi.fn(),
+      });
+
+      expect(openButton().disabled).toBe(true);
+      expect(screen.getByRole('alert').textContent).toMatch(
+        /At least one dispenser must be running/i,
+      );
+    });
+  });
 });

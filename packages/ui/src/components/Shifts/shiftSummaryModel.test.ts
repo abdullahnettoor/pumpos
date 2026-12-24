@@ -136,6 +136,28 @@ describe('readShiftSummary', () => {
     expect(s.terminals[0].handledBy).toEqual(['Ravi · DU1']);
   });
 
+  it('enriches drawers with duCode from handovers for legacy snapshots', () => {
+    const s = readShiftSummary(
+      record({
+        handovers: [
+          { id: 'h1', userId: 'u1', duId: 'd1', duCode: 'DU-1', attendantName: 'Ravi' },
+          { id: 'h2', userId: 'u2', duId: 'd2', duCode: 'DU-2', attendantName: 'Sita' },
+        ],
+        drawers: [
+          { attendantId: 'u1', attendantName: 'Ravi', duId: 'd1', duName: 'Dispenser 1' },
+          {
+            attendantId: 'u2',
+            attendantName: 'Sita',
+            duId: 'd2',
+            duCode: 'DU-2',
+            duName: 'Dispenser 2',
+          },
+        ],
+      }),
+    );
+    expect(s.drawers.map((d) => d.duCode)).toEqual(['DU-1', 'DU-2']);
+  });
+
   it('reads the two-level cash reconciliation with its drops', () => {
     const s = readShiftSummary(
       record({

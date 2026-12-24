@@ -23,6 +23,7 @@ vi.mock('../../hooks/useStationBusinessDate.js', () => ({
 const openShift = vi.fn();
 const getShiftStatus = vi.fn();
 const closeShift = vi.fn();
+const cancelShift = vi.fn();
 vi.mock('../../services/cloud.js', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   const Base = actual.CloudShiftService as new () => object;
@@ -32,6 +33,7 @@ vi.mock('../../services/cloud.js', async (importOriginal) => {
       openShift = (...a: unknown[]) => openShift(...a);
       getShiftStatus = (...a: unknown[]) => getShiftStatus(...a);
       closeShift = (...a: unknown[]) => closeShift(...a);
+      cancelShift = (...a: unknown[]) => cancelShift(...a);
     },
   };
 });
@@ -150,6 +152,7 @@ beforeEach(() => {
   openShift.mockReset();
   getShiftStatus.mockReset();
   closeShift.mockReset();
+  cancelShift.mockReset();
   sessionStorage.clear();
   stationDay.current = '2026-10-14';
   // 17:30 IST on the shift's day: before its 22:00 scheduled end.
@@ -689,6 +692,9 @@ describe('the live board after a handover whose refresh failed (#606 review 2)',
       );
       // Suresh's handover is accepted: the board takes it from the answer.
       patchShiftStatusWithHandover(client, 'st-1', {
+        expenses: [],
+        drawerExpenseTotal: 0,
+        ownUseTotal: 0,
         handover: {
           id: 'h2',
           shiftId: 'sh-1',
@@ -743,5 +749,48 @@ describe('the live board after a handover whose refresh failed (#606 review 2)',
     } finally {
       restore();
     }
+  });
+});
+
+describe('Editable open shift setup & cancel empty shift (#841)', () => {
+  const zeroStateShift = {
+    ...activeShift,
+    isZeroState: true,
+    handovers: [],
+    nozzleReadings: [reading('n1', 'du1', 100, 100)],
+    staffAssignments: [
+      {
+        userId: 'u1',
+        userName: 'Ravi',
+        duId: 'du1',
+        duCode: 'DU1',
+        openingFloat: '2000',
+        activity: {
+          handoverExists: false,
+          creditOmcSalesCount: 0,
+          merchandiseSalesCount: 0,
+          totalCount: 0,
+        },
+      },
+    ],
+    reconciliation: { openingFloat: 2000, cashSales: 0, handoverCashDrops: 0, drawers: [] },
+  };
+
+  it('shows Edit setup and More (Cancel shift) to Staff when shift is in zero state', () => {
+    mount('Staff', zeroStateShift);
+    expect(screen.getByRole('button', { name: 'Edit setup' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'More shift actions' })).toBeDefined();
+  });
+
+  it('hides Edit setup and More (Cancel shift) from Staff once shift has activity', () => {
+    mount('Staff', { ...activeShift, isZeroState: false });
+    expect(screen.queryByRole('button', { name: 'Edit setup' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More shift actions' })).toBeNull();
+  });
+
+  it('shows Edit setup but hides Cancel shift for Manager once shift has activity', () => {
+    mount('Manager', { ...activeShift, isZeroState: false });
+    expect(screen.getByRole('button', { name: 'Edit setup' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'More shift actions' })).toBeNull();
   });
 });

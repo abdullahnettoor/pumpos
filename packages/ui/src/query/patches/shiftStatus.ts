@@ -1,4 +1,4 @@
-import type { RecordHandoverResult } from '../../services/cloud.js';
+import type { RecordHandoverResult, UpdateOpenShiftSetupResult } from '../../services/cloud.js';
 
 /**
  * Patches for the full shift-status payload (`queryKeys.shiftStatus(stationId,
@@ -83,6 +83,9 @@ export function withAcceptedHandover<T extends ShiftStatusSlice>(
     ...carried,
     ...columns,
     userId: attendantId,
+    expenses: result.expenses,
+    drawerExpenseTotal: String(result.drawerExpenseTotal),
+    ownUseTotal: String(result.ownUseTotal),
     terminalEntries: result.terminalEntries,
   };
   const nextHandovers = previous
@@ -112,6 +115,8 @@ export function withAcceptedHandover<T extends ShiftStatusSlice>(
                   ...d,
                   openingFloat: result.openingFloat,
                   cashDrops: result.cashDrops,
+                  drawerExpenseTotal: result.drawerExpenseTotal,
+                  ownUseTotal: result.ownUseTotal,
                   expectedCash: result.expectedCash,
                   cashHandedOver: Number(accepted.cashHandedOver),
                   variance: result.varianceAmount,
@@ -251,4 +256,116 @@ export function withoutCustomerSale<T extends ShiftStatusSlice>(
   const staffAssignments = (shift.staffAssignments ?? []).map(drop);
   const handovers = (shift.handovers ?? []).map(drop);
   return changed ? { ...status, activeShift: { ...shift, staffAssignments, handovers } } : status;
+}
+
+/**
+ * Patch the full shift-status payload from an accepted PATCH /shifts/:id/setup
+ * response (#841). Updates only server-returned values: each DU's opening float
+ * and attendant id, terminal link DU assignments, and any recalculated
+ * handovers' openingFloat / expectedCash / varianceAmount. Labels and derived
+ * shift totals stay for the background revalidation.
+ */
+export function withUpdatedOpenShiftSetup<T extends ShiftStatusSlice>(
+  status: T,
+  result: UpdateOpenShiftSetupResult,
+  labels?: { staffNames?: Map<string, string> },
+): T {
+  const shift = openShift(status, result.shiftId);
+  if (!shift) return status;
+
+  const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+  const existingByDu = new Map((shift.staffAssignments ?? []).map((row) => [str(row.duId), row]));
+  const nextAssignByDu = new Map(result.staffAssignments.map((a) => [a.duId, a]));
+  const staffAssignments = result.staffAssignments.map((next) => {
+    const row = existingByDu.get(next.duId);
+    const sameUser = row?.userId === next.userId;
+    const nextName = sameUser ? row?.userName : labels?.staffNames?.get(next.userId);
+    return {
+      ...(row ?? { duId: next.duId }),
+      duId: next.duId,
+      userId: next.userId,
+      openingFloat: String(next.openingFloat),
+      ...(nextName !== undefined ? { userName: nextName } : {}),
+    };
+  });
+
+  const recalcById = new Map(result.recalculatedHandovers.map((h) => [h.id, h]));
+  const handovers = (shift.handovers ?? []).map((h) => {
+    const updated = recalcById.get(str(h.id));
+    if (!updated) return h;
+    return {
+      ...h,
+      openingFloat: updated.openingFloat,
+      expectedCash: updated.expectedCash,
+      varianceAmount: updated.varianceAmount,
+    };
+  });
+
+  const existingLinks = Array.isArray(shift.terminalLinks) ? (shift.terminalLinks as Row[]) : [];
+  const existingLinkByTerminal = new Map(existingLinks.map((l) => [str(l.terminalId), l]));
+  const terminalLinks = result.terminalLinks.map((l) => {
+    const prev = existingLinkByTerminal.get(l.terminalId);
+    return {
+      ...(prev ?? { id: l.terminalId, label: 'Terminal' }),
+      terminalId: l.terminalId,
+      duId: l.duId,
+    };
+  });
+
+  const recon = shift.reconciliation;
+  const reconciliation =
+    recon && Array.isArray(recon.drawers)
+      ? {
+          ...recon,
+          drawers: recon.drawers.map((d) => {
+            const duId = str(d.duId);
+            const nextAssign = nextAssignByDu.get(duId);
+            const matchingHandover = handovers.find(
+              (h) => str(h.duId) === duId && recalcById.has(str(h.id)),
+            );
+            const updatedHandover = matchingHandover
+              ? recalcById.get(str(matchingHandover.id))
+              : undefined;
+            if (!nextAssign && !updatedHandover) return d;
+            return {
+              ...d,
+              ...(nextAssign ? { openingFloat: nextAssign.openingFloat } : {}),
+              ...(updatedHandover
+                ? {
+                    expectedCash: Number(updatedHandover.expectedCash),
+                    variance: Number(updatedHandover.varianceAmount),
+                  }
+                : {}),
+            };
+          }),
+        }
+      : recon;
+
+  return {
+    ...status,
+    activeShift: {
+      ...shift,
+      staffAssignments,
+      handovers,
+      terminalLinks,
+      reconciliation,
+    },
+  };
+}
+
+/**
+ * Patch the cached shift-status payload immediately when an OPEN shift is
+ * cancelled (#841), so Cancel & Re-open transitions straight to OpenShiftForm
+ * without waiting for the background refetch.
+ */
+export function withCancelledActiveShift<T extends ShiftStatusSlice>(
+  status: T,
+  shiftId: string,
+): T {
+  const shift = openShift(status, shiftId);
+  if (!shift) return status;
+  return {
+    ...status,
+    activeShift: null,
+  };
 }

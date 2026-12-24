@@ -965,3 +965,150 @@ describe('OpenShift rate requirement', () => {
     expect(readings.saved.map((r) => r.unitPrice)).toEqual(['102.5', '89.7']);
   });
 });
+
+describe('OpenShift — skipped dispensers (#848)', () => {
+  function build(opts: {
+    inService?: string[];
+    nozzles?: Nozzle[];
+    lastClosing?: Record<string, number>;
+    prices?: FuelPrice[];
+  }) {
+    const shifts = new ShiftRepo();
+    const businessDays = new BdRepo();
+    const nozzles = new NozzleRepo(
+      opts.nozzles ?? [
+        { ...nozzle('n1', 'pet', '100'), duId: 'du-1' },
+        { ...nozzle('n2', 'dsl', '500'), duId: 'du-2' },
+      ],
+    );
+    const nozzleReadings = new ReadingRepo(opts.lastClosing ?? { n1: 120, n2: 650 });
+    const fuelPrices = new PriceRepo(opts.prices ?? [price('pet', '102.5'), price('dsl', '89.7')]);
+    const store = new InMemoryEventStore();
+    const events = new InProcessEventDispatcher({ store });
+    const useCase = new OpenShift({
+      references: { exists: async () => true },
+      shifts,
+      businessDays,
+      nozzles,
+      nozzleReadings,
+      fuelPrices,
+      dispensers: new InServiceDispenserRepo(opts.inService ?? ['du-1', 'du-2']),
+      staff: new StaffDirectoryFake(),
+      fuels: new FuelNamesFake(),
+      events,
+    });
+    return { useCase, nozzleReadings, store };
+  }
+
+  it('opens with a skipped DU, seeds readings only for active DUs, and records skippedDuIds in SHIFT_OPENED', async () => {
+    const { useCase, nozzleReadings, store } = build({});
+    const res = await useCase.execute(
+      {
+        stationId: 'st-1',
+        shiftTemplateId: 'tpl-1',
+        staffAssignments: [{ userId: 'u-1', duId: 'du-1', openingFloat: 1000 }],
+        skippedDuIds: ['du-2'],
+      },
+      makeContext(),
+    );
+    expect(res.success).toBe(true);
+    expect(nozzleReadings.saved.map((r) => r.nozzleId)).toEqual(['n1']);
+    const openedEvent = store.events.find((e) => e.eventType === BusinessEvents.SHIFT_OPENED);
+    expect(openedEvent?.payload).toMatchObject({ skippedDuIds: ['du-2'] });
+  });
+
+  it('rejects opening when all in-service DUs are skipped', async () => {
+    const { useCase } = build({});
+    const res = await useCase.execute(
+      {
+        stationId: 'st-1',
+        shiftTemplateId: 'tpl-1',
+        staffAssignments: [],
+        skippedDuIds: ['du-1', 'du-2'],
+      },
+      makeContext(),
+    );
+    expect(res.success).toBe(false);
+    if (!res.success) {
+      expect(res.error.code).toBe('VALIDATION_ERROR');
+      expect(res.error.message).toMatch(/at least one dispenser/i);
+    }
+  });
+
+  it('rejects when a DU appears in both staffAssignments and skippedDuIds', async () => {
+    const { useCase } = build({});
+    const res = await useCase.execute(
+      {
+        stationId: 'st-1',
+        shiftTemplateId: 'tpl-1',
+        staffAssignments: [{ userId: 'u-1', duId: 'du-1', openingFloat: 0 }],
+        skippedDuIds: ['du-1', 'du-2'],
+      },
+      makeContext(),
+    );
+    expect(res.success).toBe(false);
+    if (!res.success) {
+      expect(res.error.code).toBe('VALIDATION_ERROR');
+      expect(res.error.details).toEqual({ duIds: ['du-1'] });
+    }
+  });
+
+  it('rejects a skipped DU that is not in service at this station', async () => {
+    const { useCase } = build({});
+    const res = await useCase.execute(
+      {
+        stationId: 'st-1',
+        shiftTemplateId: 'tpl-1',
+        staffAssignments: [
+          { userId: 'u-1', duId: 'du-1', openingFloat: 0 },
+          { userId: 'u-2', duId: 'du-2', openingFloat: 0 },
+        ],
+        skippedDuIds: ['du-foreign'],
+      },
+      makeContext(),
+    );
+    expect(res.success).toBe(false);
+    if (!res.success) {
+      expect(res.error.code).toBe('VALIDATION_ERROR');
+      expect(res.error.details).toEqual({ duIds: ['du-foreign'] });
+    }
+  });
+
+  it('ignores a missing fuel rate on a skipped DU and picks up prior closing when turned back on', async () => {
+    const { useCase, nozzleReadings } = build({
+      prices: [price('pet', '102.5')],
+      lastClosing: { n1: 120, n2: 650 },
+    });
+    const skippedRes = await useCase.execute(
+      {
+        stationId: 'st-1',
+        shiftTemplateId: 'tpl-1',
+        staffAssignments: [{ userId: 'u-1', duId: 'du-1', openingFloat: 0 }],
+        skippedDuIds: ['du-2'],
+      },
+      makeContext(),
+    );
+    expect(skippedRes.success).toBe(true);
+    expect(nozzleReadings.saved.map((r) => r.nozzleId)).toEqual(['n1']);
+
+    // Next shift turns du-2 back ON with a diesel price in effect.
+    const next = build({
+      lastClosing: { n1: 180, n2: 650 },
+      prices: [price('pet', '102.5'), price('dsl', '89.7')],
+    });
+    const reopenedRes = await next.useCase.execute(
+      {
+        stationId: 'st-1',
+        shiftTemplateId: 'tpl-1',
+        staffAssignments: [
+          { userId: 'u-1', duId: 'du-1', openingFloat: 0 },
+          { userId: 'u-2', duId: 'du-2', openingFloat: 0 },
+        ],
+      },
+      makeContext(),
+    );
+    expect(reopenedRes.success).toBe(true);
+    const n2Reading = next.nozzleReadings.saved.find((r) => r.nozzleId === 'n2');
+    expect(n2Reading?.openingReading).toBe('650');
+  });
+});
