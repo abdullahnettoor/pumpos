@@ -1,8 +1,17 @@
 import React, { useState } from 'react';
 import type { ExpenseCategory, Product } from '@pump/shared';
-import { Button, DataSection, Icon, Input, SegmentedControl, Select } from '../../pump-ds/index.js';
+import {
+  Button,
+  DataSection,
+  Icon,
+  Input,
+  SectionHeader,
+  SegmentedControl,
+  Select,
+} from '../../pump-ds/index.js';
 import { useExpenseCategories, useProducts } from '../../query/hooks.js';
 import { formatMoney } from '../../utils/format.js';
+import { HandoverAddButton } from './HandoverAddButton.js';
 import {
   blankExpenseDraft,
   buildOwnUseStockOptions,
@@ -109,17 +118,28 @@ export function HandoverExpensesEditor({ value, onChange, disabled, nozzles }: P
       aria-label="Expenses & own use"
       className="flex flex-col gap-2 text-[13px] text-ink-default"
     >
-      <div className="flex items-center gap-1.5 px-0.5">
-        <h2 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">
-          Expenses &amp; own use
-        </h2>
-        <span className="text-[12px] text-ink-muted">Drawer cash or internal stock</span>
-        {sectionTotal > 0 && (
-          <span className="ml-auto font-mono text-[13px] tabular-nums text-ink-strong">
-            {formatMoney(sectionTotal)}
-          </span>
-        )}
-      </div>
+      <SectionHeader
+        title="Expenses & own use"
+        subtitle="Drawer cash or internal stock"
+        trailing={
+          sectionTotal > 0 || !formOpen ? (
+            <>
+              {sectionTotal > 0 && (
+                <span className="font-mono text-[13px] tabular-nums text-ink-strong">
+                  {formatMoney(sectionTotal)}
+                </span>
+              )}
+              {!formOpen && (
+                <HandoverAddButton
+                  ariaLabel="Add expense / own use"
+                  disabled={disabled}
+                  onClick={openAdd}
+                />
+              )}
+            </>
+          ) : undefined
+        }
+      />
 
       {value.rows.length > 0 && (
         <div className="flex flex-col gap-1.5">
@@ -161,23 +181,7 @@ export function HandoverExpensesEditor({ value, onChange, disabled, nozzles }: P
         </div>
       )}
 
-      {value.rows.length === 0 && !formOpen && (
-        <p className="text-[12px] text-ink-muted">None this shift.</p>
-      )}
-
-      {!formOpen ? (
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          className="self-start"
-          leftIcon={<Icon name="plus" size="xs" />}
-          disabled={disabled}
-          onClick={openAdd}
-        >
-          Add expense / own use
-        </Button>
-      ) : (
+      {formOpen && (
         <DataSection
           title={
             draft.mode === 'STOCK_OWN_USE'

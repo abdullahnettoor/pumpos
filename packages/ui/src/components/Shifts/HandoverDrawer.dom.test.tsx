@@ -239,7 +239,6 @@ describe('HandoverDrawer', () => {
     fireEvent.click(addEntryBtn());
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 
-    fireEvent.click(screen.getByRole('button', { name: /Add cash drop/ }));
     setField('cashDrops', '100');
     expect(rowValue('Cash drops')).toBe('−₹100.00');
     expect(rowValue('Own use (fuel)')).toBe('−₹200.00');
@@ -437,7 +436,6 @@ describe('HandoverDrawer', () => {
       );
       setReading(NOZZLE_A, '1050'); // ₹5,000 fuel
       setField('cardHandedOver', '1500');
-      fireEvent.click(screen.getByRole('button', { name: /Add cash drop/ }));
       setField('cashDrops', '2000');
       setField('cashHandedOver', '3000');
       expect(rowValue('Card · UPI')).toBe('−₹1,500.00');
@@ -724,41 +722,35 @@ describe('HandoverDrawer', () => {
     });
   });
 
-  // #304/#324: most handovers have no drop, so the field hides behind "+ Add cash drop".
-  describe('cash drops row', () => {
-    const addButton = () => screen.queryByRole('button', { name: /Add cash drop/ });
-    const removeButton = () => screen.getByRole('button', { name: 'Remove cash drop' });
-
-    it('hides the drops field on a new handover until "Add cash drop" is clicked', () => {
+  describe('cash drops input', () => {
+    it('shows the drops field enabled beside cash handed over without the redundant credit chits box', () => {
       renderWithProviders(<HandoverDrawer {...baseProps()} />);
-      expect(input('cashDrops')).toBeNull();
-      fireEvent.click(addButton()!);
-      expect(input('cashDrops')).not.toBeNull();
-      expect(addButton()).toBeNull();
+      expect(input('cashDrops').disabled).toBe(false);
+      expect(screen.queryByRole('button', { name: /Add drop/ })).toBeNull();
+      expect(screen.queryByText('Credit chits total')).toBeNull();
+      expect(screen.queryByText(/Taken mid-shift/)).toBeNull();
+      const tip = screen.getByRole('button', { name: 'About cash drops' });
+      fireEvent.focus(tip);
+      expect(screen.getByRole('tooltip').textContent).toMatch(/Taken mid-shift/);
     });
 
-    it('starts open showing the drops of an edited handover that had them', async () => {
+    it('prefills the drops of an edited handover that had them', async () => {
       renderWithProviders(
         <HandoverDrawer
           {...baseProps({ existingHandover: { cashHandedOver: '4000', cashDrops: '1000' } })}
         />,
       );
-      expect(addButton()).toBeNull();
       await waitFor(() => expect(input('cashDrops').value).toBe('1000'));
     });
 
-    it('zeroes the drops when removed, and the variance follows', async () => {
+    it('updates variance when drops are entered and cleared', async () => {
       renderWithProviders(<HandoverDrawer {...baseProps()} />);
       setReading(NOZZLE_A, '1050'); // expects ₹5,000
       setField('cashHandedOver', '4000');
-      fireEvent.click(addButton()!);
       setField('cashDrops', '1000'); // 4,000 + 1,000 dropped = balanced
       await waitFor(() => expect(variance().textContent).toBe('Balanced'));
-      fireEvent.click(removeButton());
-      expect(input('cashDrops')).toBeNull();
+      setField('cashDrops', '');
       await waitFor(() => expect(variance().textContent).toBe('−₹1,000.00'));
-      fireEvent.click(addButton()!);
-      expect(input('cashDrops').value).toBe('');
     });
   });
 
@@ -926,6 +918,92 @@ describe('HandoverDrawer', () => {
     fireEvent.change(testingInput, { target: { value: '2' } });
     expect(testingInput.isConnected).toBe(true);
     expect(document.activeElement).toBe(testingInput);
+  });
+
+  it('renders Card and UPI terminals in a table with live totals and keeps focus', () => {
+    renderWithProviders(
+      <HandoverDrawer
+        {...baseProps({
+          stationHasConfiguredTerminals: true,
+          terminals: [
+            {
+              terminalId: 't-1',
+              duId: 'du-1',
+              label: 'Card / UPI 1',
+              provider: 'Demo Bank',
+              supportsCard: true,
+              supportsUpi: true,
+            },
+            {
+              terminalId: 't-2',
+              duId: 'du-1',
+              label: 'Card Only 2',
+              provider: 'Demo Bank',
+              supportsCard: true,
+              supportsUpi: false,
+            },
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.getByText('No UPI')).toBeDefined();
+    const card1 = screen.getByLabelText('Card (₹), Card / UPI 1') as HTMLInputElement;
+    const upi1 = screen.getByLabelText('UPI (₹), Card / UPI 1') as HTMLInputElement;
+    const card2 = screen.getByLabelText('Card (₹), Card Only 2') as HTMLInputElement;
+
+    card1.focus();
+    fireEvent.change(card1, { target: { value: '1200' } });
+    expect(document.activeElement).toBe(card1);
+    fireEvent.change(upi1, { target: { value: '300' } });
+    fireEvent.change(card2, { target: { value: '500' } });
+
+    const table = card1.closest('table')!;
+    const rows = table.querySelectorAll('tbody tr');
+    expect(rows[0].textContent).toContain('₹1,500.00');
+    expect(rows[1].textContent).toContain('₹500.00');
+    const footer = table.querySelector('tfoot')!;
+    expect(footer.textContent).toContain('₹1,700.00');
+    expect(footer.textContent).toContain('₹300.00');
+    expect(footer.textContent).toContain('₹2,000.00');
+  });
+
+  it('keeps row and footer totals aligned when a saved amount sits on a disabled method', () => {
+    renderWithProviders(
+      <HandoverDrawer
+        {...baseProps({
+          stationHasConfiguredTerminals: true,
+          existingHandover: {
+            cashHandedOver: '0',
+            terminalEntries: [{ terminalId: 't-card-only', cardAmount: 400, upiAmount: 100 }],
+          },
+          terminals: [
+            {
+              terminalId: 't-both',
+              duId: 'du-1',
+              label: 'POS 1',
+              supportsCard: true,
+              supportsUpi: true,
+            },
+            {
+              terminalId: 't-card-only',
+              duId: 'du-1',
+              label: 'POS 2',
+              supportsCard: true,
+              supportsUpi: false,
+            },
+          ],
+        })}
+      />,
+    );
+    const table = screen.getByLabelText('Card (₹), POS 2').closest('table')!;
+    expect(table.querySelectorAll('tbody tr')[1].textContent).toContain('₹500.00');
+    expect(table.querySelector('tfoot')!.textContent).toContain('₹500.00');
+  });
+
+  it('omits "None this shift." copy when Customer sales and Expenses are empty', () => {
+    renderWithProviders(<HandoverDrawer {...baseProps()} />);
+    expect(screen.queryByText('None this shift.')).toBeNull();
   });
 
   describe('inline opening float edit (#841)', () => {
