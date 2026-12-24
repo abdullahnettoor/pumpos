@@ -728,6 +728,10 @@ describe('HandoverDrawer', () => {
       expect(input('cashDrops').disabled).toBe(false);
       expect(screen.queryByRole('button', { name: /Add drop/ })).toBeNull();
       expect(screen.queryByText('Credit chits total')).toBeNull();
+      expect(screen.queryByText(/Taken mid-shift/)).toBeNull();
+      const tip = screen.getByRole('button', { name: 'About cash drops' });
+      fireEvent.focus(tip);
+      expect(screen.getByRole('tooltip').textContent).toMatch(/Taken mid-shift/);
     });
 
     it('prefills the drops of an edited handover that had them', async () => {

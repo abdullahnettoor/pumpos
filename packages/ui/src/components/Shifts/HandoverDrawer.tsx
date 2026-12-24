@@ -1502,7 +1502,10 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
               {/* Single scalar drop beside cash handed over until #589 tracks
                   per-drop records separately. */}
               <div className="flex min-w-0 flex-col gap-0.5">
-                <FieldLabel htmlFor="handover-cash-drops">Cash drops (₹)</FieldLabel>
+                <div className="flex items-center gap-1">
+                  <FieldLabel htmlFor="handover-cash-drops">Cash drops (₹)</FieldLabel>
+                  <InfoTip label="About cash drops">Taken mid-shift (e.g. to the safe).</InfoTip>
+                </div>
                 <Input
                   id="handover-cash-drops"
                   type="number"
@@ -1512,9 +1515,6 @@ const HandoverDrawerBody: React.FC<HandoverDrawerProps> = ({
                   className="text-right font-mono"
                   {...register('cashDrops')}
                 />
-                <span className="text-[12px] text-ink-muted">
-                  Taken mid-shift (e.g. to the safe)
-                </span>
                 <FieldError message={errors.cashDrops?.message} />
               </div>
             </div>
