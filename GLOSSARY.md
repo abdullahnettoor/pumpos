@@ -470,6 +470,45 @@ and in the Shift Summary payment split as "OMC card", so the split adds up to
 total sales.
 _Avoid_: fuel-card sale
 
+## Employees & Payroll
+
+**Employee**:
+A person employed at a Station for HR and payroll records, optionally linked to
+one app User. Distinct from a User's access Role and from shift-assigned
+Attendants.
+_Avoid_: worker, team member (in payroll context)
+
+**Designation**:
+An Employee's job title or nature of work at a Station (such as Filling Staff,
+Supervisor, Cook, or Manager), independent of their app Role.
+_Avoid_: role (for job title), position, nature of work
+
+**Payroll Group**:
+An optional label on an Employee (such as ESI / Bank Transfer, Cash, or
+Management) used to group Payroll statements and payout batches.
+_Avoid_: department (in payroll grouping), salary bucket
+
+**Staff Advance**:
+Money paid to an Employee before payday. An Office Record anchored to its Entry
+Date that creates a recoverable balance against future Pay Runs rather than an
+immediate Expense.
+_Avoid_: salary expense (for advances), loan payment
+
+**Payroll Component**:
+An Organization-defined earning or deduction line item (such as Food Expense,
+Ticket Charge, Bonus, or Lube Commission) applied on a Pay Run.
+_Avoid_: custom column, salary field
+
+**Pay Run**:
+A Station's payroll batch for a pay period, moving from Draft to an immutable
+Finalized snapshot settled through one or more Salary Payouts.
+_Avoid_: salary sheet, monthly run
+
+**Salary Payout**:
+An Office Record disbursing all or part of a Finalized Pay Run from a Funding
+Account on its Entry Date.
+_Avoid_: payroll expense, salary transfer
+
 ## Finance & Ledger
 
 **Financial Account**:
