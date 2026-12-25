@@ -80,4 +80,61 @@ describe('DashboardOverview Getting Started (ready station)', () => {
     expect(screen.queryByRole('button', { name: 'Dismiss getting started' })).toBeNull();
     expect(screen.getByTestId('board')).toBeTruthy();
   });
+
+  it('does not flash while checklist queries are still loading for an already-completed station', () => {
+    localStorage.setItem('pumpos_gs_skipped:org-1', JSON.stringify(['desktop']));
+    hooks.useUsers.mockReturnValue({ data: undefined });
+    hooks.useSuppliers.mockReturnValue({ data: undefined });
+    hooks.useCustomers.mockReturnValue({ data: undefined });
+
+    const view = mount('Owner');
+    expect(screen.queryByRole('button', { name: 'Dismiss getting started' })).toBeNull();
+
+    // Even when only some queries have resolved, still wait before deciding
+    hooks.useUsers.mockReturnValue({ data: [{}, {}] });
+    view.rerender(
+      <DashboardOverview
+        selectedStation={READY}
+        userRole="Owner"
+        userName="Sam"
+        onNavigate={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Dismiss getting started' })).toBeNull();
+
+    // Once all queries resolve and all steps are done/skipped, it stays hidden
+    hooks.useSuppliers.mockReturnValue({ data: [{}] });
+    hooks.useCustomers.mockReturnValue({ data: [{}] });
+    view.rerender(
+      <DashboardOverview
+        selectedStation={READY}
+        userRole="Owner"
+        userName="Sam"
+        onNavigate={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Dismiss getting started' })).toBeNull();
+  });
+
+  it('appears once checklist queries resolve with incomplete steps', () => {
+    hooks.useUsers.mockReturnValue({ data: undefined });
+    hooks.useSuppliers.mockReturnValue({ data: undefined });
+    hooks.useCustomers.mockReturnValue({ data: undefined });
+
+    const view = mount('Owner');
+    expect(screen.queryByRole('button', { name: 'Dismiss getting started' })).toBeNull();
+
+    hooks.useUsers.mockReturnValue({ data: [{}] });
+    hooks.useSuppliers.mockReturnValue({ data: [] });
+    hooks.useCustomers.mockReturnValue({ data: [] });
+    view.rerender(
+      <DashboardOverview
+        selectedStation={READY}
+        userRole="Owner"
+        userName="Sam"
+        onNavigate={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Dismiss getting started' })).toBeTruthy();
+  });
 });

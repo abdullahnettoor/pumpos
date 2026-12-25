@@ -227,8 +227,16 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
 
   // A freshly-onboarded (but ready) station: show the getting-started checklist
   // above the board until the essentials are done or the user dismisses it.
+  // Wait until the step-backing queries have data so an already-onboarded
+  // station does not flash the checklist while cache/network reads settle.
+  const checklistDataReady =
+    users !== undefined &&
+    (!canSeeFinancials || (suppliers !== undefined && customers !== undefined));
   const showGettingStarted =
-    canManageOnboarding && !gsDismissed && gsSteps.some((s) => !isStepComplete(s));
+    canManageOnboarding &&
+    !gsDismissed &&
+    checklistDataReady &&
+    gsSteps.some((s) => !isStepComplete(s));
 
   return (
     <Dashboard
