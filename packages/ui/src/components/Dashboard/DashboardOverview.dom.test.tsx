@@ -90,6 +90,12 @@ describe('DashboardOverview Getting Started (ready station)', () => {
     expect(screen.getByRole('button', { name: 'Dismiss getting started' })).toBeTruthy();
   });
 
+  it('honours the legacy global dismissal key for existing users', () => {
+    localStorage.setItem('pumpos_gs_dismissed', '1');
+    mount('Owner', makeStation('org-1'));
+    expect(screen.queryByRole('button', { name: 'Dismiss getting started' })).toBeNull();
+  });
+
   it('is not shown to roles that cannot onboard', () => {
     mount('Staff');
     expect(screen.queryByRole('button', { name: 'Dismiss getting started' })).toBeNull();

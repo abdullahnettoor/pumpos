@@ -13,7 +13,10 @@ function dismissedKey(scope: string): string {
 
 function readDismissed(scope: string): boolean {
   try {
-    return localStorage.getItem(dismissedKey(scope)) === '1';
+    return (
+      localStorage.getItem(dismissedKey(scope)) === '1' ||
+      localStorage.getItem(DISMISSED_KEY_PREFIX) === '1'
+    );
   } catch {
     return false;
   }
