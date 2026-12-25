@@ -5,7 +5,7 @@ import {
   isStepComplete,
   type ChecklistStep,
 } from './GettingStartedChecklist.js';
-import { useChecklistSkips } from './checklistStorage.js';
+import { useChecklistDismissed, useChecklistSkips } from './checklistStorage.js';
 import {
   desktopOptionsForThisBrowser,
   markDesktopDownloaded,
@@ -29,8 +29,6 @@ interface DashboardOverviewProps {
   onNavigate: (path: string, intent?: NavIntent) => void;
 }
 
-const GS_DISMISSED_KEY = 'pumpos_gs_dismissed';
-
 const OPTIONAL_STEP_IDS = ['team', 'suppliers', 'customers', 'desktop'];
 
 export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
@@ -42,27 +40,15 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   const canSeeFinancials = can(principalFor(userRole), 'reports.view');
   const { data: customers } = useCustomers(true, { enabled: canSeeFinancials });
   const { data: suppliers } = useSuppliers(true, { enabled: canSeeFinancials });
-  const [gsDismissed, setGsDismissed] = useState(() => {
-    try {
-      return localStorage.getItem(GS_DISMISSED_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
-  const dismissGettingStarted = () => {
-    try {
-      localStorage.setItem(GS_DISMISSED_KEY, '1');
-    } catch {
-      /* storage blocked */
-    }
-    setGsDismissed(true);
-  };
   const { data: users } = useUsers();
+  const orgScope = selectedStation?.organizationId ?? 'no-organization';
+  const { dismissed: gsDismissed, dismiss: dismissGettingStarted } =
+    useChecklistDismissed(orgScope);
   const {
     skipped: skippedSteps,
     skip: skipStep,
     undoSkip: undoSkipStep,
-  } = useChecklistSkips(selectedStation?.organizationId ?? 'no-organization');
+  } = useChecklistSkips(orgScope);
   // Getting-started steps (data-driven; shared by the pre-ready hero and the
   // post-ready "Get started" checklist). Null-safe so a fresh org with NO
   // station yet still shows the hero. Customer/supplier steps only unlock once

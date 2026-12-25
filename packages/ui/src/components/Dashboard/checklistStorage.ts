@@ -1,9 +1,30 @@
 import { useCallback, useState } from 'react';
 
 const SKIPS_KEY_PREFIX = 'pumpos_gs_skipped';
+const DISMISSED_KEY_PREFIX = 'pumpos_gs_dismissed';
 
 function skipsKey(scope: string): string {
   return `${SKIPS_KEY_PREFIX}:${scope}`;
+}
+
+function dismissedKey(scope: string): string {
+  return `${DISMISSED_KEY_PREFIX}:${scope}`;
+}
+
+function readDismissed(scope: string): boolean {
+  try {
+    return localStorage.getItem(dismissedKey(scope)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeDismissed(scope: string): void {
+  try {
+    localStorage.setItem(dismissedKey(scope), '1');
+  } catch {
+    /* storage blocked: dismissal lasts for this session only */
+  }
 }
 
 /**
@@ -63,4 +84,22 @@ export function useChecklistSkips(scope: string) {
   );
 
   return { skipped, skip, undoSkip };
+}
+
+/**
+ * Whether the Get started checklist was dismissed on this browser for one
+ * Organization, scoped so dismissing in one Organization (e.g. demo) never
+ * hides it for a first-time user in another Organization on the same browser.
+ */
+export function useChecklistDismissed(scope: string) {
+  const [state, setState] = useState(() => ({ scope, dismissed: readDismissed(scope) }));
+
+  const dismissed = state.scope === scope ? state.dismissed : readDismissed(scope);
+
+  const dismiss = useCallback(() => {
+    writeDismissed(scope);
+    setState({ scope, dismissed: true });
+  }, [scope]);
+
+  return { dismissed, dismiss };
 }

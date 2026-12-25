@@ -22,23 +22,28 @@ vi.mock('./frame/Dashboard.js', () => ({
 
 import { DashboardOverview } from './DashboardOverview.js';
 
-const READY = {
-  id: 'st-1',
-  organizationId: 'org-1',
-  name: 'Highway',
-  code: 'HW',
-  onboardingStatus: 'READY_FOR_OPERATIONS',
-} as unknown as Station;
+const makeStation = (organizationId = 'org-1') =>
+  ({
+    id: `st-${organizationId}`,
+    organizationId,
+    name: 'Highway',
+    code: 'HW',
+    onboardingStatus: 'READY_FOR_OPERATIONS',
+  }) as unknown as Station;
 
-const mount = (role: 'Owner' | 'Manager' | 'Accountant' | 'Staff') =>
-  render(
-    <DashboardOverview
-      selectedStation={READY}
-      userRole={role}
-      userName="Sam"
-      onNavigate={vi.fn()}
-    />,
-  );
+const READY = makeStation('org-1');
+
+const overview = (role: 'Owner' | 'Manager' | 'Accountant' | 'Staff', station: Station = READY) => (
+  <DashboardOverview
+    selectedStation={station}
+    userRole={role}
+    userName="Sam"
+    onNavigate={vi.fn()}
+  />
+);
+
+const mount = (role: 'Owner' | 'Manager' | 'Accountant' | 'Staff', station: Station = READY) =>
+  render(overview(role, station));
 
 beforeEach(() => {
   const store = new Map<string, string>();
@@ -75,6 +80,16 @@ describe('DashboardOverview Getting Started (ready station)', () => {
     expect(screen.queryByRole('button', { name: 'Dismiss getting started' })).toBeNull();
   });
 
+  it('keeps dismissal separate per Organization', () => {
+    const first = mount('Owner', makeStation('org-1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss getting started' }));
+    expect(screen.queryByRole('button', { name: 'Dismiss getting started' })).toBeNull();
+    first.unmount();
+
+    mount('Owner', makeStation('org-2'));
+    expect(screen.getByRole('button', { name: 'Dismiss getting started' })).toBeTruthy();
+  });
+
   it('is not shown to roles that cannot onboard', () => {
     mount('Staff');
     expect(screen.queryByRole('button', { name: 'Dismiss getting started' })).toBeNull();
@@ -92,27 +107,13 @@ describe('DashboardOverview Getting Started (ready station)', () => {
 
     // Even when only some queries have resolved, still wait before deciding
     hooks.useUsers.mockReturnValue({ data: [{}, {}] });
-    view.rerender(
-      <DashboardOverview
-        selectedStation={READY}
-        userRole="Owner"
-        userName="Sam"
-        onNavigate={vi.fn()}
-      />,
-    );
+    view.rerender(overview('Owner'));
     expect(screen.queryByRole('button', { name: 'Dismiss getting started' })).toBeNull();
 
     // Once all queries resolve and all steps are done/skipped, it stays hidden
     hooks.useSuppliers.mockReturnValue({ data: [{}] });
     hooks.useCustomers.mockReturnValue({ data: [{}] });
-    view.rerender(
-      <DashboardOverview
-        selectedStation={READY}
-        userRole="Owner"
-        userName="Sam"
-        onNavigate={vi.fn()}
-      />,
-    );
+    view.rerender(overview('Owner'));
     expect(screen.queryByRole('button', { name: 'Dismiss getting started' })).toBeNull();
   });
 
@@ -127,14 +128,7 @@ describe('DashboardOverview Getting Started (ready station)', () => {
     hooks.useUsers.mockReturnValue({ data: [{}] });
     hooks.useSuppliers.mockReturnValue({ data: [] });
     hooks.useCustomers.mockReturnValue({ data: [] });
-    view.rerender(
-      <DashboardOverview
-        selectedStation={READY}
-        userRole="Owner"
-        userName="Sam"
-        onNavigate={vi.fn()}
-      />,
-    );
+    view.rerender(overview('Owner'));
     expect(screen.getByRole('button', { name: 'Dismiss getting started' })).toBeTruthy();
   });
 });
