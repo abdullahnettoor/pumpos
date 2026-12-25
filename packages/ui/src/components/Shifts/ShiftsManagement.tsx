@@ -860,7 +860,6 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
         gracePeriodExpiresAt={data?.gracePeriodExpiresAt}
         shiftStatus={lastShift?.status}
         station={selectedStation}
-        onTransactionAdded={loadShiftStatus}
         onReopenSuccess={() => {
           setViewingShiftSummary(false);
           refresh(() => loadShiftStatus({ throwOnError: true }), 'Shift reopened.');
