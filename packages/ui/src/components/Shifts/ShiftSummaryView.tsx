@@ -64,7 +64,6 @@ interface ShiftSummaryViewProps {
   shiftSummary: any | null;
   /** The read the record comes from, for the loading and Retry states. */
   query?: SectionQuery;
-  userRole: 'Owner' | 'Manager' | 'Accountant' | 'Staff';
   canReopen: boolean;
   gracePeriodExpiresAt?: string | null;
   onReopenSuccess: () => void;

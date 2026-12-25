@@ -48,7 +48,6 @@ const view = (props: Record<string, unknown>) =>
   renderWithProviders(
     <ShiftSummaryView
       shiftSummary={record}
-      userRole="Owner"
       canReopen={false}
       onReopenSuccess={() => {}}
       onBack={() => {}}

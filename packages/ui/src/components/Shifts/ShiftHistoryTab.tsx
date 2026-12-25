@@ -205,7 +205,6 @@ export const ShiftHistoryTab: React.FC<ShiftHistoryTabProps> = ({
         <ShiftSummaryView
           shiftSummary={activeSummary}
           query={summariesQ}
-          userRole={userRole}
           canReopen={canReopen}
           shiftStatus={activeSummary?.shiftStatus ?? activeSummary?.status}
           station={selectedStation}

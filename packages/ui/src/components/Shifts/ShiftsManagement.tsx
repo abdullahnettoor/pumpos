@@ -855,7 +855,6 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
     return (
       <ShiftSummaryView
         shiftSummary={lastShiftSummary}
-        userRole={userRole}
         canReopen={data?.canReopenLastShift}
         gracePeriodExpiresAt={data?.gracePeriodExpiresAt}
         shiftStatus={lastShift?.status}
