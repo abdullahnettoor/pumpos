@@ -113,8 +113,8 @@ const pdfNotes = (pdf: PdfText): (string | null)[] => {
  * uppercase, as the screen's styles show them.
  *
  * Not compared, because only the screen shows them: the Closed / Locked chip
- * in the page header, the credit sale entry panel, and the business-day line
- * (advice relative to now; paper prints the absolute dates only).
+ * in the page header and the business-day line (advice relative to now; paper
+ * prints the absolute dates only).
  *
  * The PDF is the one `generateShiftSummaryPdf` builds from the station and the
  * record, as the screen's Export does.
@@ -123,7 +123,6 @@ const renderScreen = (record: ShiftSummaryRecord) =>
   renderWithProviders(
     <ShiftSummaryView
       shiftSummary={record}
-      userRole="Staff"
       canReopen={false}
       onReopenSuccess={() => {}}
       onBack={() => {}}

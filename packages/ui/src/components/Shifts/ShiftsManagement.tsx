@@ -855,12 +855,10 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
     return (
       <ShiftSummaryView
         shiftSummary={lastShiftSummary}
-        userRole={userRole}
         canReopen={data?.canReopenLastShift}
         gracePeriodExpiresAt={data?.gracePeriodExpiresAt}
         shiftStatus={lastShift?.status}
         station={selectedStation}
-        onTransactionAdded={loadShiftStatus}
         onReopenSuccess={() => {
           setViewingShiftSummary(false);
           refresh(() => loadShiftStatus({ throwOnError: true }), 'Shift reopened.');
