@@ -50,7 +50,6 @@ export { FuelPricingPanel } from './components/StationSetup/FuelPricingPanel.js'
 export { DashboardOverview } from './components/Dashboard/DashboardOverview.js';
 export { ShiftsManagement } from './components/Shifts/ShiftsManagement.js';
 export { ShiftSummaryView } from './components/Shifts/ShiftSummaryView.js';
-export { ShiftTransactionsPanel } from './components/Shifts/ShiftTransactionsPanel.js';
 export { ExpensesList } from './components/ExpensesList.js';
 export { IncomeList } from './components/IncomeList.js';
 export { PurchasesList } from './components/PurchasesList.js';

@@ -1,6 +1,4 @@
 import React from 'react';
-import { can } from '@pump/shared';
-import { principalFor } from '../../access/effectivePrincipal.js';
 import { useMutation } from '@tanstack/react-query';
 import {
   Button,
@@ -28,7 +26,6 @@ import { ReportNote } from '../reports/ReportNote.js';
 import { useRunTask } from '../../utils/runTask.js';
 import { useKeyedSave } from '../../office-records/useKeyedSave.js';
 import { useStationBusinessDate } from '../../hooks/useStationBusinessDate.js';
-import { ShiftTransactionsPanel } from './ShiftTransactionsPanel.js';
 import { LegacyPurchasesTable } from './LegacyPurchasesTable.js';
 import { DrawerReconciliationTable } from './DrawerReconciliationTable.js';
 import {
@@ -67,13 +64,11 @@ interface ShiftSummaryViewProps {
   shiftSummary: any | null;
   /** The read the record comes from, for the loading and Retry states. */
   query?: SectionQuery;
-  userRole: 'Owner' | 'Manager' | 'Accountant' | 'Staff';
   canReopen: boolean;
   gracePeriodExpiresAt?: string | null;
   onReopenSuccess: () => void;
   onBack?: () => void;
   shiftStatus?: 'CLOSED' | 'LOCKED';
-  onTransactionAdded?: () => void | Promise<unknown>;
   station?: any;
 }
 
@@ -86,12 +81,10 @@ interface ShiftSummaryViewProps {
 export const ShiftSummaryView: React.FC<ShiftSummaryViewProps> = ({
   shiftSummary,
   query,
-  userRole,
   canReopen,
   onReopenSuccess,
   onBack,
   shiftStatus,
-  onTransactionAdded,
   station,
 }) => {
   const confirm = useConfirm();
@@ -208,18 +201,7 @@ export const ShiftSummaryView: React.FC<ShiftSummaryViewProps> = ({
             record={shiftSummary}
             timeZone={timeZone}
             dayStartsAt={dayStartsAt}
-          >
-            {can(principalFor(userRole), 'shifts.reviewTransactions') && (
-              <section className="no-print flex flex-col gap-2">
-                <ShiftTransactionsPanel
-                  shiftId={summary.shiftId}
-                  stationId={station?.id}
-                  onTransactionAdded={onTransactionAdded}
-                  isReadOnly={locked}
-                />
-              </section>
-            )}
-          </SummaryBody>
+          />
         )}
       </DataSection>
     </PageFrame>
@@ -232,8 +214,7 @@ const SummaryBody: React.FC<{
   record: any;
   timeZone?: string;
   dayStartsAt?: string;
-  children?: React.ReactNode;
-}> = ({ summary, record, timeZone, dayStartsAt, children }) => {
+}> = ({ summary, record, timeZone, dayStartsAt }) => {
   const dayContext = businessDayContext(
     summary.businessDate,
     useStationBusinessDate(timeZone, dayStartsAt),
@@ -339,8 +320,6 @@ const SummaryBody: React.FC<{
       )}
 
       <LegacyPurchasesTable snapshot={record.snapshotData} />
-
-      {children}
 
       {/* Signature lines, on paper only. */}
       <div className="hidden grid-cols-2 gap-10 pt-12 text-center text-[12px] text-ink-muted print:grid">
