@@ -1439,12 +1439,6 @@ transactionsRouter.post(
     // The Shift owns the station; a body stationId is only cross-checked (#243).
     const shiftStation = await guardShiftStation(c, body);
     if (!shiftStation.ok) return shiftStation.response;
-    // An Attendant's own fallback attribution still has to belong to the Shift.
-    // Office actors can record a sale without naming a Drawer holder.
-    const sale =
-      isAttendant(user.role) && body?.shiftId && body.attendantId == null
-        ? { ...body, attendantId: user.id }
-        : body;
     // A "Credit" collection is a credit SALE (a receivable), not a payment. It is
     // recorded on the customer ledger with no drawer/stock impact.
     if (body?.paymentMethod === 'Credit') {
@@ -1458,7 +1452,7 @@ transactionsRouter.post(
           businessDays: new DrizzleBusinessDayRepository(tx),
           shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
           events,
-        }).execute(sale, buildContext(user, { stationId: shiftStation.stationId, ...clock }));
+        }).execute(body, buildContext(user, { stationId: shiftStation.stationId, ...clock }));
         if (r.success)
           await refreshShiftSummaryForShift(tx, events, user, (r.data as any)?.shiftId);
         return r;
@@ -1478,7 +1472,7 @@ transactionsRouter.post(
           businessDays: new DrizzleBusinessDayRepository(tx),
           shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
           events,
-        }).execute(sale, buildContext(user, { stationId: shiftStation.stationId, ...clock }));
+        }).execute(body, buildContext(user, { stationId: shiftStation.stationId, ...clock }));
         if (r.success) {
           await new LedgerPostingService(tx).postOmcCardSale(user.organizationId, r.data);
           await refreshShiftSummaryForShift(tx, events, user, (r.data as any)?.shiftId);
@@ -1812,7 +1806,6 @@ transactionsRouter.post('/sales', writePolicyGuard('POST /transactions/sales'), 
     return saleUseCase.execute(
       {
         ...body,
-        attendantId: body.attendantId ?? (isAttendant(user.role) ? user.id : undefined),
         customerId,
         buyerDetails,
         supplierStateCode,

@@ -198,7 +198,7 @@ export const CloseShiftPage: React.FC<CloseShiftPageProps> = (props) => {
               id="close-target-shift"
               inputSize="sm"
               value={shift.id}
-              disabled={!cashValid || isClosing}
+              disabled={isClosing}
               onChange={(event) => props.onSwitchShift?.(event.target.value)}
             >
               {props.activeShifts?.map((openShift) => (

@@ -69,19 +69,22 @@ export interface RecordCreditSaleDeps extends ShiftWriteDeps {
   events: EventPublisher;
 }
 
+interface SaleAnchorCommand {
+  shiftId?: string;
+  stationId?: string;
+  transactionDate?: string;
+  customerId?: string | null;
+  productId?: string | null;
+  vehicleId?: string | null;
+  attendantId?: string | null;
+  duId?: string | null;
+}
+
 /** Read-only preflight: resolveFinancialAnchor may lazily INSERT a Business Day. */
 async function validateSaleReferences(
   deps: Pick<RecordCreditSaleDeps, 'references' | 'shiftWriteGate'>,
   ctx: ExecutionContext,
-  cmd: {
-    shiftId?: string;
-    stationId?: string;
-    customerId?: string | null;
-    productId?: string | null;
-    vehicleId?: string | null;
-    attendantId?: string | null;
-    duId?: string | null;
-  },
+  cmd: SaleAnchorCommand,
 ): Promise<Result<void>> {
   let stationId = cmd.stationId ?? ctx.stationId ?? undefined;
   if (cmd.shiftId) {
@@ -116,7 +119,7 @@ async function validateSaleReferences(
 async function resolveSaleAnchor(
   deps: RecordCreditSaleDeps,
   ctx: ExecutionContext,
-  cmd: RecordOmcCardSaleCommand,
+  cmd: SaleAnchorCommand,
 ) {
   if (!cmd.shiftId && !cmd.stationId)
     return err(validationError('Either shiftId or stationId is required'));
@@ -130,7 +133,11 @@ async function resolveSaleAnchor(
     const attribution = await validateShiftAttribution(
       deps.shiftAssignments,
       { id: shiftId, organizationId: ctx.organizationId, stationId },
-      cmd,
+      {
+        duId: cmd.duId,
+        attendantId:
+          cmd.attendantId ?? (ctx.actorSnapshot?.role === 'Attendant' ? ctx.actorId : undefined),
+      },
     );
     if (!attribution.success) return attribution;
   }

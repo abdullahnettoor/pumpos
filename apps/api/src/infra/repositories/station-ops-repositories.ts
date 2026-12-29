@@ -430,14 +430,20 @@ export class DrizzleShiftWriteGateReader implements ShiftWriteGateReader {
 export class DrizzleShiftAssignmentReader implements ShiftAssignmentReader {
   constructor(private readonly db: DbExecutor) {}
 
-  async listByShift(organizationId: string, shiftId: string) {
+  async listByShift(organizationId: string, stationId: string, shiftId: string) {
     const assignments = schema.shiftStaffAssignments;
     const shifts = schema.shifts;
     return this.db
       .select({ duId: assignments.duId, userId: assignments.userId })
       .from(assignments)
       .innerJoin(shifts, eq(shifts.id, assignments.shiftId))
-      .where(and(eq(assignments.shiftId, shiftId), eq(shifts.organizationId, organizationId)));
+      .where(
+        and(
+          eq(assignments.shiftId, shiftId),
+          eq(shifts.organizationId, organizationId),
+          eq(shifts.stationId, stationId),
+        ),
+      );
   }
 
   async isCounterSeller(organizationId: string, stationId: string, userId: string) {

@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  formatShiftLabel,
   isAttendant,
   type BusyShiftResources,
   type MerchandiseSaleEntryFormValues,
@@ -15,6 +14,7 @@ import { Skeleton } from '../pump-ds/skeleton/index.js';
 import { MerchandiseSaleEntryForm } from '../components/transactions/MerchandiseSaleEntryForm.js';
 import { useToast } from '../components/primitives/ToastProvider.js';
 import { useRunTask } from '../utils/runTask.js';
+import { formatOpenShiftOptionLabel } from '../utils/formatOpenShiftOptionLabel.js';
 import {
   CloudTransactionService,
   CloudProductService,
@@ -152,13 +152,7 @@ export const QuickEntryHost: React.FC<QuickEntryHostProps> = ({
 
   const shiftOptions = activeShifts.map((shift) => ({
     id: shift.id,
-    label: [
-      formatShiftLabel(shift.businessDate, shift.shiftSequence),
-      shift.templateName,
-      shift.duCodes?.join(', '),
-    ]
-      .filter(Boolean)
-      .join(' · '),
+    label: formatOpenShiftOptionLabel(shift, { includeTemplateName: true }),
   }));
   const eligibleSellers = sellers.flatMap((seller) => {
     const shiftId = busyAttendants?.[seller.userId]?.shiftId;

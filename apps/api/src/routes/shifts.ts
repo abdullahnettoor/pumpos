@@ -546,6 +546,7 @@ shiftsRouter.get('/status', async (c) => {
           'shiftSequence', ${shiftSequenceSql('s')}, 'businessDate', bd.business_date
         ) || ${openShiftResourcesSql} ORDER BY s.opened_at, s.id)
         FROM shifts s LEFT JOIN business_days bd ON bd.id = s.business_day_id AND bd.organization_id = s.organization_id
+          AND bd.station_id = s.station_id
         WHERE s.organization_id = ${orgId} AND s.station_id = ${stationId} AND s.status = 'OPEN'), '[]'::jsonb) AS active_shifts,
       (SELECT jsonb_build_object(
           'shift', ${rowJson(schema.shifts, 's')} || jsonb_build_object(

@@ -356,6 +356,12 @@ describe('concurrent Shifts', () => {
     } else {
       const selector = screen.getByRole('combobox', { name: 'Target shift' });
       expect(selector).toHaveProperty('value', first.id);
+      const countedCash = screen.getByLabelText('Counted office cash (float + deposited)');
+      expect(countedCash).toHaveProperty('value', '');
+      expect(selector).toHaveProperty('disabled', false);
+      fireEvent.change(countedCash, { target: { value: '-1' } });
+      expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', true);
+      expect(selector).toHaveProperty('disabled', false);
       fireEvent.change(selector, { target: { value: second.id } });
       expect(changeRoute).toHaveBeenCalledWith(`/shifts/${second.id}/close?step=cash`, {
         replace: true,

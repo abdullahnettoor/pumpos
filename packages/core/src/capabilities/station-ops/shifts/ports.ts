@@ -42,7 +42,11 @@ export interface TerminalLinkInput {
 }
 
 export interface ShiftAssignmentReader {
-  listByShift(organizationId: string, shiftId: string): Promise<{ duId: string; userId: string }[]>;
+  listByShift(
+    organizationId: string,
+    stationId: string,
+    shiftId: string,
+  ): Promise<{ duId: string; userId: string }[]>;
   /** Office/counter users who are not assigned to a Drawer on any open Shift at this Station. */
   isCounterSeller(organizationId: string, stationId: string, userId: string): Promise<boolean>;
 }
@@ -81,7 +85,7 @@ export interface OpenShiftLockRepository {
     stationId: string,
     resources: LockResource[],
   ): Promise<void>;
-  releaseForShift(organizationId: string, shiftId: string): Promise<void>;
+  releaseForShift(organizationId: string, stationId: string, shiftId: string): Promise<void>;
 }
 
 export interface NozzleReading {

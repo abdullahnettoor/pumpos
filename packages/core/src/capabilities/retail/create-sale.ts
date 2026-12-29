@@ -208,7 +208,11 @@ export class CreateSale implements UseCase<CreateSaleCommand, CreateSaleResult> 
     const attribution = await validateShiftAttribution(
       this.deps.shiftAssignments,
       shift,
-      cmd,
+      {
+        duId: cmd.duId,
+        attendantId:
+          cmd.attendantId ?? (ctx.actorSnapshot?.role === 'Attendant' ? ctx.actorId : undefined),
+      },
       cmd.lines.every((line) => !line.tankId),
     );
     if (!attribution.success) return attribution;

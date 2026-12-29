@@ -146,7 +146,7 @@ describe.each([
   { name: 'RecordCreditSale', UseCase: RecordCreditSale },
   { name: 'RecordOmcCardSale', UseCase: RecordOmcCardSale },
 ])('$name shift attribution', ({ UseCase }) => {
-  const record = (attribution: { duId?: string; attendantId?: string }) => {
+  const record = (attribution: { duId?: string; attendantId?: string }, context = ctx()) => {
     const ledger = new LedgerRepo();
     const sale = new UseCase(
       withRepositoryShiftWriteGate({
@@ -161,7 +161,7 @@ describe.each([
     );
     return sale.execute(
       { customerId: 'cust-1', amount: 100, shiftId: 'sh-1', ...attribution },
-      ctx(),
+      context,
     );
   };
 
@@ -188,6 +188,25 @@ describe.each([
       data: { shiftId: 'sh-1', duId: 'du-1', attendantId: 'u' },
     });
   });
+
+  it.each(['att-1', 'att-2'])(
+    'checks the acting Attendant %s against the target Shift',
+    async (actorId) => {
+      const result = await record(
+        {},
+        {
+          ...ctx(),
+          actorId,
+          actorSnapshot: { kind: 'tenant_user', displayName: 'Attendant', role: 'Attendant' },
+        },
+      );
+      expect(result).toMatchObject(
+        actorId === 'att-1'
+          ? { success: true, data: { shiftId: 'sh-1', attendantId: actorId } }
+          : { success: false, error: { code: 'VALIDATION_ERROR' } },
+      );
+    },
+  );
 });
 
 describe('RecordCreditSale', () => {

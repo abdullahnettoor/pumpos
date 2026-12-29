@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { cn } from '../../pump-ds/lib/cn.js';
 import { useFieldArray } from 'react-hook-form';
 import { merchandiseSaleEntryFormSchema, type MerchandiseSaleEntryFormValues } from '@pump/shared';
@@ -120,6 +120,9 @@ const MerchandiseSaleEntryFormBody: React.FC<MerchandiseSaleEntryFormProps> = ({
   const sellers = attendants?.filter((a) => !a.shiftId || a.shiftId === targetShiftId) ?? [];
   const attendantId =
     sellers.find((a) => a.userId === selectedSeller)?.userId ?? sellers[0]?.userId ?? '';
+  useEffect(() => {
+    if (selectedSeller !== attendantId) setValue('attendantId', attendantId);
+  }, [attendantId, selectedSeller, setValue]);
   const isCredit = paymentMethod === 'Credit';
   const watchedLines = watch('lines') || [];
 
@@ -140,10 +143,7 @@ const MerchandiseSaleEntryFormBody: React.FC<MerchandiseSaleEntryFormProps> = ({
   const hasTax = taxValue > 0;
 
   return (
-    <Form
-      onSubmit={handleSubmit((values) => onSubmit({ ...values, attendantId }))}
-      className="flex flex-col gap-3"
-    >
+    <Form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-3">
       {error && (
         <div className="rounded-input bg-danger-bg px-3 py-2.5 text-[12px] font-medium text-danger-fg">
           {error}
@@ -173,7 +173,7 @@ const MerchandiseSaleEntryFormBody: React.FC<MerchandiseSaleEntryFormProps> = ({
             id="product-sale-seller"
             value={attendantId}
             disabled={submitting}
-            {...register('attendantId')}
+            onChange={(event) => setValue('attendantId', event.target.value, { shouldDirty: true })}
           >
             {sellers.map((a) => (
               <option key={a.userId} value={a.userId}>

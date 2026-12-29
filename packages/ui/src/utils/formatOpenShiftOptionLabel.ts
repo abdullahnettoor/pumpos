@@ -1,6 +1,11 @@
 import { shiftDisplayLabel, type OpenShiftIdentity } from '@pump/shared';
 
-export function formatOpenShiftOptionLabel(shift: OpenShiftIdentity): string {
+export function formatOpenShiftOptionLabel(
+  shift: OpenShiftIdentity,
+  { includeTemplateName = false } = {},
+): string {
   const label = shiftDisplayLabel({ ...shift, shiftId: shift.id });
-  return shift.duCodes?.length ? `${label} · ${shift.duCodes.join(', ')}` : label;
+  return [label, includeTemplateName ? shift.templateName : null, shift.duCodes?.join(', ')]
+    .filter(Boolean)
+    .join(' · ');
 }

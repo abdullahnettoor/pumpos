@@ -153,17 +153,7 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
   });
 
   const [terminalLinks, setTerminalLinks] = useState<Array<{ terminalId: string; duId: string }>>(
-    () => {
-      const byTerm = new Map(currentTerminalLinks.map((l) => [l.terminalId, l.duId ?? '']));
-      const allTermIds = new Set([
-        ...terminals.map((t) => t.id),
-        ...currentTerminalLinks.map((l) => l.terminalId),
-      ]);
-      return [...allTermIds].map((terminalId) => ({
-        terminalId,
-        duId: byTerm.get(terminalId) ?? '',
-      }));
-    },
+    () => currentTerminalLinks.map(({ terminalId, duId }) => ({ terminalId, duId: duId ?? '' })),
   );
 
   const [reason, setReason] = useState('');
@@ -259,8 +249,11 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
     setError(null);
   };
 
-  const handleTerminalChange = (terminalId: string, duId: string) => {
-    setTerminalLinks((prev) => prev.map((t) => (t.terminalId === terminalId ? { ...t, duId } : t)));
+  const handleTerminalChange = (terminalId: string, duId: string | null) => {
+    setTerminalLinks((prev) => {
+      const otherLinks = prev.filter((link) => link.terminalId !== terminalId);
+      return duId === null ? otherLinks : [...otherLinks, { terminalId, duId }];
+    });
     setError(null);
   };
 
@@ -316,9 +309,10 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
         userId: a.userId,
         openingFloat: a.openingFloat,
       })),
-      terminalLinks: terminalLinks
-        .filter((t) => t.duId || !otherShiftLabel(busyResources?.terminalIds[t.terminalId]))
-        .map((t) => ({ terminalId: t.terminalId, duId: t.duId || null })),
+      terminalLinks: terminalLinks.map(({ terminalId, duId }) => ({
+        terminalId,
+        duId: duId || null,
+      })),
       ...(pendingReassignments.length > 0 ? { reattributeRecords: true } : {}),
     };
 
@@ -586,11 +580,30 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
             <div className="flex flex-wrap gap-1.5">
               {sharedTerminals.map((term) => {
                 const owner = otherShiftLabel(busyResources?.terminalIds[term.id]);
+                const included = terminalLinks.some((link) => link.terminalId === term.id);
+                const hasHandoverEntries = blockedTerminals.has(term.id);
                 return (
-                  <Chip key={term.id} size="sm" tone="neutral" variant="soft">
-                    {terminalLabel(term)}
-                    {owner && ` — In Shift ${owner}`}
-                  </Chip>
+                  <div key={term.id} className="flex items-center gap-1.5">
+                    <Switch
+                      id={`setup-use-terminal-${term.id}`}
+                      checked={included}
+                      disabled={!!owner || hasHandoverEntries}
+                      label={`Use ${terminalLabel(term)}`}
+                      onChange={(event) =>
+                        handleTerminalChange(term.id, event.target.checked ? '' : null)
+                      }
+                    />
+                    {owner && (
+                      <Chip size="sm" tone="neutral" variant="soft">
+                        In Shift {owner}
+                      </Chip>
+                    )}
+                    {hasHandoverEntries && (
+                      <Chip size="sm" tone="neutral" variant="soft">
+                        Has saved handover entries
+                      </Chip>
+                    )}
+                  </div>
                 );
               })}
             </div>

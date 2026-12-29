@@ -146,7 +146,7 @@ export class CancelShift implements UseCase<CancelShiftCommand, CancelShiftResul
       updatedAt: nowIso,
     };
     await this.deps.shifts.save(cancelled);
-    await this.deps.openShiftLocks.releaseForShift(ctx.organizationId, shift.id);
+    await this.deps.openShiftLocks.releaseForShift(ctx.organizationId, shift.stationId, shift.id);
 
     await this.deps.events.publish([
       eventFromContext(ctx, {

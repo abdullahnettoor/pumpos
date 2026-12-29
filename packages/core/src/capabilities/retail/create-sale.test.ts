@@ -207,6 +207,30 @@ describe('CreateSale', () => {
     expect(d.stock.movements).toHaveLength(0);
   });
 
+  it.each(['att-9', 'att-elsewhere'])(
+    'checks the acting Attendant %s against the target Shift',
+    async (actorId) => {
+      const d = deps();
+      const result = await new CreateSale(withRepositoryShiftWriteGate(d)).execute(
+        {
+          shiftId: 'sh-1',
+          paymentMethod: 'Cash',
+          lines: [{ productId: 'oil-1', quantity: 1, unitPrice: 100 }],
+        },
+        {
+          ...ctx(),
+          actorId,
+          actorSnapshot: { kind: 'tenant_user', displayName: 'Attendant', role: 'Attendant' },
+        },
+      );
+      expect(result).toMatchObject(
+        actorId === 'att-9'
+          ? { success: true, data: { sale: { attendantId: actorId } } }
+          : { success: false, error: { code: 'VALIDATION_ERROR' } },
+      );
+    },
+  );
+
   it('attributes non-Dispenser merchandise to a counter seller', async () => {
     const result = await new CreateSale(withRepositoryShiftWriteGate(deps())).execute(
       {

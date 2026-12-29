@@ -143,7 +143,7 @@ function makeDeps(opts?: {
   const businessDays = new BusinessDayRepo(opts?.day ?? openDay, opts?.calls);
   const store = new InMemoryEventStore();
   const events = new InProcessEventDispatcher({ store });
-  const released: [string, string][] = [];
+  const released: [string, string, string][] = [];
   const cancelState: CancelShiftStateReader = {
     async countActivity() {
       return { ...ZERO_COUNTS, ...opts?.counts };
@@ -158,8 +158,8 @@ function makeDeps(opts?: {
       businessDays,
       cancelState,
       openShiftLocks: {
-        releaseForShift: async (organizationId: string, shiftId: string) => {
-          released.push([organizationId, shiftId]);
+        releaseForShift: async (organizationId: string, stationId: string, shiftId: string) => {
+          released.push([organizationId, stationId, shiftId]);
         },
       },
       events,
@@ -181,7 +181,7 @@ describe('CancelShift', () => {
     );
 
     expect(result.success).toBe(true);
-    expect(released).toEqual([['org-1', 'shift-1']]);
+    expect(released).toEqual([['org-1', 'station-1', 'shift-1']]);
     if (!result.success) return;
 
     expect(shifts.saved).toMatchObject({

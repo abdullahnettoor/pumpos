@@ -9,6 +9,8 @@ import { inArray, sql } from 'drizzle-orm';
 import { schema } from '@pump/db';
 import { shiftsRouter } from '../../../routes/shifts.js';
 import { dssrRouter } from '../../../routes/dssr.js';
+import { DrizzleOpenShiftLockRepository } from '../open-shift-lock-repository.js';
+import { DrizzleShiftAssignmentReader } from '../station-ops-repositories.js';
 
 const CONNECTION = process.env.TEST_DATABASE_URL;
 const TEST_SCHEMA = 'concurrent_open_shifts_it';
@@ -216,6 +218,17 @@ describe.skipIf(!CONNECTION)('concurrent Shifts over HTTP against Postgres', () 
     ).shift;
     const shift2 = (await accepted(opened2.ok ? opened2 : await open(assign(bela, 2, 3)))).shift;
     expect([opened1.status, opened2.status].sort()).toEqual([200, 400]);
+
+    const db = drizzle(connection, { schema });
+    const assignments = new DrizzleShiftAssignmentReader(db);
+    expect(await assignments.listByShift(orgId, stationId, shift1.id)).toHaveLength(2);
+    expect(await assignments.listByShift(orgId, fixtureStation, shift1.id)).toEqual([]);
+    const lockRepository = new DrizzleOpenShiftLockRepository(db);
+    const originalLocks = await lockRepository.listByStation(orgId, stationId);
+    expect(originalLocks.some((lock) => lock.shiftId === shift1.id)).toBe(true);
+    await lockRepository.releaseForShift(orgId, fixtureStation, shift1.id);
+    expect(await lockRepository.listByStation(orgId, stationId)).toEqual(originalLocks);
+
     const businessDayId = shift1.businessDayId;
     expect(shift2.businessDayId).toBe(businessDayId);
     const closeDay = () => post('/business-day/close', { stationId, businessDayId });

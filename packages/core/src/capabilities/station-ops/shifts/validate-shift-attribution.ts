@@ -9,7 +9,7 @@ export async function validateShiftAttribution(
   allowCounterSeller = false,
 ): Promise<Result<void>> {
   if (!duId && !attendantId) return ok(undefined);
-  const assignments = await reader.listByShift(shift.organizationId, shift.id);
+  const assignments = await reader.listByShift(shift.organizationId, shift.stationId, shift.id);
   if (duId && !assignments.some((a) => a.duId === duId)) {
     return err(
       validationError('Dispenser is not assigned to this Shift', { duId, shiftId: shift.id }),

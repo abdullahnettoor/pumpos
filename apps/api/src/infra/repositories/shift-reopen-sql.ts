@@ -40,5 +40,6 @@ export const shiftCanReacquireResourcesSql = sql`
     duIds: sql`SELECT du_id FROM shift_staff_assignments WHERE shift_id = s.id`,
   })} AND NOT EXISTS (
     SELECT 1 FROM stock_variances v WHERE v.shift_id = s.id AND v.organization_id = s.organization_id
+      AND v.station_id = s.station_id
   )
 `;

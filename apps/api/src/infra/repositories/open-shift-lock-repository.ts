@@ -23,6 +23,7 @@ export class DrizzleOpenShiftLockRepository implements OpenShiftLockRepository {
       JOIN shifts s ON s.id = l.shift_id AND s.organization_id = l.organization_id
         AND s.station_id = l.station_id AND s.status = 'OPEN'
       LEFT JOIN business_days bd ON bd.id = s.business_day_id AND bd.organization_id = s.organization_id
+        AND bd.station_id = s.station_id
       LEFT JOIN dispenser_units du ON l.resource_type = 'DU' AND du.id = l.resource_id
         AND du.organization_id = l.organization_id AND du.station_id = l.station_id
       LEFT JOIN users u ON l.resource_type = 'ATTENDANT' AND u.id = l.resource_id
@@ -50,12 +51,13 @@ export class DrizzleOpenShiftLockRepository implements OpenShiftLockRepository {
       .values(resources.map((resource) => ({ ...resource, shiftId, organizationId, stationId })));
   }
 
-  async releaseForShift(organizationId: string, shiftId: string): Promise<void> {
+  async releaseForShift(organizationId: string, stationId: string, shiftId: string): Promise<void> {
     await this.db
       .delete(schema.openShiftLocks)
       .where(
         and(
           eq(schema.openShiftLocks.organizationId, organizationId),
+          eq(schema.openShiftLocks.stationId, stationId),
           eq(schema.openShiftLocks.shiftId, shiftId),
         ),
       );
@@ -68,7 +70,7 @@ export class DrizzleOpenShiftLockRepository implements OpenShiftLockRepository {
     resources: LockResource[],
   ): Promise<void> {
     // Both statements run inside the caller's station-locked setup transaction.
-    await this.releaseForShift(organizationId, shiftId);
+    await this.releaseForShift(organizationId, stationId, shiftId);
     await this.acquire(shiftId, organizationId, stationId, resources);
   }
 }

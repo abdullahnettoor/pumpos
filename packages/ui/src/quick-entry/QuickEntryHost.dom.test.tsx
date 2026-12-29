@@ -72,11 +72,12 @@ describe('Quick entry Product sale', () => {
     const qty = await screen.findByPlaceholderText('Qty (PCS)');
     fireEvent.change(qty, { target: { value: '2' } });
     if (count === 2) {
-      expect(screen.getByRole('option', { name: /20261009-2.*DU2/ })).toBeTruthy();
+      expect(screen.getByRole('option', { name: '20261009-2 · Day · DU2' })).toBeTruthy();
       fireEvent.change(screen.getByRole('combobox', { name: 'Target shift' }), {
         target: { value: 'shift-2' },
       });
       expect(screen.queryByRole('option', { name: 'Ravi' })).toBeNull();
+      expect(screen.getByRole('combobox', { name: 'Sold by' })).toHaveProperty('value', 'counter');
     } else {
       expect(screen.queryByRole('combobox', { name: 'Target shift' })).toBeNull();
     }
