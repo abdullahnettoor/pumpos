@@ -141,8 +141,8 @@ export const BusinessDayTab: React.FC<BusinessDayTabProps> = ({
     enabled: !!stationId && selectedState === 'CLOSED',
   });
   const shiftStatusQ = useShiftStatus(stationId, { lite: true, enabled: !!stationId });
-  const shiftStatus = shiftStatusQ.data;
-  const activeShift = shiftStatus?.activeShift;
+  const activeShifts = shiftStatusQ.data?.activeShifts;
+  const firstOpenDayId = activeShifts?.[0]?.businessDayId;
 
   // EOD-cycle customers still carrying a receivable that's expected cleared by
   // day close — surfaced as a (non-blocking) reminder before closing the day.
@@ -216,7 +216,7 @@ export const BusinessDayTab: React.FC<BusinessDayTabProps> = ({
       shiftStatusQ.isFetching
     )
       return;
-    const resolvedActiveBusinessDayId = activeShift?.businessDayId ?? activeBusinessDayId;
+    const resolvedActiveBusinessDayId = activeBusinessDayId ?? firstOpenDayId;
     // Looked up in the recent list, which the use-case guarantees contains
     // every open day at any age — so the separate open-days memo this replaced
     // bought only its `any`-typed re-sort, and the `status` filter kept here:
@@ -231,7 +231,7 @@ export const BusinessDayTab: React.FC<BusinessDayTabProps> = ({
   }, [
     stationId,
     activeBusinessDayId,
-    activeShift?.businessDayId,
+    firstOpenDayId,
     requestedBusinessDate,
     currentBusinessDate,
     recentBusinessDays,
@@ -251,7 +251,21 @@ export const BusinessDayTab: React.FC<BusinessDayTabProps> = ({
   }, [requestedBusinessDate, stationId, onBusinessDateSelected]);
   const timeZone = settings.timezone;
   const status = selectedState;
-  const hasOpenShift = !!activeShift && activeShift.businessDayId === selectedBusinessDay?.id;
+  const selectedDayId = selectedBusinessDay?.id;
+  const openShifts = useMemo(
+    () =>
+      selectedDayId
+        ? (activeShifts ?? []).filter(
+            (shift: { businessDayId: string }) => shift.businessDayId === selectedDayId,
+          )
+        : [],
+    [activeShifts, selectedDayId],
+  );
+  const hasOpenShift = openShifts.length > 0;
+  const closeDayHint =
+    openShifts.length > 1
+      ? 'Close all active shifts before closing the business day'
+      : 'Close the active shift before closing the business day';
   const reportQ = status === 'CLOSED' ? snapshotQ : previewQ;
   const figures = useMemo(() => dayFigures(snap), [snap]);
   const shifts = useMemo(
@@ -259,9 +273,9 @@ export const BusinessDayTab: React.FC<BusinessDayTabProps> = ({
       dayShifts({
         snap,
         businessDate,
-        openShift: hasOpenShift ? activeShift : null,
+        openShifts,
       }),
-    [snap, businessDate, hasOpenShift, activeShift],
+    [snap, businessDate, openShifts],
   );
   const scope: KpiScope = businessDate === currentBusinessDate ? 'today' : { day: businessDate };
 
@@ -525,9 +539,7 @@ export const BusinessDayTab: React.FC<BusinessDayTabProps> = ({
                       loading={closing}
                       disabled={hasOpenShift}
                       title={
-                        hasOpenShift
-                          ? 'Close the active shift before closing the business day'
-                          : 'Generate the DSR snapshot and lock this day'
+                        hasOpenShift ? closeDayHint : 'Generate the DSR snapshot and lock this day'
                       }
                       onClick={handleCloseDay}
                     >
@@ -540,9 +552,7 @@ export const BusinessDayTab: React.FC<BusinessDayTabProps> = ({
         />
 
         {hasOpenShift && status === 'OPEN' && canClose && snap && (
-          <Banner severity="warning">
-            A shift is still open. Close the active shift before closing the business day.
-          </Banner>
+          <Banner severity="warning">{closeDayHint}.</Banner>
         )}
         {status === 'OPEN' && canClose && eodDueCustomers.length > 0 && (
           <Banner severity="warning">
@@ -613,7 +623,7 @@ export const BusinessDayTab: React.FC<BusinessDayTabProps> = ({
                 live product sales, credit and purchases. Office money is in Accounts → Daily cash
                 book.
                 {hasOpenShift
-                  ? " Fuel from the open shift isn't counted until it closes."
+                  ? ' Fuel from each open shift is counted once that shift closes.'
                   : ' Fuel for a shift is counted once that shift closes.'}
               </Banner>
             )}

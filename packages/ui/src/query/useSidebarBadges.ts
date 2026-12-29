@@ -45,6 +45,6 @@ export function useSidebarBadges(
 
   return React.useMemo(() => {
     if (!enabled) return NO_BADGES;
-    return { shiftRunning: !!shift?.activeShift, ...alertBadgeCounts(alerts) };
+    return { shiftRunning: (shift?.activeShifts.length ?? 0) > 0, ...alertBadgeCounts(alerts) };
   }, [enabled, shift, alerts]);
 }

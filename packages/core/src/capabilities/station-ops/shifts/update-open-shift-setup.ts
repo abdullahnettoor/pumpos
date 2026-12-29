@@ -32,10 +32,16 @@ import {
   isShiftInZeroState,
   type NozzleReading,
   type NozzleReadingRepository,
+  type OpenShiftLockRepository,
   type ShiftActivityCounts,
 } from './ports.js';
 import { prepareSeededNozzleReadings } from './seed-nozzle-readings.js';
 import { resolveShiftBusinessDayWrite, type ShiftWriteGateReader } from './resolve-shift-write.js';
+import {
+  findShiftResourceConflicts,
+  shiftResourceConflictError,
+  shiftResourceLocks,
+} from './shift-resource-locks.js';
 
 export interface ShiftSetupAssignmentRow {
   id: string;
@@ -177,6 +183,7 @@ export interface UpdateOpenShiftSetupDeps {
   references: TenantReferenceReader;
   shiftWriteGate: ShiftWriteGateReader;
   setup: OpenShiftSetupRepository;
+  openShiftLocks: Pick<OpenShiftLockRepository, 'listByStation' | 'replaceForShift'>;
   dispensers: InServiceDispenserReader;
   staff: StaffDirectory;
   events: EventPublisher;
@@ -291,6 +298,7 @@ export class UpdateOpenShiftSetup implements UseCase<
     }
 
     // 2. Validate terminal links + non-zero handover entry guardrail (when provided).
+    const nextAssignments = cmd.staffAssignments ?? snapshot.staffAssignments;
     const nextTerminalLinks =
       cmd.terminalLinks !== undefined
         ? cmd.terminalLinks.map((l) => ({ terminalId: l.terminalId, duId: l.duId ?? null }))
@@ -299,10 +307,25 @@ export class UpdateOpenShiftSetup implements UseCase<
       const terminalErr = await this.validateTerminalLinks(
         nextTerminalLinks,
         snapshot,
+        new Set(nextAssignments.map((assignment) => assignment.duId)),
         ctx.organizationId,
         shift.stationId,
       );
       if (terminalErr) return err(terminalErr);
+    }
+
+    const nextResources = shiftResourceLocks(
+      nextAssignments,
+      nextTerminalLinks ?? snapshot.terminalLinks,
+    );
+    const existingLocks = await this.deps.openShiftLocks.listByStation(
+      ctx.organizationId,
+      shift.stationId,
+    );
+    const otherLocks = existingLocks.filter((lock) => lock.shiftId !== shift.id);
+    const conflicts = findShiftResourceConflicts(nextResources, otherLocks);
+    if (conflicts.length > 0) {
+      return err(shiftResourceConflictError('Already in use by another open shift', conflicts));
     }
 
     // 3. Detect activated / deactivated DUs (#848) and attendant reassignments.
@@ -582,6 +605,12 @@ export class UpdateOpenShiftSetup implements UseCase<
     if (nextTerminalLinks !== undefined) {
       await this.deps.setup.replaceTerminalLinks(ctx.organizationId, shift.id, nextTerminalLinks);
     }
+    await this.deps.openShiftLocks.replaceForShift(
+      shift.id,
+      ctx.organizationId,
+      shift.stationId,
+      nextResources,
+    );
 
     const changeParts: string[] = [];
     if (
@@ -707,6 +736,7 @@ export class UpdateOpenShiftSetup implements UseCase<
   private async validateTerminalLinks(
     nextLinks: Array<{ terminalId: string; duId: string | null }>,
     snapshot: ShiftSetupSnapshot,
+    activeDuIds: ReadonlySet<string>,
     organizationId: string,
     stationId: string,
   ) {
@@ -727,6 +757,15 @@ export class UpdateOpenShiftSetup implements UseCase<
           stationId,
         });
         if (!check.success) return check.error;
+      }
+      if (link.duId !== null && !activeDuIds.has(link.duId)) {
+        return validationError(
+          'Payment terminals can only link to dispensers running in this shift',
+          {
+            terminalId: link.terminalId,
+            duId: link.duId,
+          },
+        );
       }
     }
 

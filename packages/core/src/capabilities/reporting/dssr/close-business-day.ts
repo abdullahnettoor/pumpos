@@ -57,7 +57,7 @@ export class CloseBusinessDayAndGenerateDssr implements UseCase<
     }
     if (await this.deps.openShifts.hasOpenShift(day.id)) {
       return err(
-        invariantViolation('Close the open Shift before closing this Business Day', {
+        invariantViolation('Close all open Shifts before closing this Business Day', {
           businessDayId: day.id,
         }),
       );

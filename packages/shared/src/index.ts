@@ -86,3 +86,4 @@ export * from './utils/sales-headline.js';
 export * from './utils/dssr-range-kpis.js';
 export * from './utils/head-nature.js';
 export * from './types/profit-loss-report.js';
+export * from './types/shift-status.js';

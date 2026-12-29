@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { formatShiftLabel } from '@pump/shared';
 import { useShiftStatus } from '../query/hooks.js';
 import { formatElapsedSince } from '../utils/format.js';
+import type { OpenShiftIdentity } from '@pump/shared';
 
 /**
  * The status-bar's open-shift indicator, e.g. `Shift 20260922-2 open · 6h 12m`.
@@ -19,8 +20,13 @@ import { formatElapsedSince } from '../utils/format.js';
  * same shift's name everywhere else (#228).
  */
 export function useOpenShiftLabel(stationId: string | null | undefined): string | undefined {
+  return useOpenShiftIndicator(stationId).label;
+}
+
+export function useOpenShiftIndicator(stationId: string | null | undefined) {
   const { data } = useShiftStatus(stationId, { lite: true });
-  const activeShift = data?.activeShift ?? null;
+  const activeShifts: OpenShiftIdentity[] = data?.activeShifts ?? [];
+  const activeShift = activeShifts.length === 1 ? activeShifts[0] : null;
   const businessDate: string | null = activeShift?.businessDate ?? null;
   const shiftSequence: number | null = activeShift?.shiftSequence ?? null;
   const openedAt: string | null = activeShift?.openedAt ?? null;
@@ -37,7 +43,11 @@ export function useOpenShiftLabel(stationId: string | null | undefined): string 
   }, [openedAt]);
 
   const label = formatShiftLabel(businessDate, shiftSequence);
-  if (!label || !openedAt) return undefined;
-
-  return `Shift ${label} open \u00b7 ${formatElapsedSince(openedAt)}`;
+  const text =
+    activeShifts.length > 1
+      ? `${activeShifts.length} shifts open`
+      : label && openedAt
+        ? `Shift ${label} open \u00b7 ${formatElapsedSince(openedAt)}`
+        : undefined;
+  return { label: text, activeShifts };
 }

@@ -78,7 +78,7 @@ function mount(role: OperatorRole = 'Staff', onNavigate = vi.fn()) {
 }
 
 function givenData(over: Partial<Record<keyof typeof hooks, unknown>> = {}) {
-  hooks.useShiftStatus.mockReturnValue(ok({ activeShift: openShift() }));
+  hooks.useShiftStatus.mockReturnValue(ok({ activeShifts: [openShift()] }));
   hooks.useDashboardSummary.mockReturnValue(ok({ today: { shifts: [] } }));
   hooks.useShiftTemplates.mockReturnValue(ok(TEMPLATES));
   hooks.useDensityTodaySummary.mockReturnValue(ok(NO_DENSITY_GAP));
@@ -114,10 +114,12 @@ describe('YourShiftCard — states', () => {
   it('counts handovers still to record while the shift is running', () => {
     givenData({
       useShiftStatus: ok({
-        activeShift: openShift({
-          scheduledEndTime: '23:00',
-          handovers: [{ userId: 'u1', duId: 'd1' }],
-        }),
+        activeShifts: [
+          openShift({
+            scheduledEndTime: '23:00',
+            handovers: [{ userId: 'u1', duId: 'd1' }],
+          }),
+        ],
       }),
     });
     mount();
@@ -126,7 +128,7 @@ describe('YourShiftCard — states', () => {
 
   it('offers Open Shift N between shifts', () => {
     givenData({
-      useShiftStatus: ok({ activeShift: null }),
+      useShiftStatus: ok({ activeShifts: [] }),
       useDashboardSummary: ok({ today: { shifts: [MORNING_CLOSED] } }),
     });
     mount();
@@ -136,7 +138,7 @@ describe('YourShiftCard — states', () => {
   it('does not offer a skipped window that has already passed', () => {
     vi.setSystemTime(Date.parse('2026-10-12T17:30:00.000Z')); // 11:00 pm IST, Shift 2 window over
     givenData({
-      useShiftStatus: ok({ activeShift: null }),
+      useShiftStatus: ok({ activeShifts: [] }),
       useDashboardSummary: ok({ today: { shifts: [MORNING_CLOSED] } }),
     });
     mount();
@@ -144,7 +146,7 @@ describe('YourShiftCard — states', () => {
   });
 
   it('offers Open Shift 1 on the first Business Day', () => {
-    givenData({ useShiftStatus: ok({ activeShift: null }) });
+    givenData({ useShiftStatus: ok({ activeShifts: [] }) });
     mount();
     expect(screen.getByText('Open Shift 1')).toBeTruthy();
   });

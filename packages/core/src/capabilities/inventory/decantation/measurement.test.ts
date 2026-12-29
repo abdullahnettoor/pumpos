@@ -167,7 +167,7 @@ function setup(
     : null;
   const findShift = async (id: string) => (closedShift?.id === id ? closedShift : null) as never;
   const shifts = {
-    findOpenByStation: async () => (opts.openShift ? ({ id: 'sh-1' } as never) : null),
+    listOpenByStation: async () => (opts.openShift ? [{ id: 'sh-1' }, { id: 'sh-2' }] : []),
     findById: findShift,
     findByIdWithoutLock: findShift,
   } as never;

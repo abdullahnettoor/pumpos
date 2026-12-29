@@ -48,8 +48,8 @@ const props = (over: Record<string, unknown> = {}) => ({
   lastShift: { id: 'prev' },
   stationId: STATION,
   templates,
-  dispensers: [],
-  staff: [],
+  dispensers: [{ id: 'du-1', code: 'DU1' }],
+  staff: [{ id: 'u-1', fullName: 'Arun' }],
   nozzles: [],
   terminals: [],
   terminalAssignments: [],
@@ -57,7 +57,7 @@ const props = (over: Record<string, unknown> = {}) => ({
   selectedTemplateId: 'morning',
   businessDate: TODAY,
   currentBusinessDate: TODAY,
-  staffAssignments: [],
+  staffAssignments: [{ duId: 'du-1', userId: 'u-1', openingFloat: 0 }],
   onStaffAssignmentChange: vi.fn(),
   onOpeningFloatChange: vi.fn(),
   initialReadings: [],
@@ -274,8 +274,22 @@ describe('a fuel with no rate in effect (#630)', () => {
 
   // Shift status lists the nozzles of pumps in service: Petrol and Diesel.
   const nozzles = [
-    { id: 'n1', name: 'N1', productId: 'ms', productName: 'Petrol', productCode: 'MS' },
-    { id: 'n2', name: 'N2', productId: 'hsd', productName: 'Diesel', productCode: 'HSD' },
+    {
+      id: 'n1',
+      duId: 'du-1',
+      name: 'N1',
+      productId: 'ms',
+      productName: 'Petrol',
+      productCode: 'MS',
+    },
+    {
+      id: 'n2',
+      duId: 'du-1',
+      name: 'N2',
+      productId: 'hsd',
+      productName: 'Diesel',
+      productCode: 'HSD',
+    },
   ];
 
   /** Diesel has no price in effect: never priced, or (`scheduledAt`) only for later. */

@@ -1,4 +1,5 @@
 import type { RecordHandoverResult, UpdateOpenShiftSetupResult } from '../../services/cloud.js';
+import { shiftDisplayLabel, type BusyShiftResources } from '@pump/shared';
 
 /**
  * Patches for the full shift-status payload (`queryKeys.shiftStatus(stationId,
@@ -14,12 +15,15 @@ type Row = Record<string, unknown>;
 
 /** The slices of the payload these patches touch; everything else passes through. */
 export interface ShiftStatusSlice {
-  activeShift?: ActiveShiftSlice | null;
+  activeShifts: ActiveShiftSlice[];
+  busyResources?: BusyShiftResources;
   [key: string]: unknown;
 }
 
 export interface ActiveShiftSlice {
   id: string;
+  businessDate?: string | null;
+  shiftSequence?: number | null;
   nozzleReadings?: Row[];
   staffAssignments?: Row[];
   handovers?: Row[];
@@ -39,8 +43,14 @@ const isDrawer = (row: Row, userKey: string, attendantId: string, duId: string) 
 
 /** The open shift, if the write landed on it; otherwise null (nothing to patch). */
 function openShift(status: ShiftStatusSlice, shiftId: string): ActiveShiftSlice | null {
-  const shift = status.activeShift;
-  return shift && shift.id === shiftId ? shift : null;
+  return status.activeShifts.find((shift) => shift.id === shiftId) ?? null;
+}
+
+function withOpenShift<T extends ShiftStatusSlice>(status: T, shift: ActiveShiftSlice): T {
+  const activeShifts = status.activeShifts.map((current) =>
+    current.id === shift.id ? shift : current,
+  );
+  return { ...status, activeShifts };
 }
 
 /**
@@ -128,15 +138,12 @@ export function withAcceptedHandover<T extends ShiftStatusSlice>(
         }
       : recon;
 
-  return {
-    ...status,
-    activeShift: {
-      ...shift,
-      handovers: nextHandovers,
-      nozzleReadings,
-      reconciliation,
-    },
-  };
+  return withOpenShift(status, {
+    ...shift,
+    handovers: nextHandovers,
+    nozzleReadings,
+    reconciliation,
+  });
 }
 
 /** A fuel-on-credit or OMC card sale line as the status payload lists it. */
@@ -230,7 +237,7 @@ export function withCustomerSale<T extends ShiftStatusSlice>(
   };
   const staffAssignments = (shift.staffAssignments ?? []).map(add);
   const handovers = (shift.handovers ?? []).map(add);
-  return changed ? { ...status, activeShift: { ...shift, staffAssignments, handovers } } : status;
+  return changed ? withOpenShift(status, { ...shift, staffAssignments, handovers }) : status;
 }
 
 /** A voided Credit / OMC card sale leaves every Drawer's list (the void answers only its id). */
@@ -255,7 +262,7 @@ export function withoutCustomerSale<T extends ShiftStatusSlice>(
   };
   const staffAssignments = (shift.staffAssignments ?? []).map(drop);
   const handovers = (shift.handovers ?? []).map(drop);
-  return changed ? { ...status, activeShift: { ...shift, staffAssignments, handovers } } : status;
+  return changed ? withOpenShift(status, { ...shift, staffAssignments, handovers }) : status;
 }
 
 /**
@@ -341,14 +348,52 @@ export function withUpdatedOpenShiftSetup<T extends ShiftStatusSlice>(
         }
       : recon;
 
-  return {
-    ...status,
-    activeShift: {
+  return withUpdatedShiftSetupResources(
+    withOpenShift(status, {
       ...shift,
       staffAssignments,
       handovers,
       terminalLinks,
       reconciliation,
+    }),
+    result,
+  );
+}
+
+const withoutShiftOwner = (owners: BusyShiftResources['duIds'], shiftId: string) =>
+  Object.fromEntries(Object.entries(owners).filter(([, owner]) => owner.shiftId !== shiftId));
+
+/** Replace the edited Shift's claims from the accepted setup, including in lite status. */
+export function withUpdatedShiftSetupResources<T extends ShiftStatusSlice>(
+  status: T,
+  result: UpdateOpenShiftSetupResult,
+): T {
+  const { busyResources } = status;
+  const shift = openShift(status, result.shiftId);
+  if (!busyResources || !shift) return status;
+  const owner = {
+    shiftId: shift.id,
+    shiftLabel: shiftDisplayLabel({ ...shift, shiftId: shift.id }),
+  };
+  const replace = (owners: BusyShiftResources['duIds'], resourceIds: string[]) => ({
+    ...withoutShiftOwner(owners, shift.id),
+    ...Object.fromEntries(resourceIds.map((id) => [id, owner])),
+  });
+  return {
+    ...status,
+    busyResources: {
+      duIds: replace(
+        busyResources.duIds,
+        result.staffAssignments.map((a) => a.duId),
+      ),
+      attendantIds: replace(
+        busyResources.attendantIds,
+        result.staffAssignments.map((a) => a.userId),
+      ),
+      terminalIds: replace(
+        busyResources.terminalIds,
+        result.terminalLinks.map((l) => l.terminalId),
+      ),
     },
   };
 }
@@ -364,8 +409,16 @@ export function withCancelledActiveShift<T extends ShiftStatusSlice>(
 ): T {
   const shift = openShift(status, shiftId);
   if (!shift) return status;
+  const activeShifts = status.activeShifts.filter((current) => current.id !== shiftId);
   return {
     ...status,
-    activeShift: null,
+    activeShifts,
+    ...(status.busyResources && {
+      busyResources: {
+        duIds: withoutShiftOwner(status.busyResources.duIds, shiftId),
+        attendantIds: withoutShiftOwner(status.busyResources.attendantIds, shiftId),
+        terminalIds: withoutShiftOwner(status.busyResources.terminalIds, shiftId),
+      },
+    }),
   };
 }

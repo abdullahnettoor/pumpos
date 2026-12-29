@@ -15,11 +15,13 @@ export const ForecourtColumn: React.FC = () => {
   const subtitle =
     model?.kind === 'live'
       ? liveSubtitle(model)
-      : model?.kind === 'done'
-        ? 'day’s shifts done'
-        : model
-          ? 'no shift open'
-          : undefined;
+      : model?.kind === 'concurrent'
+        ? `${model.shifts.length} shifts open`
+        : model?.kind === 'done'
+          ? 'day’s shifts done'
+          : model
+            ? 'no shift open'
+            : undefined;
   return (
     <>
       <SectionHeader

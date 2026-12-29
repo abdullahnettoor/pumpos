@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, gte, inArray, desc, ne, or, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, gte, inArray, desc, ne, notExists, or, sql } from 'drizzle-orm';
 import { schema, type DbClient, type DbExecutor } from '@pump/db';
 import { readShiftActivityCounts } from './shift-activity-sql.js';
 import type {
@@ -11,6 +11,7 @@ import type {
   BusinessDayStatusItem,
   Shift,
   ShiftRepository,
+  ShiftAssignmentReader,
   GatedShift,
   ShiftWriteGateReader,
   ShiftWriteGateRows,
@@ -49,6 +50,7 @@ import {
   type CreditSaleLineRow,
 } from './shift-recon-sql.js';
 import { assignableStaffWhere } from './assignable-staff.js';
+import { newerShiftForDusSql } from './shift-reopen-sql.js';
 
 export class DrizzleBusinessDayStatusReader implements BusinessDayStatusReader {
   constructor(private readonly db: DbClient) {}
@@ -425,8 +427,84 @@ export class DrizzleShiftWriteGateReader implements ShiftWriteGateReader {
   }
 }
 
+export class DrizzleShiftAssignmentReader implements ShiftAssignmentReader {
+  constructor(private readonly db: DbExecutor) {}
+
+  async listByShift(organizationId: string, stationId: string, shiftId: string) {
+    const assignments = schema.shiftStaffAssignments;
+    const shifts = schema.shifts;
+    return this.db
+      .select({ duId: assignments.duId, userId: assignments.userId })
+      .from(assignments)
+      .innerJoin(shifts, eq(shifts.id, assignments.shiftId))
+      .where(
+        and(
+          eq(assignments.shiftId, shiftId),
+          eq(shifts.organizationId, organizationId),
+          eq(shifts.stationId, stationId),
+        ),
+      );
+  }
+
+  async isCounterSeller(organizationId: string, stationId: string, userId: string) {
+    const { users, shifts, shiftStaffAssignments: assignments } = schema;
+    const openAssignment = this.db
+      .select({ userId: assignments.userId })
+      .from(assignments)
+      .innerJoin(shifts, eq(shifts.id, assignments.shiftId))
+      .where(
+        and(
+          eq(assignments.userId, userId),
+          eq(shifts.organizationId, organizationId),
+          eq(shifts.stationId, stationId),
+          eq(shifts.status, 'OPEN'),
+        ),
+      );
+    const [seller] = await this.db
+      .select({ id: users.id })
+      .from(users)
+      .where(
+        and(
+          eq(users.id, userId),
+          eq(users.organizationId, organizationId),
+          ne(users.role, 'Attendant'),
+          notExists(openAssignment),
+        ),
+      );
+    return Boolean(seller);
+  }
+}
+
 export class DrizzleShiftRepository implements ShiftRepository {
   constructor(private readonly db: DbExecutor) {}
+  async hasNewerShiftForDus(
+    organizationId: string,
+    stationId: string,
+    duIds: string[],
+    openedAt: string,
+    shiftId: string,
+  ): Promise<boolean> {
+    if (duIds.length === 0) return false;
+    // Compare the stored instant when present. The write gate's public ISO
+    // timestamp has millisecond precision even for older imported rows.
+    const storedOpenedAt = sql`(
+      SELECT target.opened_at FROM shifts target WHERE target.id = ${shiftId}
+        AND target.organization_id = ${organizationId} AND target.station_id = ${stationId}
+    )`;
+    const [row] = await this.db.execute<{ found: boolean }>(sql`
+      SELECT ${newerShiftForDusSql({
+        organizationId: sql`${organizationId}`,
+        stationId: sql`${stationId}`,
+        openedAt: sql`COALESCE(${storedOpenedAt}, ${openedAt}::timestamp)`,
+        shiftId: sql`${shiftId}::uuid`,
+        duIds: sql.join(
+          duIds.map((id) => sql`${id}::uuid`),
+          sql`, `,
+        ),
+      })} AS found
+    `);
+    return row?.found ?? false;
+  }
   async hasOpenShift(businessDayId: string): Promise<boolean> {
     // tenancy-allow: ShiftRepository.hasOpenShift port takes businessDayId only (out of scope for #718)
     const [row] = await this.db
@@ -495,8 +573,8 @@ export class DrizzleShiftRepository implements ShiftRepository {
         },
       });
   }
-  async findOpenByStation(organizationId: string, stationId: string): Promise<Shift | null> {
-    const [r] = await this.db
+  async listOpenByStation(organizationId: string, stationId: string): Promise<Shift[]> {
+    const rows = await this.db
       .select(shiftColumns)
       .from(schema.shifts)
       .where(
@@ -506,8 +584,8 @@ export class DrizzleShiftRepository implements ShiftRepository {
           eq(schema.shifts.status, 'OPEN'),
         ),
       )
-      .limit(1);
-    return r ? toShiftEntity(r) : null;
+      .orderBy(schema.shifts.openedAt, schema.shifts.id);
+    return rows.map(toShiftEntity);
   }
   async addStaffAssignments(shiftId: string, assignments: StaffAssignmentInput[]): Promise<void> {
     if (assignments.length === 0) return;
@@ -561,10 +639,10 @@ export class DrizzleNozzleReadingRepository implements NozzleReadingRepository {
         and(
           inArray(schema.nozzleReadings.nozzleId, nozzleIds),
           organizationId ? eq(schema.shifts.organizationId, organizationId) : undefined,
-          ne(schema.shifts.status, 'CANCELLED'),
+          inArray(schema.shifts.status, ['CLOSED', 'LOCKED']),
         ),
       )
-      .orderBy(desc(schema.nozzleReadings.createdAt));
+      .orderBy(desc(schema.shifts.openedAt), desc(schema.shifts.id));
     for (const r of rows) {
       if (!m.has(r.nozzleId)) m.set(r.nozzleId, Number(r.closingReading));
     }

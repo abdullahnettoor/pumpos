@@ -244,6 +244,9 @@ describe('resolveShiftBusinessDayWrite over the ShiftWriteGateReader port', () =
 describe('repositoryShiftWriteGate (the in-memory gate the use-case tests run on)', () => {
   function repos(calls: string[], dayRow: BusinessDay | null = day()) {
     const shifts: ShiftRepository = {
+      async listOpenByStation() {
+        return [];
+      },
       async findById() {
         calls.push('shift-lock');
         return shift();
@@ -253,9 +256,6 @@ describe('repositoryShiftWriteGate (the in-memory gate the use-case tests run on
         return shift();
       },
       async save() {},
-      async findOpenByStation() {
-        return null;
-      },
       async addStaffAssignments() {},
       async addTerminalLinks() {},
     };

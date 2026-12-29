@@ -7,7 +7,7 @@ import {
   BusinessEvents,
 } from '../../../kernel/index.js';
 import type { ExecutionContext } from '../../../kernel/index.js';
-import { RecordCreditSale } from './index.js';
+import { RecordCreditSale, RecordOmcCardSale } from './index.js';
 import type { CustomerLedgerEntry, CustomerLedgerRepository } from '../collections/index.js';
 import type { Customer, CustomerRepository } from '../customers/index.js';
 import type { Shift, ShiftRepository } from '../../station-ops/shifts/index.js';
@@ -36,6 +36,9 @@ class CustomerRepo implements CustomerRepository {
   }
 }
 class ShiftRepo implements ShiftRepository {
+  async listOpenByStation() {
+    return [];
+  }
   constructor(readonly rows: Shift[]) {}
   async findById(id: string) {
     return this.rows.find((r) => r.id === id) ?? null;
@@ -44,9 +47,6 @@ class ShiftRepo implements ShiftRepository {
     return this.findById(id);
   }
   async save() {}
-  async findOpenByStation() {
-    return null;
-  }
   async addStaffAssignments() {}
   async addTerminalLinks() {}
 }
@@ -137,6 +137,78 @@ function bday(): BusinessDay {
   };
 }
 
+const shiftAssignments = {
+  listByShift: async () => [{ duId: 'du-1', userId: 'att-1' }],
+  isCounterSeller: async () => true,
+};
+
+describe.each([
+  { name: 'RecordCreditSale', UseCase: RecordCreditSale },
+  { name: 'RecordOmcCardSale', UseCase: RecordOmcCardSale },
+])('$name shift attribution', ({ UseCase }) => {
+  const record = (attribution: { duId?: string; attendantId?: string }, context = ctx()) => {
+    const ledger = new LedgerRepo();
+    const sale = new UseCase(
+      withRepositoryShiftWriteGate({
+        references: { exists: async () => true },
+        shiftAssignments,
+        ledger,
+        customers: new CustomerRepo([customer()]),
+        shifts: new ShiftRepo([shift()]),
+        businessDays: new BdRepo([bday()]),
+        events: new InProcessEventDispatcher({ store: new InMemoryEventStore() }),
+      }),
+    );
+    return sale.execute(
+      { customerId: 'cust-1', amount: 100, shiftId: 'sh-1', ...attribution },
+      context,
+    );
+  };
+
+  it.each([{ duId: 'du-2' }, { attendantId: 'att-2' }])(
+    'rejects a foreign assignment: %j',
+    async (attribution) => {
+      expect(await record(attribution)).toMatchObject({
+        success: false,
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    },
+  );
+
+  it('accepts explicit attribution to the target Shift', async () => {
+    expect(await record({ duId: 'du-1', attendantId: 'att-1' })).toMatchObject({
+      success: true,
+      data: { shiftId: 'sh-1', duId: 'du-1', attendantId: 'att-1' },
+    });
+  });
+
+  it('allows the acting office user to record a sale without naming an Attendant', async () => {
+    expect(await record({ duId: 'du-1' })).toMatchObject({
+      success: true,
+      data: { shiftId: 'sh-1', duId: 'du-1', attendantId: 'u' },
+    });
+  });
+
+  it.each(['att-1', 'att-2'])(
+    'checks the acting Attendant %s against the target Shift',
+    async (actorId) => {
+      const result = await record(
+        {},
+        {
+          ...ctx(),
+          actorId,
+          actorSnapshot: { kind: 'tenant_user', displayName: 'Attendant', role: 'Attendant' },
+        },
+      );
+      expect(result).toMatchObject(
+        actorId === 'att-1'
+          ? { success: true, data: { shiftId: 'sh-1', attendantId: actorId } }
+          : { success: false, error: { code: 'VALIDATION_ERROR' } },
+      );
+    },
+  );
+});
+
 describe('RecordCreditSale', () => {
   it('records a receivable on the customer ledger, business-day anchored, no shift link', async () => {
     const ledger = new LedgerRepo();
@@ -144,6 +216,7 @@ describe('RecordCreditSale', () => {
     const result = await new RecordCreditSale(
       withRepositoryShiftWriteGate({
         references: { exists: async () => true },
+        shiftAssignments,
         ledger,
         customers: new CustomerRepo([customer()]),
         shifts: new ShiftRepo([shift()]),
@@ -179,6 +252,7 @@ describe('RecordCreditSale', () => {
     const result = await new RecordCreditSale(
       withRepositoryShiftWriteGate({
         references: { exists: async () => true },
+        shiftAssignments,
         ledger,
         customers: new CustomerRepo([customer()]),
         shifts: new ShiftRepo([shift()]),
@@ -211,6 +285,7 @@ describe('RecordCreditSale', () => {
     const result = await new RecordCreditSale(
       withRepositoryShiftWriteGate({
         references: { exists: async () => true },
+        shiftAssignments,
         ledger,
         customers: new CustomerRepo([customer()]),
         shifts: new ShiftRepo([closedShift]),
@@ -228,6 +303,7 @@ describe('RecordCreditSale', () => {
     const result = await new RecordCreditSale(
       withRepositoryShiftWriteGate({
         references: { exists: async () => true },
+        shiftAssignments,
         ledger: new LedgerRepo(),
         customers: new CustomerRepo([]),
         shifts: new ShiftRepo([shift()]),

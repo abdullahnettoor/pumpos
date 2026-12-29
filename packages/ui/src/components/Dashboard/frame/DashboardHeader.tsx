@@ -20,7 +20,7 @@ export const DashboardHeader: React.FC = () => {
 
   const templates = useShiftTemplates({ enabled: action === 'act' });
 
-  const hasOpenShift = !!summary.data?.activeShift;
+  const hasOpenShift = (summary.data?.activeShifts.length ?? 0) > 0;
   // Same rule as the Forecourt card: once the day's shifts are done there is
   // nothing to open, so the action is the workspace, not "Open shift".
   const dayDone =

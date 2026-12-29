@@ -43,13 +43,13 @@ let stub: ReturnType<typeof stubContainerWidth>;
 beforeEach(() => {
   stub = stubContainerWidth(1300);
   hooks.useBusinessDayStatus.mockReturnValue(ok({ pastOpenBusinessDays: [] }));
-  hooks.useDashboardSummary.mockReturnValue(ok({ activeShift: null }));
+  hooks.useDashboardSummary.mockReturnValue(ok({ activeShifts: [] }));
   hooks.useDailyDssrPreview.mockReturnValue(ok(null));
   hooks.useInsightsSales.mockReturnValue(ok(null));
   hooks.useDailyCashBook.mockReturnValue(ok({ accounts: [] }));
   hooks.useReceivables.mockReturnValue(ok(null));
   hooks.usePayables.mockReturnValue(ok(null));
-  hooks.useShiftStatus.mockReturnValue(ok({ activeShift: null, recentClosedShifts: [] }));
+  hooks.useShiftStatus.mockReturnValue(ok({ activeShifts: [], recentClosedShifts: [] }));
   hooks.useShiftTemplates.mockReturnValue(ok([]));
   hooks.useShiftSummaries.mockReturnValue(ok([]));
   hooks.useDayActivity.mockReturnValue(ok({ items: [] }));
@@ -111,7 +111,7 @@ describe('header', () => {
 
   it('says "as of" when the live data last arrived, not the wall clock', () => {
     hooks.useDashboardSummary.mockReturnValue({
-      ...ok({ activeShift: null }),
+      ...ok({ activeShifts: [] }),
       dataUpdatedAt: Date.parse('2026-10-12T04:00:00Z'), // 9:30 am IST
     });
     mount('Owner');
@@ -124,7 +124,7 @@ describe('header', () => {
     );
     hooks.useDashboardSummary.mockReturnValue(
       ok({
-        activeShift: null,
+        activeShifts: [],
         today: {
           shifts: [
             {
@@ -143,7 +143,7 @@ describe('header', () => {
   });
 
   it('shows Shift workspace when a shift is open, View shift for Accountant', () => {
-    hooks.useDashboardSummary.mockReturnValue(ok({ activeShift: { id: 's' } }));
+    hooks.useDashboardSummary.mockReturnValue(ok({ activeShifts: [{ id: 's' }] }));
     mount('Owner');
     expect(screen.getByRole('button', { name: 'Shift workspace' })).toBeTruthy();
     cleanup();
@@ -170,7 +170,7 @@ describe('open-days notice', () => {
   it('running shift’s own day: info copy, no warning', () => {
     open(['2026-10-13']);
     hooks.useShiftStatus.mockReturnValue(
-      ok({ activeShift: { businessDate: '2026-10-13', shiftSequence: 3 } }),
+      ok({ activeShifts: [{ businessDate: '2026-10-13', shiftSequence: 3 }] }),
     );
     mount('Owner');
     expect(screen.getByText(/closes after Shift 3 is handed over/)).toBeTruthy();
@@ -184,7 +184,7 @@ describe('open-days notice', () => {
   it('running shift’s day plus another open day: both sentences', () => {
     open(['2026-10-12', '2026-10-13']);
     hooks.useShiftStatus.mockReturnValue(
-      ok({ activeShift: { businessDate: '2026-10-13', shiftSequence: 3 } }),
+      ok({ activeShifts: [{ businessDate: '2026-10-13', shiftSequence: 3 }] }),
     );
     mount('Owner');
     expect(screen.getByText(/closes after Shift 3 is handed over/)).toBeTruthy();

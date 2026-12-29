@@ -1,5 +1,6 @@
 import React from 'react';
 import { canSeeDashboardCard } from '@pump/shared';
+import type { OpenShiftIdentity } from '@pump/shared';
 import { principalFor } from '../../../access/effectivePrincipal.js';
 import { useShiftStatus } from '../../../query/hooks.js';
 import { MoneyCard } from '../cards/MoneyCard.js';
@@ -15,13 +16,14 @@ import { ROUTES } from '../../../nav-intent/routes.js';
 const YourShiftHeader: React.FC = () => {
   const { station, timeZone } = useDashboard();
   const status = useShiftStatus(station.id);
-  const shift = status.data?.activeShift as
-    | { shiftSequence?: number; openedAt?: string }
-    | null
-    | undefined;
-  const subtitle = shift?.openedAt
-    ? `${shift.shiftSequence ? `Shift ${shift.shiftSequence} · ` : ''}since ${formatClockInZone(shift.openedAt, timeZone)}`
-    : 'no shift open';
+  const shifts: OpenShiftIdentity[] = status.data?.activeShifts ?? [];
+  const [shift] = shifts;
+  const subtitle =
+    shifts.length > 1
+      ? `${shifts.length} shifts open`
+      : shift?.openedAt
+        ? `${shift.shiftSequence ? `Shift ${shift.shiftSequence} · ` : ''}since ${formatClockInZone(shift.openedAt, timeZone)}`
+        : 'no shift open';
   return <SectionHeader title="Your shift" subtitle={subtitle} />;
 };
 

@@ -20,22 +20,30 @@ export interface OpenDaysText {
 }
 
 /**
- * Open-days notice copy. The Business Day of the running shift cannot be
- * closed until that shift is handed over, so it gets its own info sentence;
+ * Open-days notice copy. A Business Day with running Shifts cannot be
+ * closed until they are handed over, so it gets its own info sentence;
  * any other open past days keep the "still open" warning.
  */
 export function openDaysText(
   days: string[],
-  running: { businessDate: string; sequence: number | null } | null,
+  running: readonly { businessDate: string | null; shiftSequence: number | null }[],
 ): OpenDaysText {
-  const waiting = running && days.includes(running.businessDate) ? running : null;
-  const others = waiting ? days.filter((d) => d !== waiting.businessDate) : days;
+  const others: string[] = [];
   const segments: OpenDaysSegment[] = [];
-  if (waiting) {
-    const shift = waiting.sequence ? `Shift ${waiting.sequence}` : 'the running shift';
+  for (const day of days) {
+    const waiting = running.filter((shift) => shift.businessDate === day);
+    if (waiting.length === 0) {
+      others.push(day);
+      continue;
+    }
+    const sequence = waiting[0].shiftSequence;
+    const shift = sequence ? `Shift ${sequence}` : 'the running shift';
     segments.push({
-      bold: formatShortDay(waiting.businessDate),
-      rest: `closes after ${shift} is handed over.`,
+      bold: formatShortDay(day),
+      rest:
+        waiting.length === 1
+          ? `closes after ${shift} is handed over.`
+          : `closes after all ${waiting.length} running shifts are handed over.`,
     });
   }
   if (others.length > 0) {

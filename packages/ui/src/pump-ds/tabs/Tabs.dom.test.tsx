@@ -49,6 +49,24 @@ describe('pump-ds Tabs', () => {
     expect(selected()?.textContent).toBe('General');
   });
 
+  it('keeps the same tab list when the trailing action comes and goes', () => {
+    const bar = (trailing?: React.ReactNode) => (
+      <Tabs
+        aria-label="Station"
+        tabs={station}
+        activeId="general"
+        onChange={() => {}}
+        trailing={trailing}
+      />
+    );
+    const { rerender } = render(bar());
+    const list = screen.getByRole('tablist');
+    rerender(bar(<button type="button">Open shift</button>));
+    expect(screen.getByRole('tablist')).toBe(list);
+    rerender(bar());
+    expect(screen.getByRole('tablist')).toBe(list);
+  });
+
   it('skips disabled tabs and ignores clicks on them', () => {
     render(
       <Controlled

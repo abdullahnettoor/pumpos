@@ -30,6 +30,9 @@ const shift: Shift = {
 };
 
 class ShiftRepo implements ShiftRepository {
+  async listOpenByStation() {
+    return [];
+  }
   saved: Shift | null = null;
   async findById() {
     return shift;
@@ -39,9 +42,6 @@ class ShiftRepo implements ShiftRepository {
   }
   async save(row: Shift) {
     this.saved = row;
-  }
-  async findOpenByStation() {
-    return null;
   }
   async addStaffAssignments() {}
   async addTerminalLinks() {}

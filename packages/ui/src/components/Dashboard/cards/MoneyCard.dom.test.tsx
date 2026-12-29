@@ -11,12 +11,12 @@ const hooks = vi.hoisted(() => ({
   useReceivables: vi.fn(),
   usePayables: vi.fn(),
   useShiftStatus: vi.fn(() => ({
-    data: { activeShift: null, recentClosedShifts: [] },
+    data: { activeShifts: [], recentClosedShifts: [] },
     isPending: false,
     isError: false,
   })),
   useDashboardSummary: vi.fn(() => ({
-    data: { activeShift: null },
+    data: { activeShifts: [] },
     isPending: false,
     isError: false,
   })),

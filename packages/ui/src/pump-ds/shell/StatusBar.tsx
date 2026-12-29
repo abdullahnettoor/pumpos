@@ -12,6 +12,8 @@ import {
   MenuLabel,
 } from '../menu/index.js';
 import type { BusinessDayOption } from './TopBar.js';
+import type { OpenShiftIdentity } from '@pump/shared';
+import { formatOpenShiftOptionLabel } from '../../utils/formatOpenShiftOptionLabel.js';
 
 /**
  * StatusBar — the app-shell bottom status strip. The ambient app-health line
@@ -61,6 +63,8 @@ export interface StatusBarProps {
 
   /** Open-shift indicator label (e.g. "Shift 2 · 6h 12m"). Omit when none open. */
   openShiftLabel?: string;
+  openShifts?: OpenShiftIdentity[];
+  onSelectShift?: (id: string) => void;
 
   /** Installed app version (e.g. "1.4.2"). Shown on desktop AND web. */
   appVersion?: string | null;
@@ -150,6 +154,8 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   onSelectBusinessDay,
   onBusinessDayMenuOpenChange,
   openShiftLabel,
+  openShifts,
+  onSelectShift,
   appVersion,
   updateAvailableVersion,
   updateLabel,
@@ -276,11 +282,33 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       <div className="flex-1" />
 
       {/* Open shift — present only when a shift is open. */}
-      {openShiftLabel && (
-        <Segment data-testid="statusbar-shift">
-          <Dot tone="success" size="sm" />
-          <span>{openShiftLabel}</span>
-        </Segment>
+      {openShiftLabel && openShifts && openShifts.length > 1 && onSelectShift ? (
+        <Menu>
+          <MenuTrigger asChild>
+            <button
+              type="button"
+              className="inline-flex h-full items-center gap-1.5 px-2.5 text-[12px] text-ink-muted hover:bg-surface hover:text-ink-strong"
+            >
+              <Dot tone="success" size="sm" />
+              {openShiftLabel}
+              <Icon name="chevron-up" size="xs" />
+            </button>
+          </MenuTrigger>
+          <MenuContent side="top" align="end">
+            {openShifts.map((shift) => (
+              <MenuItem key={shift.id} onSelect={() => onSelectShift(shift.id)}>
+                Shift {formatOpenShiftOptionLabel(shift)}
+              </MenuItem>
+            ))}
+          </MenuContent>
+        </Menu>
+      ) : (
+        openShiftLabel && (
+          <Segment data-testid="statusbar-shift">
+            <Dot tone="success" size="sm" />
+            <span>{openShiftLabel}</span>
+          </Segment>
+        )
       )}
 
       {/* Version / update. Version shows everywhere; the update chip is desktop-only. */}

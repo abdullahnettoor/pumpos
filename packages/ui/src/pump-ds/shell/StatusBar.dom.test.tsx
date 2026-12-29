@@ -88,6 +88,35 @@ describe('StatusBar open shift', () => {
     expect(screen.getByTestId('statusbar-shift').textContent).toContain('Shift 2 · 6h 12m');
   });
 
+  it('lists both open Shifts and navigates to the selected one', () => {
+    const onSelectShift = vi.fn();
+    const first = {
+      id: 'sh-1',
+      businessDate: '2026-07-09',
+      shiftSequence: 1,
+      duCodes: ['DU1'],
+      templateName: 'Morning',
+      openedAt: '2026-07-09T01:00:00Z',
+    };
+    render(
+      <StatusBar
+        {...baseProps}
+        openShiftLabel="2 shifts open"
+        openShifts={[first, { ...first, id: 'sh-2', shiftSequence: 2, duCodes: ['DU2'] }]}
+        onSelectShift={onSelectShift}
+      />,
+    );
+    fireEvent.keyDown(screen.getByRole('button', { name: '2 shifts open' }), { key: 'Enter' });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 300);
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Shift 20260709-2 · DU2' }));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(onSelectShift).toHaveBeenCalledWith('sh-2');
+  });
+
   it('shows nothing shift-related when no shift is open', () => {
     render(<StatusBar {...baseProps} />);
     expect(screen.queryByTestId('statusbar-shift')).toBeNull();

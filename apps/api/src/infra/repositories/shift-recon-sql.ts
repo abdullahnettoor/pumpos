@@ -6,7 +6,7 @@ import type { CreditSaleRecord, DrawerReconciliation, ShiftReconciliationTotals 
 export function handoverExpensesJson(
   org: string | SQL,
   station: string | SQL,
-  shift: string,
+  shift: string | SQL,
   filter: SQL = sql`true`,
 ) {
   return sql<HandoverExpense[]>`COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -30,7 +30,7 @@ export function handoverExpensesJson(
  * scalar aggregate sub-select and the per-seller cash breakdown is a jsonb
  * array. Pair with {@link assembleReconTotals}.
  */
-export function reconTotalsJson(shiftId: string) {
+export function reconTotalsJson(shiftId: string | SQL) {
   // Office Records (collections, expenses, income, supplier payments) carry no
   // Shift, so they never reach a Drawer (ADR 0005). Only cash sales do.
   return sql`(SELECT jsonb_build_object(

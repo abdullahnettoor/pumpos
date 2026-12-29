@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { isValidBusinessDate, resolveBusinessDate } from '@pump/shared';
 import {
   BusinessEvents,
-  conflictError,
   err,
   eventFromContext,
   invariantViolation,
@@ -23,12 +22,18 @@ import type { NozzleRepository } from '../../station-setup/nozzles/index.js';
 import type { FuelPriceRepository } from '../../station-setup/pricing/index.js';
 import type {
   NozzleReadingRepository,
+  OpenShiftLockRepository,
   Shift,
   ShiftRepository,
   StaffAssignmentInput,
   TerminalLinkInput,
 } from './ports.js';
 import { prepareSeededNozzleReadings } from './seed-nozzle-readings.js';
+import {
+  findShiftResourceConflicts,
+  shiftResourceConflictError,
+  shiftResourceLocks,
+} from './shift-resource-locks.js';
 
 export interface OpenShiftCommand {
   stationId: string;
@@ -103,6 +108,7 @@ export interface FuelNameReader {
 export interface OpenShiftDeps {
   references: TenantReferenceReader;
   shifts: ShiftRepository;
+  openShiftLocks: Pick<OpenShiftLockRepository, 'listByStation' | 'acquire'>;
   businessDays: BusinessDayWriteRepository;
   nozzles: NozzleRepository;
   nozzleReadings: NozzleReadingRepository;
@@ -120,8 +126,8 @@ export interface OpenShiftResult {
 
 /**
  * Open an operating shift for a station. Ensures an OPEN business day exists
- * (opening the first shift of the day opens the day), rejects a second open
- * shift, links staff DUs + payment terminals, and seeds each nozzle's opening
+ * (opening the first shift of the day opens the day), reserves its DUs,
+ * Attendants and Payment Terminals, and seeds each nozzle's opening
  * reading from its last closing reading (or the provided initial reading).
  *
  * Run inside a transaction (runInTransaction) so all writes + events are atomic.
@@ -165,26 +171,18 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
     }
 
     await this.deps.businessDays.lockStation(ctx.organizationId, cmd.stationId);
-    const existingOpen = await this.deps.shifts.findOpenByStation(
+    const existingLocks = await this.deps.openShiftLocks.listByStation(
       ctx.organizationId,
       cmd.stationId,
     );
-    if (existingOpen) {
-      return err(
-        conflictError('A shift is already open at this station', { shiftId: existingOpen.id }),
-      );
-    }
 
     /*
      * Every dispenser in service must be explicitly accounted for: either
-     * assigned to an attendant (active this shift) or listed in `skippedDuIds`
-     * (off this shift, e.g. low-traffic night shift, #848). This preserves the
-     * #258 protection against accidentally leaving a dispenser blank.
+     * running in another open shift, assigned to an attendant in this shift,
+     * or listed in `skippedDuIds` (off this shift, #848).
      *
-     * At least 1 in-service dispenser must be active when the station has
-     * in-service dispensers. A dispenser cannot be both assigned and skipped,
-     * and every skipped dispenser must belong to this station and be in
-     * service.
+     * At least one in-service dispenser must be assigned in this shift. Only
+     * idle in-service dispensers at this station may be skipped.
      *
      * Read after `lockStation`, and used for BOTH this check and the nozzle
      * seeding below, so the two can never disagree about which pumps are
@@ -196,12 +194,38 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
     const assignedDuIds = new Set((cmd.staffAssignments ?? []).map((a) => a.duId));
     const skippedDuIds = unique(cmd.skippedDuIds ?? []);
     const skippedDuIdSet = new Set(skippedDuIds);
+    const busyDuIds = new Set(
+      existingLocks.filter((lock) => lock.resourceType === 'DU').map((lock) => lock.resourceId),
+    );
+
+    const resources = shiftResourceLocks(cmd.staffAssignments ?? [], cmd.terminalLinks ?? []);
+    const conflicts = findShiftResourceConflicts(resources, existingLocks);
+    const conflictMessages = {
+      DU: 'Dispenser is already running in another open shift',
+      ATTENDANT: 'Attendant is already assigned to another open shift',
+      TERMINAL: 'Payment terminal is already in use by another open shift',
+    };
+    for (const type of ['DU', 'ATTENDANT', 'TERMINAL'] as const) {
+      const byType = conflicts.filter((lock) => lock.resourceType === type);
+      if (byType.length > 0) {
+        return err(shiftResourceConflictError(conflictMessages[type], byType));
+      }
+    }
 
     const unknownSkippedDuIds = skippedDuIds.filter((duId) => !inServiceDuIds.has(duId));
     if (unknownSkippedDuIds.length > 0) {
       return err(
         validationError('Skipped dispensers must be dispensers in service at this station', {
           duIds: unknownSkippedDuIds,
+        }),
+      );
+    }
+
+    const busySkippedDuIds = skippedDuIds.filter((duId) => busyDuIds.has(duId));
+    if (busySkippedDuIds.length > 0) {
+      return err(
+        validationError('Dispensers already running in another open shift cannot be skipped', {
+          duIds: busySkippedDuIds,
         }),
       );
     }
@@ -216,7 +240,7 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
     }
 
     const unattendedDuIds = [...inServiceDuIds].filter(
-      (duId) => !assignedDuIds.has(duId) && !skippedDuIdSet.has(duId),
+      (duId) => !busyDuIds.has(duId) && !assignedDuIds.has(duId) && !skippedDuIdSet.has(duId),
     );
     if (unattendedDuIds.length > 0) {
       return err(
@@ -226,7 +250,7 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
       );
     }
 
-    if (inServiceDuIds.size > 0 && assignedDuIds.size === 0) {
+    if (assignedDuIds.size === 0) {
       return err(
         validationError('At least one dispenser must be active to open a shift', {
           skippedDuIds,
@@ -248,6 +272,17 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
       cmd.stationId,
     );
     if (assignmentError) return err(assignmentError);
+
+    const invalidTerminalLinks = (cmd.terminalLinks ?? []).filter(
+      (link) => link.duId && !assignedDuIds.has(link.duId),
+    );
+    if (invalidTerminalLinks.length > 0) {
+      return err(
+        validationError('Payment terminals can only link to dispensers running in this shift', {
+          terminalIds: invalidTerminalLinks.map((link) => link.terminalId),
+        }),
+      );
+    }
 
     const now = ctx.clock.now();
     const nowIso = now.toISOString();
@@ -370,6 +405,7 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
       updatedAt: nowIso,
     };
     await this.deps.shifts.save(shift);
+    await this.deps.openShiftLocks.acquire(shift.id, ctx.organizationId, cmd.stationId, resources);
 
     if (cmd.staffAssignments && cmd.staffAssignments.length > 0) {
       await this.deps.shifts.addStaffAssignments(shift.id, cmd.staffAssignments);

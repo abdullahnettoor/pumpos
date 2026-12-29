@@ -13,6 +13,7 @@ import {
   ExpenseStatus,
   Weekday,
 } from './core.js';
+import type { DashboardOpenShift } from './shift-status.js';
 import type {
   DecantationSettings,
   DecantationSettingsInput,
@@ -412,7 +413,7 @@ export interface ShiftClosePayload {
 }
 
 export interface ShiftDashboardSummary {
-  activeShift: (Shift & { templateName: string; openedByName: string }) | null;
+  activeShifts: DashboardOpenShift[];
   lastShift: (Shift & { templateName: string; closedByName: string }) | null;
   /** Shift-close snapshot for `lastShift` (was misnamed `lastDssr`). */
   lastShiftSummary: ShiftSummarySnapshot | null;

@@ -64,7 +64,7 @@ describe('GET /dashboard-summary', () => {
       [
         [
           {
-            open_shift: null,
+            active_shifts: [],
             last_shift: {
               id: 'sh-last',
               status: 'CLOSED',
@@ -74,6 +74,7 @@ describe('GET /dashboard-summary', () => {
               businessDate: '2026-03-15',
               shiftSequence: 1,
               dayStatus: 'OPEN',
+              canReacquireResources: true,
               hasSummary: true,
               totalVolumeSold: '740.5',
               closingCash: '9000',
@@ -142,7 +143,7 @@ describe('GET /dashboard-summary', () => {
       },
     ]);
 
-    expect(body.data.activeShift).toBeNull();
+    expect(body.data.activeShifts).toEqual([]);
     // businessDate + shiftSequence are what the UI turns into the readable
     // `YYYYMMDD-N` label instead of a UUID fragment (#228).
     expect(body.data.lastShift).toEqual({
@@ -173,16 +174,20 @@ describe('GET /dashboard-summary', () => {
       [
         [
           {
-            open_shift: {
-              id: 'sh-open',
-              businessDayId: 'bd-1',
-              templateName: 'Morning',
-              businessDate: '2026-03-15',
-              shiftSequence: 2,
-              openedByName: 'Asha',
-              openedAt,
-              openingCash: '5000',
-            },
+            active_shifts: [
+              {
+                id: 'sh-open',
+                businessDayId: 'bd-1',
+                templateName: 'Morning',
+                businessDate: '2026-03-15',
+                shiftSequence: 2,
+                openedByName: 'Asha',
+                openedAt,
+                openingCash: '5000',
+                duCodes: ['DU1'],
+                elapsedSeconds: 240,
+              },
+            ],
             last_shift: null,
             today: { shiftsClosed: 0, fuelSalesValue: '0', volume: '0', cashVariance: '0' },
           },
@@ -194,16 +199,20 @@ describe('GET /dashboard-summary', () => {
     const body = (await res.json()) as any;
     expect(counter.selects).toBe(1);
     expect(counter.executes).toBe(1);
-    expect(body.data.activeShift).toEqual({
-      id: 'sh-open',
-      businessDayId: 'bd-1',
-      templateName: 'Morning',
-      businessDate: '2026-03-15',
-      shiftSequence: 2,
-      openedByName: 'Asha',
-      openedAt,
-      openingCash: '5000',
-    });
+    expect(body.data.activeShifts).toEqual([
+      {
+        id: 'sh-open',
+        businessDayId: 'bd-1',
+        templateName: 'Morning',
+        businessDate: '2026-03-15',
+        shiftSequence: 2,
+        openedByName: 'Asha',
+        openedAt,
+        openingCash: '5000',
+        duCodes: ['DU1'],
+        elapsedSeconds: 240,
+      },
+    ]);
     expect(body.data.lastShift).toBeNull();
     expect(body.data.canReopenLastShift).toBe(false);
     expect(body.data.today.shiftsClosed).toBe(0);

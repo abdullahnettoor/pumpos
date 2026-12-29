@@ -80,8 +80,12 @@ const defaultShift = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-const mount = (shift: ReturnType<typeof defaultShift>, onClose = vi.fn()) => {
+const mount = (
+  shift: ReturnType<typeof defaultShift>,
+  busyResources?: React.ComponentProps<typeof EditShiftSetupDrawer>['busyResources'],
+) => {
   const client = createTestQueryClient();
+  const onClose = vi.fn();
   return {
     onClose,
     ...renderWithProviders(
@@ -93,6 +97,7 @@ const mount = (shift: ReturnType<typeof defaultShift>, onClose = vi.fn()) => {
         dispensers={DISPENSERS}
         staff={STAFF}
         terminals={TERMINALS}
+        busyResources={busyResources}
       />,
       { queryClient: client },
     ),
@@ -124,6 +129,88 @@ afterEach(() => {
 });
 
 describe('EditShiftSetupDrawer', () => {
+  it('disables resources owned by another open Shift and omits its POS from setup saves', async () => {
+    const mine = { shiftId: 'shift-1', shiftLabel: '20260912-1' };
+    const other = { shiftId: 'shift-2', shiftLabel: '20260912-2' };
+    const ownSetup = defaultShift();
+    mount(
+      defaultShift({
+        isZeroState: true,
+        handovers: [],
+        staffAssignments: ownSetup.staffAssignments.slice(0, 1),
+        terminalLinks: ownSetup.terminalLinks.slice(0, 1),
+      }),
+      {
+        duIds: { 'du-1': mine, 'du-2': other },
+        attendantIds: { 'u-1': mine, 'u-2': other },
+        terminalIds: { 't-1': mine, 't-2': other },
+      },
+    );
+
+    expect(document.getElementById('setup-running-du-2')).toHaveProperty('disabled', true);
+    expect(screen.getByRole('option', { name: /Ravi K.*In Shift 20260912-2/ })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    expect(screen.getByRole('option', { name: /Abu Huraira/ })).toHaveProperty('disabled', false);
+    expect(screen.getByRole('option', { name: /POS B.*In Shift 20260912-2/ })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    const shared = screen.getByRole('group', { name: 'Shift-wide POS' });
+    expect(within(shared).getByRole('switch', { name: /Use POS B/ })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    expect(within(shared).getByText('In Shift 20260912-2')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Save setup' }));
+    await waitFor(() => expect(updateShiftSetup).toHaveBeenCalledTimes(1));
+    expect(updateShiftSetup.mock.calls[0][1].terminalLinks).toEqual([
+      { terminalId: 't-1', duId: 'du-1' },
+    ]);
+  });
+
+  it('does not claim an opted-out shared terminal when saving an unrelated edit', async () => {
+    const [linked] = defaultShift().terminalLinks;
+    mount(defaultShift({ isZeroState: true, handovers: [], terminalLinks: [linked] }));
+
+    expect(screen.getByRole('switch', { name: /Use POS B/ })).toHaveProperty('checked', false);
+    fireEvent.change(document.getElementById('setup-float-du-1')!, { target: { value: '2500' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save setup' }));
+
+    await waitFor(() => expect(updateShiftSetup).toHaveBeenCalledTimes(1));
+    expect(updateShiftSetup.mock.calls[0][1]).toMatchObject({
+      staffAssignments: expect.arrayContaining([expect.objectContaining({ openingFloat: 2500 })]),
+      terminalLinks: [{ terminalId: 't-1', duId: 'du-1' }],
+    });
+  });
+
+  it.each([true, false])(
+    '%s: toggles shared terminal ownership in the submitted setup',
+    async (included) => {
+      const [linked, shared] = defaultShift().terminalLinks;
+      mount(
+        defaultShift({
+          isZeroState: true,
+          handovers: [],
+          terminalLinks: included ? [linked, { ...shared, duId: null }] : [linked],
+        }),
+      );
+
+      const toggle = screen.getByRole('switch', { name: /Use POS B/ });
+      expect(toggle).toHaveProperty('checked', included);
+      fireEvent.click(toggle);
+      expect(toggle).toHaveProperty('checked', !included);
+      fireEvent.click(screen.getByRole('button', { name: 'Save setup' }));
+
+      await waitFor(() => expect(updateShiftSetup).toHaveBeenCalledTimes(1));
+      const linkedPayload = { terminalId: 't-1', duId: 'du-1' };
+      expect(updateShiftSetup.mock.calls[0][1].terminalLinks).toEqual(
+        included ? [linkedPayload] : [linkedPayload, { terminalId: 't-2', duId: null }],
+      );
+    },
+  );
+
   it('allows submitting without a reason in zero state', async () => {
     const { onClose } = mount(
       defaultShift({

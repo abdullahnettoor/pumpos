@@ -15,6 +15,8 @@ import {
   PaymentTerminal,
   ShiftTemplate,
   User,
+  type Role,
+  type DashboardOpenShift,
   ShiftOpenPayload,
   ShiftClosePayload,
   AttendantHandoverInput,
@@ -823,8 +825,8 @@ export class CloudShiftTemplateService implements IShiftTemplateService {
 }
 
 export class CloudUserAssignmentService implements IUserAssignmentService {
-  async listUsers(): Promise<User[]> {
-    return request<User[]>('/setup/users');
+  async listUsers(): Promise<(User & { role: Role })[]> {
+    return request<(User & { role: Role })[]>('/setup/users');
   }
 
   async assignUserToStation(_userId: string, _stationId: string): Promise<void> {
@@ -992,7 +994,7 @@ export interface DashboardSummary {
     totalVolumeSold?: number | null;
     cashVariance?: number | null;
   } | null;
-  activeShift?: Record<string, unknown> | null;
+  activeShifts: DashboardOpenShift[];
   [key: string]: unknown;
 }
 

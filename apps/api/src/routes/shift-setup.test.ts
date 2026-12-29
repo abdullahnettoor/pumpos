@@ -521,8 +521,8 @@ describe('PATCH /shifts/:id/setup', () => {
     expect(body.data.staffAssignments).toEqual([
       { duId: DU1_ID, userId: USER1_ID, openingFloat: 2000 },
     ]);
-    // 1 delete for untouched nozzle_readings + 1 delete for removed shift_staff_assignments row.
-    expect(getDeleteCount()).toBe(2);
+    // Untouched nozzle readings, removed staff assignments, and replaced locks.
+    expect(getDeleteCount()).toBe(3);
   });
 
   it('activates a skipped DU mid-shift and seeds its nozzle readings from last closing (#848)', async () => {
@@ -604,25 +604,28 @@ describe('GET /shifts/status zero-state and per-DU activity', () => {
       [
         {
           business_day: { id: BD_ID, status: 'OPEN', businessDate: '2026-08-22' },
-          active_shift: {
-            id: SHIFT_ID,
-            organizationId: 'org-1',
-            stationId: STATION_ID,
-            businessDayId: BD_ID,
-            shiftTemplateId: 'tpl-1',
-            status: 'OPEN',
-            openedBy: USER1_ID,
-            openedAt: '2026-08-22T06:00:00.000Z',
-          },
+          active_shifts: [
+            {
+              id: SHIFT_ID,
+              organizationId: 'org-1',
+              stationId: STATION_ID,
+              businessDayId: BD_ID,
+              businessDate: '2026-08-22',
+              shiftTemplateId: 'tpl-1',
+              status: 'OPEN',
+              openedBy: USER1_ID,
+              openedAt: '2026-08-22T06:00:00.000Z',
+            },
+          ],
           last_shift: null,
           recent_closed: [],
         },
       ],
       [
         {
+          shift_id: SHIFT_ID,
           template: { id: 'tpl-1', name: 'Morning' },
           opened_user: { id: USER1_ID, fullName: 'Asha' },
-          business_date: '2026-08-22',
           nozzle_readings: [],
           attributed_sales: [],
           credit_lines: [],
@@ -663,15 +666,15 @@ describe('GET /shifts/status zero-state and per-DU activity', () => {
     );
     expect(res.status).toBe(200);
     const body = (await res.json()) as any;
-    expect(body.data.activeShift.isZeroState).toBe(false);
-    expect(body.data.activeShift.activityCounts).toEqual({
+    expect(body.data.activeShifts[0].isZeroState).toBe(false);
+    expect(body.data.activeShifts[0].activityCounts).toEqual({
       handovers: 1,
       sales: 2,
       customerTransactions: 3,
       ledgerEntries: 0,
       stockMovements: 0,
     });
-    expect(body.data.activeShift.staffAssignments[0].activity).toEqual({
+    expect(body.data.activeShifts[0].staffAssignments[0].activity).toEqual({
       handoverExists: true,
       creditOmcSalesCount: 3,
       merchandiseSalesCount: 2,

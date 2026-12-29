@@ -52,7 +52,7 @@ export const HomeScreen: React.FC<Props> = ({ station, role = null }) => {
     <div className="pb-2">
       <HandoverCard />
       <DecantationCard station={station} />
-      <LiveShiftStrip shift={m.live} loading={m.shiftLoading} />
+      <LiveShiftStrip shift={m.live} openShiftCount={m.openShiftCount} loading={m.shiftLoading} />
 
       <SectionLabel right={m.comparison ? <ComparisonNote c={m.comparison} /> : undefined}>
         Sales · {m.dateLabel}
@@ -66,7 +66,7 @@ export const HomeScreen: React.FC<Props> = ({ station, role = null }) => {
           <SalesHeadline
             sales={m.sales}
             split={m.split}
-            openShift={m.openShiftInDay ? m.live : null}
+            openFuelLabel={m.openFuelLabel}
             trend={m.trend}
           />
           <DayTiles tiles={t} principal={principalFor(role)} />

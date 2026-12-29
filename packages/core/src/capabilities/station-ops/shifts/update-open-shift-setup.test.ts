@@ -9,6 +9,7 @@ import {
 import type { ExecutionContext } from '../../../kernel/index.js';
 import type { Role } from '@pump/shared';
 import type { BusinessDay } from '../business-days/index.js';
+import type { OpenShiftLock, OpenShiftLockRepository } from './ports.js';
 import type {
   GatedShift,
   ShiftWriteGateReader,
@@ -18,6 +19,7 @@ import type {
 import {
   UpdateOpenShiftSetup,
   type OpenShiftSetupRepository,
+  type UpdateOpenShiftSetupCommand,
   type ReattributionCounts,
   type ShiftSetupHandoverUpdate,
   type ShiftSetupReattribution,
@@ -25,6 +27,10 @@ import {
 } from './update-open-shift-setup.js';
 
 const NOW = new Date('2026-08-22T09:00:00.000Z');
+const emptyLocks: Pick<OpenShiftLockRepository, 'listByStation' | 'replaceForShift'> = {
+  listByStation: async () => [],
+  replaceForShift: async () => {},
+};
 
 function makeDay(overrides: Partial<BusinessDay> = {}): BusinessDay {
   return {
@@ -278,6 +284,7 @@ function buildUseCase(
     inServiceDuIds?: string[];
     assignableUserIds?: string[];
     refs?: { terminals?: string[]; dispensers?: string[] };
+    locks?: OpenShiftLock[];
   } = {},
 ) {
   const gate = new FakeGate(
@@ -291,6 +298,7 @@ function buildUseCase(
     references: new FakeReferences(opts.refs),
     shiftWriteGate: gate,
     setup,
+    openShiftLocks: { ...emptyLocks, listByStation: async () => opts.locks ?? [] },
     dispensers: {
       listInServiceIds: async () => opts.inServiceDuIds ?? ['du-1', 'du-2'],
     },
@@ -307,6 +315,36 @@ function buildUseCase(
 }
 
 describe('UpdateOpenShiftSetup', () => {
+  it.each([
+    ['DU', 'du-2', { staffAssignments: [{ duId: 'du-2', userId: 'u-1', openingFloat: 0 }] }],
+    ['ATTENDANT', 'u-2', { staffAssignments: [{ duId: 'du-1', userId: 'u-2', openingFloat: 0 }] }],
+    ['TERMINAL', 't-1', { terminalLinks: [{ terminalId: 't-1' }] }],
+  ] satisfies [
+    OpenShiftLock['resourceType'],
+    string,
+    Omit<UpdateOpenShiftSetupCommand, 'shiftId'>,
+  ][])(
+    'rejects a claim on a %s owned by another open Shift',
+    async (resourceType, resourceId, edit) => {
+      const lock = {
+        resourceType,
+        resourceId,
+        shiftId: 'sh-other',
+        shiftLabel: '20260822-2',
+        resourceName: resourceId,
+      };
+      const { useCase, store } = buildUseCase({
+        locks: [lock],
+        refs: { terminals: ['t-1'] },
+      });
+      const result = await useCase.execute({ shiftId: 'sh-1', ...edit }, makeCtx('Owner'));
+      expect(result).toMatchObject({
+        success: false,
+        error: { code: 'CONFLICT', details: { conflicts: [lock] } },
+      });
+      expect(store.events).toEqual([]);
+    },
+  );
   it('rejects edits to a non-OPEN shift', async () => {
     const { useCase } = buildUseCase({ shift: makeShift({ status: 'CLOSED' }) });
     const res = await useCase.execute(
@@ -782,6 +820,26 @@ describe('UpdateOpenShiftSetup', () => {
     if (!res.success) expect(res.error.code).toBe('NOT_FOUND');
   });
 
+  it('rejects a terminal linked to an in-service Dispenser outside the Shift', async () => {
+    const snapshot = zeroStateSnapshot();
+    const { useCase, setup, store } = buildUseCase({
+      snapshot: { ...snapshot, staffAssignments: snapshot.staffAssignments.slice(0, 1) },
+      refs: { terminals: ['term-1'], dispensers: ['du-1', 'du-2'] },
+    });
+
+    const result = await useCase.execute(
+      { shiftId: 'sh-1', terminalLinks: [{ terminalId: 'term-1', duId: 'du-2' }] },
+      makeCtx('Owner'),
+    );
+
+    expect(result).toMatchObject({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', details: { terminalId: 'term-1', duId: 'du-2' } },
+    });
+    expect(setup.replacedTerminals).toBeNull();
+    expect(store.events).toEqual([]);
+  });
+
   it('requires at least one of staffAssignments or terminalLinks', async () => {
     const { useCase } = buildUseCase();
     const res = await useCase.execute({ shiftId: 'sh-1' }, makeCtx('Owner'));
@@ -927,6 +985,7 @@ describe('UpdateOpenShiftSetup', () => {
       const store = new InMemoryEventStore();
       const events = new InProcessEventDispatcher({ store });
       const useCase = new UpdateOpenShiftSetup({
+        openShiftLocks: emptyLocks,
         references: new FakeReferences(),
         shiftWriteGate: gate,
         setup,
@@ -1022,6 +1081,7 @@ describe('UpdateOpenShiftSetup', () => {
       const store = new InMemoryEventStore();
       const events = new InProcessEventDispatcher({ store });
       const useCase = new UpdateOpenShiftSetup({
+        openShiftLocks: emptyLocks,
         references: new FakeReferences(),
         shiftWriteGate: new FakeGate(makeShift(), makeDay()),
         setup,

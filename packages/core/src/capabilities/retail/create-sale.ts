@@ -18,7 +18,12 @@ import type {
   UseCase,
   TenantReferenceReader,
 } from '../../kernel/index.js';
-import { resolveShiftBusinessDayWrite, type ShiftWriteDeps } from '../station-ops/shifts/index.js';
+import {
+  resolveShiftBusinessDayWrite,
+  type ShiftAssignmentReader,
+  type ShiftWriteDeps,
+} from '../station-ops/shifts/index.js';
+import { validateShiftAttribution } from '../station-ops/shifts/validate-shift-attribution.js';
 import type { StockMovement, StockMovementRepository } from '../inventory/index.js';
 import type { CustomerLedgerRepository } from '../crm/collections/index.js';
 import type { CustomerRepository } from '../crm/customers/index.js';
@@ -52,6 +57,8 @@ export interface CreateSaleCommand {
   vehicleId?: string | null;
   /** Operator who made the sale; defaults to the acting user when omitted. */
   attendantId?: string | null;
+  /** Optional Dispenser attribution to verify against the target Shift. */
+  duId?: string | null;
   /** Ad-hoc buyer bill-to when the sale is not linked to a saved customer. */
   buyerDetails?: SaleBuyerDetails | null;
   notes?: string;
@@ -73,7 +80,8 @@ const schema = z.object({
   lines: z.array(lineSchema).min(1, 'at least one line is required'),
   customerId: z.string().min(1).nullish(),
   vehicleId: z.string().nullish(),
-  attendantId: z.string().nullish(),
+  attendantId: z.string().min(1).nullish(),
+  duId: z.string().min(1).nullish(),
   buyerDetails: z
     .object({
       name: z.string().trim().min(1).max(255),
@@ -92,6 +100,7 @@ export interface CreateSaleDeps extends ShiftWriteDeps {
   ledger: CustomerLedgerRepository;
   customers: CustomerRepository;
   references: TenantReferenceReader;
+  shiftAssignments: ShiftAssignmentReader;
   /** Optional (T5): resolves each line's tax category + rates to freeze the split. */
   products?: ProductRepository;
   docNumbers: DocumentNumberGenerator;
@@ -143,13 +152,14 @@ export class CreateSale implements UseCase<CreateSaleCommand, CreateSaleResult> 
     for (const [kind, id] of [
       ['Vehicle', cmd.vehicleId],
       ['Attendant', cmd.attendantId ?? ctx.actorId],
+      ['Dispenser', cmd.duId],
     ] as const) {
       const check = await requireTenantReference(
         this.deps.references,
         ctx.organizationId,
         kind,
         id,
-        { customerId: cmd.customerId },
+        { customerId: cmd.customerId, stationId },
       );
       if (!check.success) return check;
     }
@@ -194,6 +204,18 @@ export class CreateSale implements UseCase<CreateSaleCommand, CreateSaleResult> 
 
     const references = await this.validateReferences(cmd, ctx, shift.stationId);
     if (!references.success) return references;
+
+    const attribution = await validateShiftAttribution(
+      this.deps.shiftAssignments,
+      shift,
+      {
+        duId: cmd.duId,
+        attendantId:
+          cmd.attendantId ?? (ctx.actorSnapshot?.role === 'Attendant' ? ctx.actorId : undefined),
+      },
+      cmd.lines.every((line) => !line.tankId),
+    );
+    if (!attribution.success) return attribution;
 
     const now = ctx.clock.now().toISOString();
     const saleId = ctx.ids.newId();

@@ -28,6 +28,11 @@ export interface LiveShift {
   inCurrentDay: boolean;
 }
 
+export function readOpenShifts(status: unknown): Snapshot[] {
+  const data = status as { activeShifts?: Snapshot[] } | null;
+  return data?.activeShifts ?? [];
+}
+
 /** The running Shift for the Home strip, from the full shift-status payload. */
 export function deriveLiveShift(
   status: unknown,
@@ -35,7 +40,7 @@ export function deriveLiveShift(
   now: number,
   timeZone: string,
 ): LiveShift | null {
-  const shift = (status as Snapshot | null | undefined)?.activeShift as Snapshot | null | undefined;
+  const [shift] = readOpenShifts(status);
   if (!shift) return null;
   const attendants = new Set(
     ((shift.staffAssignments ?? []) as Snapshot[])

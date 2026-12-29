@@ -112,8 +112,8 @@ export interface StationFactsInput {
   settings?: { timezone?: string | null; business_day_starts_at?: string | null } | null;
   tanks?: readonly { isActive?: boolean | null }[];
   dispensers?: readonly { isActive?: boolean | null }[];
-  /** `/shifts/status?lite=true`: the open shift, or null. */
-  openShift?: { templateName?: string | null; openedAt?: string | null } | null;
+  /** `/shifts/status?lite=true`: the open Shifts; undefined while loading. */
+  openShifts?: readonly { templateName?: string | null; openedAt?: string | null }[];
 }
 
 export interface StationFact {
@@ -133,7 +133,8 @@ const activeCount = (rows: readonly { isActive?: boolean | null }[] | undefined)
 export function stationFacts(input: StationFactsInput): StationFact[] {
   const { timeZone } = businessDateSettings(input.settings);
   const dayStart = input.settings?.business_day_starts_at || '06:00';
-  const shift = input.openShift;
+  const shifts = input.openShifts;
+  const shift = shifts?.[0];
   const tanks = activeCount(input.tanks);
   const dispensers = activeCount(input.dispensers);
   return [
@@ -142,18 +143,20 @@ export function stationFacts(input: StationFactsInput): StationFact[] {
     { label: 'Timezone', value: timeZone },
     { label: 'Day start', value: formatHHMM(dayStart) || dayStart },
     {
-      label: 'Open shift',
+      label: (shifts?.length ?? 0) > 1 ? 'Open shifts' : 'Open shift',
       value:
-        shift === undefined
+        shifts === undefined
           ? null
-          : shift === null
-            ? 'None'
-            : [
-                shift.templateName || 'Shift',
-                shift.openedAt ? `since ${formatClockInZone(shift.openedAt, timeZone)}` : '',
-              ]
-                .filter(Boolean)
-                .join(', '),
+          : shifts.length > 1
+            ? String(shifts.length)
+            : !shift
+              ? 'None'
+              : [
+                  shift.templateName || 'Shift',
+                  shift.openedAt ? `since ${formatClockInZone(shift.openedAt, timeZone)}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(', '),
     },
   ];
 }

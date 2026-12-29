@@ -4,6 +4,7 @@ import {
   isDayShiftsDone,
   isHandoverDue,
   nextShiftToOpen,
+  shiftDisplayLabel,
   statusPresentation,
   type DuStatus,
 } from '@pump/shared';
@@ -45,6 +46,8 @@ export interface LiveForecourt {
   kind: 'live';
   shiftId: string;
   name: string;
+  label: string;
+  duCodes: string[];
   /** Epoch-free label, e.g. "Live 3h 12m" or "Past scheduled end". */
   pastEnd: boolean;
   /** "13 Oct" when the running shift belongs to an earlier Business Day; else null. */
@@ -78,7 +81,10 @@ export interface IdleForecourt {
   last: LastClosed | null;
 }
 
-export type ForecourtModel = LiveForecourt | IdleForecourt;
+export type ForecourtModel =
+  | LiveForecourt
+  | IdleForecourt
+  | { kind: 'concurrent'; shifts: LiveForecourt[]; last: LastClosed | null };
 
 export interface DeriveInput {
   status: Row | null | undefined;
@@ -113,10 +119,10 @@ function lastClosed(
 
 export function deriveForecourt(input: DeriveInput): ForecourtModel {
   const { status, summary, templates, now, timeZone, dayStartsAt, businessDate } = input;
-  const shift = status?.activeShift as Row | null | undefined;
+  const shifts = (status?.activeShifts ?? []) as Row[];
   const last = lastClosed(summary, businessDate);
 
-  if (!shift) {
+  if (shifts.length === 0) {
     const todayShifts = (summary?.today?.shifts ?? []) as Row[];
     const tpls = (templates ?? []).map((t) => ({
       id: String(t.id),
@@ -157,6 +163,13 @@ export function deriveForecourt(input: DeriveInput): ForecourtModel {
     };
   }
 
+  const live = shifts.map((shift) => deriveLiveShift(shift, input, last));
+  return live.length === 1 ? live[0] : { kind: 'concurrent', shifts: live, last };
+}
+
+function deriveLiveShift(shift: Row, input: DeriveInput, last: LastClosed | null): LiveForecourt {
+  const { summary, templates, now, timeZone, businessDate } = input;
+  const identity = summary?.activeShifts?.find((row: Row) => row.id === shift.id);
   const assignments = (shift.staffAssignments ?? []) as Row[];
   const handovers = (shift.handovers ?? []) as Row[];
   const readings = (shift.nozzleReadings ?? []) as Row[];
@@ -202,6 +215,8 @@ export function deriveForecourt(input: DeriveInput): ForecourtModel {
     kind: 'live',
     shiftId: String(shift.id),
     name: shiftName(shift),
+    label: shiftDisplayLabel({ ...shift, shiftId: shift.id }),
+    duCodes: identity?.duCodes ?? shift.duCodes ?? [],
     dateTag:
       typeof shift.businessDate === 'string' && businessDate && shift.businessDate !== businessDate
         ? formatDayMonth(shift.businessDate)

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { Station } from '@pump/shared';
+import { Select } from '@pump/ui';
 import { businessDateLabel } from '../lib/dates.js';
 import type { ShiftHistoryRow } from '../lib/shifts/history.js';
 import { useNav } from '../shell/nav.js';
@@ -34,6 +35,8 @@ export const ShiftsScreen: React.FC<Props> = ({ station }) => {
   const nav = useNav();
   const m = useShiftsData(station);
   const [olderVisible, setOlderVisible] = useState(0);
+  const [selectedShiftId, setSelectedShiftId] = useState<string>();
+  const live = m.liveShifts.find((shift) => shift.id === selectedShiftId) ?? m.liveShifts[0];
 
   const open = (row: ShiftHistoryRow) =>
     nav.push(
@@ -43,7 +46,7 @@ export const ShiftsScreen: React.FC<Props> = ({ station }) => {
 
   const activeDates = new Set<string>([
     m.today,
-    ...(m.live?.businessDate ? [m.live.businessDate] : []),
+    ...m.liveShifts.flatMap((shift) => (shift.businessDate ? [shift.businessDate] : [])),
   ]);
   const currentDays = m.history.filter((d) => activeDates.has(d.businessDate));
   const olderDays = m.history.filter((d) => !activeDates.has(d.businessDate));
@@ -69,11 +72,26 @@ export const ShiftsScreen: React.FC<Props> = ({ station }) => {
         </p>
       )}
 
-      <SectionLabel right={m.live ? `Opened by ${m.live.openedBy}` : undefined}>
+      <SectionLabel right={live ? `Opened by ${live.openedBy}` : undefined}>
         Live shift
       </SectionLabel>
-      {m.live ? (
-        <LiveShiftCard shift={m.live} />
+      {m.liveShifts.length > 1 && (
+        <div className="mx-3 mb-2">
+          <Select
+            aria-label="Open shifts"
+            value={live.id}
+            onChange={(e) => setSelectedShiftId(e.target.value)}
+          >
+            {m.liveShifts.map((shift) => (
+              <option key={shift.id} value={shift.id}>
+                {shift.selectionLabel}
+              </option>
+            ))}
+          </Select>
+        </div>
+      )}
+      {live ? (
+        <LiveShiftCard shift={live} />
       ) : (
         <Note>{m.statusLoading ? 'Checking shift…' : 'No open shift right now.'}</Note>
       )}

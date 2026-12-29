@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { DrizzleTenantReferenceReader } from '../infra/repositories/tenant-reference-reader.js';
-import { and, desc, eq, inArray, lt, ne, sql, getTableColumns } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, ne, sql, getTableColumns } from 'drizzle-orm';
 import { schema, type DbClient } from '@pump/db';
 import {
   attendantHandoverSchema,
@@ -18,6 +18,7 @@ import {
   productCashDrawer,
   resolveBusinessDate,
   updateOpenShiftSetupBodySchema,
+  type DashboardOpenShift,
 } from '@pump/shared';
 import {
   OpenShift,
@@ -46,6 +47,14 @@ import { loadStationClock, stationNotFound } from '../infra/station-clock.js';
 import { lockStationInventory, runInTransaction } from '../infra/transaction.js';
 import { rowJson, rowJsonNullable, tsIso } from '../infra/sql-json.js';
 import { shiftSequenceSql } from '../infra/shift-sequence-sql.js';
+import { DrizzleOpenShiftLockRepository } from '../infra/repositories/open-shift-lock-repository.js';
+import {
+  openShiftDuCodesSql,
+  openShiftResourcesSql,
+  readOpenShiftStatus,
+  type OpenStatusRow,
+} from '../infra/repositories/open-shift-status-sql.js';
+import { shiftCanReacquireResourcesSql } from '../infra/repositories/shift-reopen-sql.js';
 import { isUuid } from '../infra/is-uuid.js';
 import { netNozzleVolume } from '../infra/shift-summary-sql.js';
 import {
@@ -225,25 +234,27 @@ shiftsRouter.get('/dashboard-summary', async (c) => {
   // driver's Date serialization produced before) and columns are aliased to
   // the camelCase contract.
   const isoTs = (col: string) => `to_char(${col}, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
-  const [row] = await db.execute(sql`
-    WITH open_shift AS (
-      SELECT
-        s.id,
-        s.business_day_id AS "businessDayId",
-        COALESCE(t.name, 'Custom') AS "templateName",
-        bd.business_date AS "businessDate",
-        ${shiftSequenceSql('s')} AS "shiftSequence",
-        COALESCE(u.full_name, 'System') AS "openedByName",
-        ${sql.raw(isoTs('s.opened_at'))} AS "openedAt",
+  const [row] = await db.execute<{ active_shifts: DashboardOpenShift[] }>(sql`
+    WITH open_shifts AS (
+      SELECT COALESCE(jsonb_agg(jsonb_build_object(
+        'id', s.id,
+        'businessDayId', s.business_day_id,
+        'templateName', COALESCE(t.name, 'Custom'),
+        'businessDate', bd.business_date,
+        'shiftSequence', ${shiftSequenceSql('s')},
+        'openedByName', COALESCE(u.full_name, 'System'),
+        'openedAt', ${sql.raw(isoTs('s.opened_at'))},
+        'duCodes', ${openShiftDuCodesSql},
+        'elapsedSeconds', GREATEST(0, FLOOR(${now}::numeric / 1000 - EXTRACT(EPOCH FROM s.opened_at))),
         -- Opening cash = Σ Opening Floats (ADR 0005, #278).
-        (SELECT COALESCE(SUM(sa.opening_float), 0)::text
-          FROM shift_staff_assignments sa WHERE sa.shift_id = s.id) AS "openingCash"
+        'openingCash', (SELECT COALESCE(SUM(sa.opening_float), 0)::text
+          FROM shift_staff_assignments sa WHERE sa.shift_id = s.id)
+      ) ORDER BY s.opened_at, s.id), '[]'::jsonb) AS j
       FROM shifts s
       LEFT JOIN shift_templates t ON t.id = s.shift_template_id
       LEFT JOIN users u ON u.id = s.opened_by AND u.organization_id = s.organization_id
       LEFT JOIN business_days bd ON bd.id = s.business_day_id
       WHERE s.organization_id = ${orgId} AND s.station_id = ${stationId} AND s.status = 'OPEN'
-      LIMIT 1
     ),
     last_shift AS (
       SELECT
@@ -255,6 +266,7 @@ shiftsRouter.get('/dashboard-summary', async (c) => {
         bd.business_date AS "businessDate",
         ${shiftSequenceSql('s')} AS "shiftSequence",
         bd.status AS "dayStatus",
+        (${shiftCanReacquireResourcesSql}) AS "canReacquireResources",
         (ss.shift_id IS NOT NULL) AS "hasSummary",
         COALESCE((ss.snapshot_data ->> 'totalVolumeSold')::numeric,
                  (ss.snapshot_data ->> 'totalVolume')::numeric, 0) AS "totalVolumeSold",
@@ -292,7 +304,7 @@ shiftsRouter.get('/dashboard-summary', async (c) => {
         -- From the immutable Shift Summary snapshot; null until the shift closes.
         'totalFuelSalesValue', (ss.snapshot_data ->> 'totalFuelSalesValue')::numeric,
         'cashVariance', (ss.snapshot_data ->> 'cashVariance')::numeric
-      ) ORDER BY s.opened_at), '[]'::jsonb) AS j
+      ) ORDER BY s.opened_at, s.id), '[]'::jsonb) AS j
       FROM shifts s
       JOIN business_days bd ON bd.id = s.business_day_id
       LEFT JOIN shift_summaries ss ON ss.shift_id = s.id
@@ -301,28 +313,14 @@ shiftsRouter.get('/dashboard-summary', async (c) => {
         AND s.status <> 'CANCELLED'
     )
     SELECT
-      (SELECT row_to_json(open_shift) FROM open_shift) AS open_shift,
+      (SELECT j FROM open_shifts) AS active_shifts,
       (SELECT row_to_json(last_shift) FROM last_shift) AS last_shift,
       (SELECT row_to_json(today) FROM today) AS today,
       (SELECT j FROM today_shifts) AS today_shifts
   `);
 
-  const openRaw = (row as any)?.open_shift as Record<string, any> | null;
   const lastRaw = (row as any)?.last_shift as Record<string, any> | null;
   const todayRaw = (row as any)?.today as Record<string, any> | null;
-
-  const activeShift = openRaw
-    ? {
-        id: openRaw.id,
-        businessDayId: openRaw.businessDayId,
-        templateName: openRaw.templateName,
-        businessDate: openRaw.businessDate ?? null,
-        shiftSequence: openRaw.shiftSequence ?? null,
-        openedByName: openRaw.openedByName,
-        openedAt: openRaw.openedAt,
-        openingCash: openRaw.openingCash,
-      }
-    : null;
 
   let lastShift: any = null;
   let lastShiftSummary: any = null;
@@ -337,7 +335,7 @@ shiftsRouter.get('/dashboard-summary', async (c) => {
       lastRaw.status === 'CLOSED' &&
       lastRaw.dayStatus === 'OPEN' &&
       can(user, 'shifts.reopen') &&
-      !openRaw
+      lastRaw.canReacquireResources
     )
       canReopenLastShift = true;
     lastShift = {
@@ -367,7 +365,7 @@ shiftsRouter.get('/dashboard-summary', async (c) => {
   return c.json({
     success: true,
     data: {
-      activeShift,
+      activeShifts: row?.active_shifts ?? [],
       lastShift,
       lastShiftSummary,
       canReopenLastShift,
@@ -395,7 +393,7 @@ shiftsRouter.get('/dashboard-summary', async (c) => {
 shiftsRouter.get('/status', async (c) => {
   const user = c.var.user;
   const stationId = c.req.query('stationId');
-  const lite = c.req.query('lite') === 'true';
+  const lite = ['true', '1'].includes(c.req.query('lite') ?? '');
   if (!stationId) {
     return c.json(
       { success: false, error: { code: 'VALIDATION_ERROR', message: 'stationId is required' } },
@@ -485,13 +483,12 @@ shiftsRouter.get('/status', async (c) => {
           'scheduledStartTime', t.start_time,
           'scheduledEndTime', t.end_time,
           'openedByName', COALESCE(u.full_name, 'System')
-        ) AS j
+        ) || ${openShiftResourcesSql} AS j, s.opened_at, s.id
         FROM shifts s
         LEFT JOIN shift_templates t ON t.id = s.shift_template_id
         LEFT JOIN users u ON u.id = s.opened_by AND u.organization_id = s.organization_id
         LEFT JOIN business_days bd ON bd.id = s.business_day_id
         WHERE s.organization_id = ${orgId} AND s.station_id = ${stationId} AND s.status = 'OPEN'
-        LIMIT 1
       ),
       recent AS (
         SELECT ${shiftJson} || jsonb_build_object(
@@ -509,18 +506,19 @@ shiftsRouter.get('/status', async (c) => {
       )
       SELECT
         (SELECT j FROM open_day) AS business_day,
-        (SELECT j FROM open_shift) AS active_shift,
+        COALESCE((SELECT jsonb_agg(j ORDER BY opened_at, id) FROM open_shift), '[]'::jsonb) AS active_shifts,
         COALESCE((SELECT jsonb_agg(j) FROM recent), '[]'::jsonb) AS recent_closed
     `);
 
-    const activeShiftJson = ((row as any)?.active_shift as Record<string, any> | null) ?? null;
+    const { activeShifts, busyResources } = readOpenShiftStatus(
+      row?.active_shifts as OpenStatusRow[],
+    );
     return c.json({
       success: true,
       data: {
         businessDay: ((row as any)?.business_day as Record<string, any> | null) ?? null,
-        shift: activeShiftJson,
-        readings: [],
-        activeShift: activeShiftJson,
+        activeShifts,
+        busyResources,
         lastShift: null,
         lastShiftSummary: null,
         canReopenLastShift: false,
@@ -534,7 +532,7 @@ shiftsRouter.get('/status', async (c) => {
   // fixed number of consolidated statements instead of ~25 sequential
   // round-trips (serialized on the wire by the max:1 driver). Statement 1:
   // open day + active/last/recent shifts; statement 2 (only when a shift is
-  // open): the active shift's operational detail; statement 3: station
+  // open): operational detail for all active shifts; statement 3: station
   // reference data. Each section renders rows as jsonb in exactly the shape
   // the previous drizzle builders produced (sql-json helpers), so the shaping
   // below — and the payload — are unchanged.
@@ -544,15 +542,19 @@ shiftsRouter.get('/status', async (c) => {
       (SELECT ${rowJson(schema.businessDays, 'd')} FROM business_days d
         WHERE d.station_id = ${stationId} AND d.status = 'OPEN'
         ORDER BY d.business_date DESC LIMIT 1) AS business_day,
-      (SELECT ${rowJson(schema.shifts, 's')} || jsonb_build_object(
-          'shiftSequence', ${shiftSequenceSql('s')}) FROM shifts s
-        WHERE s.station_id = ${stationId} AND s.status = 'OPEN' LIMIT 1) AS active_shift,
+      COALESCE((SELECT jsonb_agg(${rowJson(schema.shifts, 's')} || jsonb_build_object(
+          'shiftSequence', ${shiftSequenceSql('s')}, 'businessDate', bd.business_date
+        ) || ${openShiftResourcesSql} ORDER BY s.opened_at, s.id)
+        FROM shifts s LEFT JOIN business_days bd ON bd.id = s.business_day_id AND bd.organization_id = s.organization_id
+          AND bd.station_id = s.station_id
+        WHERE s.organization_id = ${orgId} AND s.station_id = ${stationId} AND s.status = 'OPEN'), '[]'::jsonb) AS active_shifts,
       (SELECT jsonb_build_object(
           'shift', ${rowJson(schema.shifts, 's')} || jsonb_build_object(
             'shiftSequence', ${shiftSequenceSql('s')},
             'businessDate', (SELECT bd.business_date FROM business_days bd WHERE bd.id = s.business_day_id)),
           'templateName', t.name,
           'closedByName', u.full_name,
+          'canReacquireResources', (${shiftCanReacquireResourcesSql}),
           'summary', (SELECT ${rowJson(schema.shiftSummaries, 'ss')} FROM shift_summaries ss
             WHERE ss.shift_id = s.id LIMIT 1),
           'parentDayStatus', (SELECT pd.status FROM business_days pd
@@ -581,21 +583,22 @@ shiftsRouter.get('/status', async (c) => {
   `)) as unknown as [Record<string, any>];
 
   const businessDay = (shiftsRow.business_day as Record<string, any> | null) ?? null;
-  const dbActiveShift = (shiftsRow.active_shift as Record<string, any> | null) ?? null;
+  const { activeShifts: dbActiveShifts, busyResources } = readOpenShiftStatus(
+    shiftsRow.active_shifts,
+  );
   const lastShiftRow = (shiftsRow.last_shift as Record<string, any> | null) ?? null;
   const recentClosedShifts = (shiftsRow.recent_closed as any[]) ?? [];
 
-  let activeShift: any = null;
-  if (dbActiveShift) {
-    const [detail] = (await db.execute(sql`
+  const activeShiftIdSql = sql`active.id`;
+  const details =
+    dbActiveShifts.length > 0
+      ? ((await db.execute(sql`
       SELECT
+        active.id AS shift_id,
         (SELECT ${rowJson(schema.shiftTemplates, 't')} FROM shift_templates t
-          WHERE t.id = ${dbActiveShift.shiftTemplateId}) AS template,
+          WHERE t.id = active.shift_template_id) AS template,
         (SELECT ${rowJson(schema.users, 'u')} FROM users u
-          WHERE u.id = ${dbActiveShift.openedBy}) AS opened_user,
-        (SELECT bd.business_date FROM business_days bd
-          WHERE bd.id = ${dbActiveShift.businessDayId} AND bd.organization_id = ${orgId}
-            AND bd.station_id = ${stationId}) AS business_date,
+          WHERE u.id = active.opened_by) AS opened_user,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'nr', ${rowJson(schema.nozzleReadings, 'nr')},
             'nz', ${rowJsonNullable(schema.nozzles, 'nz')},
@@ -608,7 +611,7 @@ shiftsRouter.get('/status', async (c) => {
           LEFT JOIN products prod ON prod.id = nz.product_id AND prod.organization_id = ${user.organizationId}
           LEFT JOIN tanks tnk ON tnk.id = nz.tank_id AND tnk.organization_id = ${user.organizationId}
           LEFT JOIN dispenser_units du ON du.id = nz.du_id
-          WHERE nr.shift_id = ${dbActiveShift.id}), '[]'::jsonb) AS nozzle_readings,
+          WHERE nr.shift_id = active.id), '[]'::jsonb) AS nozzle_readings,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'attendantId', t.attendant_id,
             'paymentMethod', t.payment_method,
@@ -619,7 +622,7 @@ shiftsRouter.get('/status', async (c) => {
               COALESCE(SUM(s.total_amount), 0) AS total,
               COALESCE(SUM(s.non_cash_amount), 0) AS non_cash
             FROM sales s
-            WHERE s.shift_id = ${dbActiveShift.id} AND s.sale_type <> 'Fuel'
+            WHERE s.shift_id = active.id AND s.sale_type <> 'Fuel'
             GROUP BY s.attendant_id, s.payment_method
           ) t), '[]'::jsonb) AS attributed_sales,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -632,7 +635,7 @@ shiftsRouter.get('/status', async (c) => {
           FROM customer_transactions ct
           LEFT JOIN customers cust ON cust.id = ct.customer_id AND cust.organization_id = ${user.organizationId}
           LEFT JOIN products prod ON prod.id = ct.product_id AND prod.organization_id = ${user.organizationId}
-          WHERE ct.shift_id = ${dbActiveShift.id}
+          WHERE ct.shift_id = active.id
             AND ct.transaction_type = 'Credit Sale'
             AND ct.reference_type = 'CREDIT_SALE'), '[]'::jsonb) AS credit_lines,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -645,7 +648,7 @@ shiftsRouter.get('/status', async (c) => {
           FROM customer_transactions ct
           LEFT JOIN customers cust ON cust.id = ct.customer_id AND cust.organization_id = ${user.organizationId}
           LEFT JOIN products prod ON prod.id = ct.product_id AND prod.organization_id = ${user.organizationId}
-          WHERE ct.shift_id = ${dbActiveShift.id}
+          WHERE ct.shift_id = active.id
             AND ct.transaction_type = 'OMC Sale'
             AND ct.reference_type = 'OMC_CARD_SALE'), '[]'::jsonb) AS omc_lines,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -656,11 +659,11 @@ shiftsRouter.get('/status', async (c) => {
           FROM shift_staff_assignments sa
           LEFT JOIN users u ON u.id = sa.user_id
           LEFT JOIN dispenser_units du ON du.id = sa.du_id
-          WHERE sa.shift_id = ${dbActiveShift.id}), '[]'::jsonb) AS assignments,
-        COALESCE((SELECT jsonb_agg(${rowJson(schema.attendantHandovers, 'h')} || jsonb_build_object('expenses',${handoverExpensesJson(orgId, stationId, dbActiveShift.id, sql`he.handover_id=h.id`)}) ORDER BY h.created_at, h.id)
-          FROM attendant_handovers h WHERE h.shift_id = ${dbActiveShift.id} AND h.organization_id=${orgId} AND h.station_id=${stationId}), '[]'::jsonb) AS handovers,
+          WHERE sa.shift_id = active.id), '[]'::jsonb) AS assignments,
+        COALESCE((SELECT jsonb_agg(${rowJson(schema.attendantHandovers, 'h')} || jsonb_build_object('expenses',${handoverExpensesJson(orgId, stationId, activeShiftIdSql, sql`he.handover_id=h.id`)}) ORDER BY h.created_at, h.id)
+          FROM attendant_handovers h WHERE h.shift_id = active.id AND h.organization_id=${orgId} AND h.station_id=${stationId}), '[]'::jsonb) AS handovers,
         COALESCE((SELECT jsonb_agg(${rowJson(schema.handoverTerminalEntries, 'e')} ORDER BY e.created_at, e.id)
-          FROM handover_terminal_entries e WHERE e.shift_id = ${dbActiveShift.id}), '[]'::jsonb) AS handover_entries,
+          FROM handover_terminal_entries e WHERE e.shift_id = active.id), '[]'::jsonb) AS handover_entries,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'link', ${rowJson(schema.shiftTerminalLinks, 'link')},
             'term', ${rowJsonNullable(schema.paymentTerminals, 'term')},
@@ -669,7 +672,7 @@ shiftsRouter.get('/status', async (c) => {
           FROM shift_terminal_links link
           LEFT JOIN payment_terminals term ON term.id = link.terminal_id
           LEFT JOIN dispenser_units du ON du.id = link.du_id
-          WHERE link.shift_id = ${dbActiveShift.id}), '[]'::jsonb) AS terminal_links,
+          WHERE link.shift_id = active.id), '[]'::jsonb) AS terminal_links,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'id', s.id,
             'attendantId', s.attendant_id,
@@ -682,7 +685,7 @@ shiftsRouter.get('/status', async (c) => {
           ) ORDER BY s.created_at DESC)
           FROM sales s
           LEFT JOIN users u ON u.id = s.attendant_id
-          WHERE s.shift_id = ${dbActiveShift.id}
+          WHERE s.shift_id = active.id
             AND s.capture_mechanism = 'MERCH_HANDOVER'), '[]'::jsonb) AS merch_handovers,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'id', s.id,
@@ -699,7 +702,7 @@ shiftsRouter.get('/status', async (c) => {
           FROM sales s
           LEFT JOIN users u ON u.id = s.attendant_id
           LEFT JOIN customers c2 ON c2.id = s.customer_id AND c2.organization_id = ${user.organizationId}
-          WHERE s.shift_id = ${dbActiveShift.id}
+          WHERE s.shift_id = active.id
             AND s.sale_type <> 'Fuel'
             AND s.capture_mechanism <> 'MERCH_HANDOVER'), '[]'::jsonb) AS merch_sales,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -712,18 +715,18 @@ shiftsRouter.get('/status', async (c) => {
           ))
           FROM sale_items si
           JOIN sales s ON s.id = si.sale_id
-            AND s.shift_id = ${dbActiveShift.id}
+            AND s.shift_id = active.id
             AND s.capture_mechanism = 'MERCH_HANDOVER'
           LEFT JOIN products p ON p.id = si.product_id AND p.organization_id = ${user.organizationId}), '[]'::jsonb) AS merch_items,
-        ${reconTotalsJson(dbActiveShift.id)} AS recon,
-        ${shiftActivityCountsJsonSql(dbActiveShift.id, orgId, stationId)} AS activity,
+        ${reconTotalsJson(activeShiftIdSql)} AS recon,
+        ${shiftActivityCountsJsonSql(activeShiftIdSql, orgId, stationId)} AS activity,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'attendantId', t.attendant_id,
             'cnt', t.cnt
           )) FROM (
             SELECT s.attendant_id, COUNT(*)::int AS cnt
             FROM sales s
-            WHERE s.shift_id = ${dbActiveShift.id} AND s.attendant_id IS NOT NULL
+            WHERE s.shift_id = active.id AND s.attendant_id IS NOT NULL
             GROUP BY s.attendant_id
           ) t), '[]'::jsonb) AS sales_counts_by_attendant,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -733,16 +736,23 @@ shiftsRouter.get('/status', async (c) => {
           )) FROM (
             SELECT ct.attendant_id, ct.du_id, COUNT(*)::int AS cnt
             FROM customer_transactions ct
-            WHERE ct.shift_id = ${dbActiveShift.id} AND ct.attendant_id IS NOT NULL AND ct.du_id IS NOT NULL
+            WHERE ct.shift_id = active.id AND ct.attendant_id IS NOT NULL AND ct.du_id IS NOT NULL
             GROUP BY ct.attendant_id, ct.du_id
           ) t), '[]'::jsonb) AS ct_counts_by_user_du
-    `)) as unknown as [Record<string, any>];
+      FROM shifts active
+      WHERE active.organization_id = ${orgId} AND active.station_id = ${stationId}
+        AND active.id IN (${sql.join(
+          dbActiveShifts.map((shift) => sql`${shift.id}`),
+          sql`, `,
+        )})
+    `)) as unknown as Record<string, any>[])
+      : [];
+  const detailsByShift = new Map(details.map((detail) => [detail.shift_id, detail]));
+  const activeShifts = dbActiveShifts.map((dbActiveShift) => {
+    const detail = detailsByShift.get(dbActiveShift.id) ?? {};
 
     const template = (detail.template as Record<string, any> | null) ?? undefined;
     const openedByUser = (detail.opened_user as Record<string, any> | null) ?? undefined;
-    const activeBusinessDay = detail.business_date
-      ? { businessDate: detail.business_date as string }
-      : undefined;
     const nozzleReadingRows: any[] = detail.nozzle_readings ?? [];
     const attributedSaleRows: any[] = detail.attributed_sales ?? [];
     const creditLineRows: any[] = detail.credit_lines ?? [];
@@ -993,10 +1003,9 @@ shiftsRouter.get('/status', async (c) => {
       items: merchItemsBySale[h.id] ?? [],
     }));
 
-    activeShift = {
+    return {
       ...dbActiveShift,
       templateName: template?.name ?? 'Custom',
-      businessDate: activeBusinessDay?.businessDate ?? null,
       scheduledStartTime: template?.startTime ?? null,
       scheduledEndTime: template?.endTime ?? null,
       openedByName: openedByUser?.fullName ?? 'System',
@@ -1017,7 +1026,7 @@ shiftsRouter.get('/status', async (c) => {
         expectedDrawerCash: expectedShiftDrawerCash(reconciliation),
       },
     };
-  }
+  });
 
   // --- Last non-open shift + its summary (fetched in statement 1) ---
   let lastShift: any = null;
@@ -1038,7 +1047,7 @@ shiftsRouter.get('/status', async (c) => {
       currentStatus === 'CLOSED' &&
       lastShiftRow.parentDayStatus === 'OPEN' &&
       can(user, 'shifts.reopen') &&
-      !dbActiveShift
+      lastShiftRow.canReacquireResources
     )
       canReopenLastShift = true;
     lastShift = {
@@ -1053,12 +1062,10 @@ shiftsRouter.get('/status', async (c) => {
     lastShiftSummary = lastShiftRow.summary ?? null;
   }
 
-  // v2 fields (businessDay, readings) kept alongside legacy-compatible fields.
   const base = {
     businessDay: businessDay ?? null,
-    shift: dbActiveShift ?? null,
-    readings: activeShift?.nozzleReadings ?? [],
-    activeShift,
+    activeShifts,
+    busyResources,
     lastShift,
     lastShiftSummary,
     canReopenLastShift,
@@ -1144,13 +1151,15 @@ shiftsRouter.get('/my-assignment', async (c) => {
         eq(schema.shifts.organizationId, user.organizationId),
         eq(schema.shifts.status, 'OPEN'),
       ),
-    );
+    )
+    .orderBy(asc(schema.shifts.openedAt), asc(schema.shifts.id));
 
   if (assignmentRows.length === 0) {
     return c.json({ success: true, data: null });
   }
 
-  // An attendant works one active shift at a time; anchor on the first.
+  // The Attendant lock keeps assignments at this Station on a single open Shift.
+  // Keep the first assigned Shift deterministic even across Stations.
   const shift = assignmentRows[0].shift;
   const myRows = assignmentRows.filter((r) => r.sa.shiftId === shift.id && r.sa.duId);
   // Name each dispenser once, then order by it — the attendant sees DU 2 before
@@ -1645,6 +1654,7 @@ shiftsRouter.post(
     const result = await runInTransaction(db, async (tx, events) => {
       await lockStationInventory(tx, user.organizationId, body?.stationId);
       return new OpenShift({
+        openShiftLocks: new DrizzleOpenShiftLockRepository(tx),
         references: new DrizzleTenantReferenceReader(tx),
         shifts: new DrizzleShiftRepository(tx),
         businessDays: new DrizzleBusinessDayRepository(tx),
@@ -1707,6 +1717,7 @@ shiftsRouter.patch(
         references: new DrizzleTenantReferenceReader(tx),
         shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
         setup: new DrizzleOpenShiftSetupRepository(tx),
+        openShiftLocks: new DrizzleOpenShiftLockRepository(tx),
         dispensers: new DrizzleDispenserRepository(tx),
         staff: new DrizzleStaffDirectory(tx),
         nozzles: new DrizzleNozzleRepository(tx),
@@ -1835,6 +1846,7 @@ shiftsRouter.post(
       // re-selecting the shift inside the transaction was a duplicate round-trip.
       await lockStationInventory(tx, user.organizationId, target.stationId);
       const r = await new CloseShift({
+        openShiftLocks: new DrizzleOpenShiftLockRepository(tx),
         drawerExpenses: drawerExpensePosting(tx, user.organizationId, command.shiftId),
         context: new DrizzleCloseShiftContextReader(tx),
         shifts: new DrizzleShiftRepository(tx),
@@ -1919,6 +1931,8 @@ shiftsRouter.post(
       );
       const r = await new ReopenShift({
         shifts: new DrizzleShiftRepository(tx),
+        setup: new DrizzleCancelShiftStateReader(tx),
+        openShiftLocks: new DrizzleOpenShiftLockRepository(tx),
         businessDays,
         shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
         summaries: new DrizzleShiftSummaryWriter(tx),
@@ -1978,6 +1992,7 @@ shiftsRouter.post(
     const result = await runInTransaction(db, async (tx, events) => {
       await lockStationInventory(tx, user.organizationId, stationId);
       return new CancelShift({
+        openShiftLocks: new DrizzleOpenShiftLockRepository(tx),
         shifts: new DrizzleShiftRepository(tx),
         businessDays: new DrizzleBusinessDayRepository(tx),
         shiftWriteGate: new DrizzleShiftWriteGateReader(tx),

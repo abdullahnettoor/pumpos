@@ -41,10 +41,12 @@ import {
   DrizzleShiftRepository,
   DrizzleBusinessDayRepository,
   DrizzleShiftWriteGateReader,
+  DrizzleShiftAssignmentReader,
   DrizzleNozzleReadingRepository,
   DrizzleStaffDirectory,
   DrizzleFuelNameReader,
 } from '../station-ops-repositories.js';
+import { DrizzleOpenShiftLockRepository } from '../open-shift-lock-repository.js';
 import { DrizzleExpenseRepository, DrizzleIncomeRepository } from '../finance-repositories.js';
 import {
   DrizzleFinancialAccountRepository,
@@ -142,6 +144,7 @@ describe.skipIf(!CONNECTION)('Organization boundaries against real Postgres (#71
   let writes: string[] = [];
   let queries: { query: string; params: unknown[] }[] = [];
   let app: Hono<{ Variables: { db: DbClient; user: AuthenticatedPrincipal } }>;
+  let attendantSession: string | null = null;
 
   beforeAll(async () => {
     client = postgres(CONNECTION!, {
@@ -170,9 +173,9 @@ describe.skipIf(!CONNECTION)('Organization boundaries against real Postgres (#71
     router.use('*', async (c, next) => {
       c.set('db', db);
       c.set('user', {
-        id: A.user,
+        id: attendantSession ?? A.user,
         organizationId: A.org,
-        role: 'Owner',
+        role: attendantSession ? 'Attendant' : 'Owner',
         fullName: 'Owner A',
         email: 'owner@example.test',
         assignedStationIds: [A.station],
@@ -195,6 +198,7 @@ describe.skipIf(!CONNECTION)('Organization boundaries against real Postgres (#71
   });
 
   beforeEach(async () => {
+    attendantSession = null;
     await client.unsafe('truncate organizations cascade');
     for (const t of [A, B]) {
       const name = t === A ? 'LOCAL_A' : SECRET;
@@ -318,6 +322,7 @@ describe.skipIf(!CONNECTION)('Organization boundaries against real Postgres (#71
 
   function deps(tx: DbClient, events: Parameters<Parameters<typeof runInTransaction>[1]>[1]) {
     return {
+      openShiftLocks: new DrizzleOpenShiftLockRepository(tx),
       references: new DrizzleTenantReferenceReader(tx),
       products: new DrizzleProductRepository(tx),
       sales: new DrizzleSaleRepository(tx),
@@ -328,6 +333,7 @@ describe.skipIf(!CONNECTION)('Organization boundaries against real Postgres (#71
       shifts: new DrizzleShiftRepository(tx),
       businessDays: new DrizzleBusinessDayRepository(tx),
       shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
+      shiftAssignments: new DrizzleShiftAssignmentReader(tx),
       docNumbers,
       events,
       handovers: new DrizzleMerchandiseHandoverRepository(tx),
@@ -378,6 +384,213 @@ describe.skipIf(!CONNECTION)('Organization boundaries against real Postgres (#71
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
+
+  describe('attribution across concurrent open Shifts', () => {
+    const secondShift = randomUUID();
+    const firstAttendant = randomUUID();
+    const secondAttendant = randomUUID();
+    const unassignedAttendant = randomUUID();
+    const reliefStaff = randomUUID();
+    const reliefDu = randomUUID();
+
+    beforeEach(async () => {
+      await db.insert(schema.users).values([
+        {
+          id: firstAttendant,
+          organizationId: A.org,
+          fullName: 'First Attendant',
+          role: 'Attendant',
+        },
+        {
+          id: secondAttendant,
+          organizationId: A.org,
+          fullName: 'Second Attendant',
+          role: 'Attendant',
+        },
+        {
+          id: unassignedAttendant,
+          organizationId: A.org,
+          fullName: 'Unassigned Attendant',
+          role: 'Attendant',
+        },
+        { id: reliefStaff, organizationId: A.org, fullName: 'Relief Staff', role: 'Staff' },
+      ]);
+      await db.insert(schema.dispenserUnits).values([
+        { id: C.du, organizationId: A.org, stationId: A.station, name: 'Dispenser 2', code: 'DU2' },
+        {
+          id: reliefDu,
+          organizationId: A.org,
+          stationId: A.station,
+          name: 'Dispenser 3',
+          code: 'DU3',
+        },
+      ]);
+      await db.insert(schema.shifts).values({
+        id: secondShift,
+        organizationId: A.org,
+        stationId: A.station,
+        businessDayId: DAY,
+        shiftTemplateId: TEMPLATE,
+        openedBy: A.user,
+        openedAt: new Date(NOW.getTime() + 60_000),
+      });
+      await db
+        .update(schema.shiftStaffAssignments)
+        .set({ userId: firstAttendant })
+        .where(eq(schema.shiftStaffAssignments.shiftId, SHIFT));
+      await db.insert(schema.shiftStaffAssignments).values([
+        { shiftId: secondShift, userId: secondAttendant, duId: C.du },
+        { shiftId: secondShift, userId: reliefStaff, duId: reliefDu },
+      ]);
+      const locks = new DrizzleOpenShiftLockRepository(db);
+      for (const [shiftId, resources] of [
+        [
+          SHIFT,
+          [
+            { resourceType: 'DU', resourceId: A.du },
+            { resourceType: 'ATTENDANT', resourceId: firstAttendant },
+          ],
+        ],
+        [
+          secondShift,
+          [
+            { resourceType: 'DU', resourceId: C.du },
+            { resourceType: 'ATTENDANT', resourceId: secondAttendant },
+            { resourceType: 'DU', resourceId: reliefDu },
+            { resourceType: 'ATTENDANT', resourceId: reliefStaff },
+          ],
+        ],
+      ] as const) {
+        await locks.acquire(shiftId, A.org, A.station, [...resources]);
+      }
+    });
+
+    it.each(['Cash', 'Credit', 'OMC'])(
+      'rejects a Dispenser or Attendant on the other Shift for a %s sale',
+      async (paymentMethod) => {
+        const url = paymentMethod === 'Cash' ? '/transactions/sales' : '/transactions/collections';
+        const before = await counts();
+        for (const attribution of [{ duId: C.du }, { attendantId: secondAttendant }]) {
+          const response = await post(url, {
+            stationId: A.station,
+            shiftId: SHIFT,
+            paymentMethod,
+            customerId: A.customer,
+            amount: 118,
+            lines: [line()],
+            ...attribution,
+          });
+          expect(response.status).toBe(400);
+          expect(await response.json()).toMatchObject({
+            success: false,
+            error: { code: 'VALIDATION_ERROR' },
+          });
+        }
+        expect(await counts()).toEqual(before);
+      },
+    );
+
+    it('allows Office sellers and refuses unassigned Attendants and Staff on another Shift', async () => {
+      const sale = (attendantId: string) =>
+        post('/transactions/sales', {
+          shiftId: SHIFT,
+          paymentMethod: 'Cash',
+          lines: [line()],
+          attendantId,
+        });
+      for (const invalidAttendant of [unassignedAttendant, reliefStaff]) {
+        const invalid = await sale(invalidAttendant);
+        expect(invalid.status).toBe(400);
+        expect(await invalid.json()).toMatchObject({
+          success: false,
+          error: { code: 'VALIDATION_ERROR' },
+        });
+      }
+      const officeSale = await sale(A.user);
+      expect(officeSale.ok).toBe(true);
+      expect(await officeSale.json()).toMatchObject({
+        success: true,
+        data: { sale: { shiftId: SHIFT, attendantId: A.user } },
+      });
+    });
+
+    it('refuses a Product Sale in a Handover naming an Attendant from the other Shift', async () => {
+      const response = await post(`/transactions/shifts/${SHIFT}/merchandise-handover`, {
+        attendantId: secondAttendant,
+        lines: [line()],
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        success: false,
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    });
+
+    it('checks the authenticated Attendant when a fuel-on-credit sale omits attendantId', async () => {
+      attendantSession = secondAttendant;
+      const response = await post('/transactions/collections', {
+        shiftId: SHIFT,
+        duId: A.du,
+        paymentMethod: 'Credit',
+        customerId: A.customer,
+        amount: 118,
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        success: false,
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    });
+
+    it('refuses mid-shift and close Cash Drops naming a Drawer on the other Shift', async () => {
+      const close = await post('/shifts/close', {
+        shiftId: SHIFT,
+        payload: {
+          closingCash: 0,
+          closeCashDrops: [{ attendantId: secondAttendant, duId: C.du, amount: 118 }],
+        },
+      });
+      expect(close.status).toBe(400);
+      expect(await close.json()).toMatchObject({
+        success: false,
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: expect.stringMatching(/Cash drop names a drawer/),
+        },
+      });
+
+      const handover = await post('/shifts/handovers', {
+        shiftId: SHIFT,
+        userId: secondAttendant,
+        duId: C.du,
+        cashHandedOver: 0,
+        cashDrops: 118,
+        nozzleReadings: [{ nozzleId: A.nozzle, closingReading: 100 }],
+      });
+      expect(await handover.json()).toMatchObject({
+        success: false,
+        error: { message: expect.stringMatching(/not assigned to this Dispenser/) },
+      });
+    });
+
+    it('returns each authenticated Attendant only their open Shift and Dispenser for Handover', async () => {
+      for (const [userId, id, duId] of [
+        [firstAttendant, SHIFT, A.du],
+        [secondAttendant, secondShift, C.du],
+      ]) {
+        attendantSession = userId;
+        const response = await app.request('/shifts/my-assignment');
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
+          success: true,
+          data: { userId, shift: { id }, dispenserUnits: [{ duId }] },
+        });
+      }
+      attendantSession = unassignedAttendant;
+      const response = await app.request('/shifts/my-assignment');
+      expect(await response.json()).toEqual({ success: true, data: null });
+    });
+  });
 
   it.each(['foreign', 'missing'] as const)(
     'refuses a %s Product before any Sale, line, stock or event write',

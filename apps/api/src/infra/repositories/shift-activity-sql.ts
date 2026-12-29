@@ -15,7 +15,7 @@ import type { ShiftActivityCounts } from '@pump/core';
  * existing consolidated queries without adding round trips.
  */
 export function shiftActivityCountsJsonSql(
-  shiftId: string,
+  shiftId: string | SQL,
   organizationId: string,
   stationId: string,
 ): SQL {

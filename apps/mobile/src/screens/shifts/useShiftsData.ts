@@ -3,7 +3,7 @@ import { useShiftStatus, useShiftSummaryHistory } from '@pump/ui';
 import { businessDateSettings, resolveBusinessDate } from '@pump/shared';
 import type { Station } from '@pump/shared';
 import { deriveShiftHistory, settledDays, type ShiftSummaryRow } from '../../lib/shifts/history.js';
-import { deriveLiveShiftCard } from '../../lib/shifts/liveCard.js';
+import { deriveLiveShiftCards } from '../../lib/shifts/liveCard.js';
 import { usePastOpenDates } from '../../lib/pastOpenDays.js';
 import { useNow } from '../../lib/useNow.js';
 
@@ -29,7 +29,7 @@ export function useShiftsData(station: Station) {
     const summaries = (pages ?? []).flat() as ShiftSummaryRow[];
     return {
       today,
-      live: deriveLiveShiftCard(status, now, timeZone),
+      liveShifts: deriveLiveShiftCards(status, now, timeZone),
       // A day's total is only complete once its older shifts are loaded.
       history: settledDays(deriveShiftHistory(summaries, { timeZone, today }), hasNextPage),
       hasMoreHistory: hasNextPage,

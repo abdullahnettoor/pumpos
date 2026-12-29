@@ -3,6 +3,7 @@ import type { RecordHandoverResult } from '../../services/cloud.js';
 import { cachedStatus, ravisHandover } from './shiftStatus.fixtures.js';
 import {
   withAcceptedHandover,
+  withCancelledActiveShift,
   withCustomerSale,
   withoutCustomerSale,
   withUpdatedOpenShiftSetup,
@@ -11,6 +12,16 @@ import {
 } from './shiftStatus.js';
 
 describe('withAcceptedHandover', () => {
+  it('updates the live board for a later open Shift without changing the oldest one', () => {
+    const later = cachedStatus().activeShifts[0];
+    const first = { ...later, id: 'older-shift' };
+    const status = { activeShifts: [first, later] };
+    const updated = withAcceptedHandover(status, ravisHandover);
+    expect(updated.activeShifts[0]).toBe(first);
+    expect(updated.activeShifts[1].handovers).toEqual(
+      expect.arrayContaining([expect.objectContaining({ userId: 'u-ravi' })]),
+    );
+  });
   it('replaces staged expenses with the accepted lines and read-format totals', () => {
     const expenses = [
       {
@@ -32,7 +43,7 @@ describe('withAcceptedHandover', () => {
       expenses,
       drawerExpenseTotal: 25,
     });
-    expect(after.activeShift.handovers.find((h) => h.userId === 'u-ravi')).toMatchObject({
+    expect(after.activeShifts[0].handovers.find((h) => h.userId === 'u-ravi')).toMatchObject({
       expenses,
       drawerExpenseTotal: '25',
       ownUseTotal: '0',
@@ -41,7 +52,7 @@ describe('withAcceptedHandover', () => {
   it('records the Drawer from the answer: handover row, readings and reconciliation row', () => {
     const before = cachedStatus();
     const after = withAcceptedHandover(before, ravisHandover);
-    const shift = after.activeShift;
+    const shift = after.activeShifts[0];
 
     const handover = shift.handovers.find((h) => h.userId === 'u-ravi');
     expect(handover).toMatchObject({
@@ -64,7 +75,7 @@ describe('withAcceptedHandover', () => {
       nozzleName: 'N1',
     });
     // Another Drawer's reading is untouched.
-    expect(shift.nozzleReadings[1]).toBe(before.activeShift.nozzleReadings[1]);
+    expect(shift.nozzleReadings[1]).toBe(before.activeShifts[0].nozzleReadings[1]);
 
     expect(shift.reconciliation.drawers[0]).toEqual({
       attendantId: 'u-ravi',
@@ -84,7 +95,7 @@ describe('withAcceptedHandover', () => {
 
   it('never writes a figure the answer does not carry: the shift-level totals stay', () => {
     const after = withAcceptedHandover(cachedStatus(), ravisHandover);
-    const recon = after.activeShift.reconciliation;
+    const recon = after.activeShifts[0].reconciliation;
     expect(recon.cashSales).toBe(12614);
     expect(recon.expectedDrawerCash).toBe(13114);
     expect(recon.handoverCashDrops).toBe(0);
@@ -107,14 +118,14 @@ describe('withAcceptedHandover', () => {
       replaced: true,
     };
     const after = withAcceptedHandover(cachedStatus(), replaced);
-    expect(after.activeShift.handovers).toHaveLength(1);
-    expect(after.activeShift.handovers[0]).toMatchObject({
+    expect(after.activeShifts[0].handovers).toHaveLength(1);
+    expect(after.activeShifts[0].handovers[0]).toMatchObject({
       userId: 'u-meena',
       cashHandedOver: '13000.00',
       varianceAmount: '-114.00',
       attendantName: 'Meena',
     });
-    expect(after.activeShift.reconciliation.drawers[1]).toMatchObject({
+    expect(after.activeShifts[0].reconciliation.drawers[1]).toMatchObject({
       cashHandedOver: 13000,
       variance: -114,
     });
@@ -134,8 +145,8 @@ describe('withAcceptedHandover', () => {
     };
     expect(withAcceptedHandover(newer, older)).toBe(newer);
     // The same answer replayed still applies (equal stamp): idempotent.
-    expect(withAcceptedHandover(newer, ravisHandover).activeShift.handovers).toEqual(
-      newer.activeShift.handovers,
+    expect(withAcceptedHandover(newer, ravisHandover).activeShifts[0].handovers).toEqual(
+      newer.activeShifts[0].handovers,
     );
   });
 
@@ -143,27 +154,63 @@ describe('withAcceptedHandover', () => {
     const before = cachedStatus();
     const other = { ...ravisHandover, handover: { ...ravisHandover.handover, shiftId: 'shift-0' } };
     expect(withAcceptedHandover(before, other)).toBe(before);
-    const idle: ShiftStatusSlice = { activeShift: null };
+    const idle: ShiftStatusSlice = { activeShifts: [] };
     expect(withAcceptedHandover(idle, ravisHandover)).toBe(idle);
+  });
+});
+
+describe('withCancelledActiveShift', () => {
+  it('removes just the cancelled Shift and its locks, and advances the legacy alias', () => {
+    const first = { id: 'older-shift' };
+    const second = { id: 'later-shift' };
+    const busy = { shiftId: first.id, shiftLabel: '20260912-1' };
+    const remaining = { shiftId: second.id, shiftLabel: '20260912-2' };
+    const status = {
+      activeShifts: [first, second],
+      busyResources: {
+        duIds: { du1: busy, du2: remaining },
+        attendantIds: { u1: busy },
+        terminalIds: { t1: busy },
+      },
+    };
+    expect(withCancelledActiveShift(status, first.id)).toEqual({
+      activeShifts: [second],
+      busyResources: {
+        duIds: { du2: remaining },
+        attendantIds: {},
+        terminalIds: {},
+      },
+    });
   });
 });
 
 describe('withUpdatedOpenShiftSetup', () => {
   it('patches openingFloat, attendantId + label, terminalLinks, and recalculated handovers', () => {
+    const owner = { shiftId: cachedStatus().activeShifts[0].id, shiftLabel: '20261015-1' };
+    const other = { shiftId: 'other', shiftLabel: '20261015-2' };
     const before = {
       ...cachedStatus(),
-      activeShift: {
-        ...cachedStatus().activeShift,
-        terminalLinks: [
-          { id: 'tl-1', terminalId: 't-1', duId: 'du-1', label: 'POS A' },
-          { id: 'tl-2', terminalId: 't-2', duId: null, label: 'POS B' },
-        ],
+      busyResources: {
+        duIds: { 'du-1': owner, 'du-2': owner, 'du-3': owner, 'du-4': other },
+        attendantIds: { 'u-ravi': owner, 'u-old': owner },
+        terminalIds: { 't-1': owner, 't-2': owner, 't-3': owner },
       },
+      activeShifts: [
+        {
+          ...cachedStatus().activeShifts[0],
+          businessDate: '2026-10-15',
+          shiftSequence: 1,
+          terminalLinks: [
+            { id: 'tl-1', terminalId: 't-1', duId: 'du-1', label: 'POS A' },
+            { id: 'tl-2', terminalId: 't-2', duId: null, label: 'POS B' },
+          ],
+        },
+      ],
     };
     const after = withUpdatedOpenShiftSetup(
       before,
       {
-        shiftId: before.activeShift.id,
+        shiftId: before.activeShifts[0].id,
         isZeroState: false,
         reason: 'Fixed extra zero typo',
         staffAssignments: [
@@ -187,17 +234,22 @@ describe('withUpdatedOpenShiftSetup', () => {
       { staffNames: new Map([['u-meena', 'Meena']]) },
     );
 
-    expect(after.activeShift.staffAssignments[0]).toMatchObject({
+    expect(after.activeShifts[0].staffAssignments[0]).toMatchObject({
       duId: 'du-1',
       userId: 'u-meena',
       userName: 'Meena',
       openingFloat: '2000',
     });
-    expect(after.activeShift.terminalLinks).toEqual([
+    expect(after.activeShifts[0].terminalLinks).toEqual([
       { id: 'tl-1', terminalId: 't-1', duId: null, label: 'POS A' },
       { id: 'tl-2', terminalId: 't-2', duId: 'du-2', label: 'POS B' },
     ]);
-    expect(after.activeShift.handovers[0]).toMatchObject({
+    expect(after.busyResources).toEqual({
+      duIds: { 'du-1': owner, 'du-2': owner, 'du-4': other },
+      attendantIds: { 'u-ravi': owner, 'u-meena': owner },
+      terminalIds: { 't-1': owner, 't-2': owner },
+    });
+    expect(after.activeShifts[0].handovers[0]).toMatchObject({
       id: 'h-2',
       openingFloat: '1000',
       expectedCash: '13614',
@@ -230,7 +282,7 @@ const labels = {
 describe('withCustomerSale / withoutCustomerSale', () => {
   it('adds the sale to its Drawer, figures as numbers from the answer', () => {
     const after = withCustomerSale(cachedStatus(), creditEntry, labels);
-    const ravi = after.activeShift.staffAssignments[0];
+    const ravi = after.activeShifts[0].staffAssignments[0];
     expect(ravi.creditSales).toEqual([
       {
         id: 'ct-1',
@@ -249,7 +301,7 @@ describe('withCustomerSale / withoutCustomerSale', () => {
     ]);
     // The Drawer total is the server's: it comes with the refetch.
     expect(ravi.creditTotal).toBe(0);
-    expect(after.activeShift.staffAssignments[1].creditSales).toEqual([]);
+    expect(after.activeShifts[0].staffAssignments[1].creditSales).toEqual([]);
   });
 
   it('files an OMC card sale under omcSales, on the handover too once it has one', () => {
@@ -259,9 +311,9 @@ describe('withCustomerSale / withoutCustomerSale', () => {
       { ...omc, transactionType: 'OMC Sale', customerId: null },
       labels,
     );
-    expect(after.activeShift.staffAssignments[1].omcSales).toHaveLength(1);
-    expect(after.activeShift.handovers[0].omcSales).toHaveLength(1);
-    expect(after.activeShift.handovers[0].creditSales).toEqual([]);
+    expect(after.activeShifts[0].staffAssignments[1].omcSales).toHaveLength(1);
+    expect(after.activeShifts[0].handovers[0].omcSales).toHaveLength(1);
+    expect(after.activeShifts[0].handovers[0].creditSales).toEqual([]);
   });
 
   it('is idempotent for a replayed answer and a no-op off the open shift', () => {
@@ -274,7 +326,7 @@ describe('withCustomerSale / withoutCustomerSale', () => {
   it('removes a voided sale wherever it is listed', () => {
     const withSale = withCustomerSale(cachedStatus(), creditEntry, labels);
     const after = withoutCustomerSale(withSale, 'shift-1', 'ct-1');
-    expect(after.activeShift.staffAssignments[0].creditSales).toEqual([]);
+    expect(after.activeShifts[0].staffAssignments[0].creditSales).toEqual([]);
     expect(withoutCustomerSale(after, 'shift-1', 'ct-1')).toBe(after);
   });
 });
@@ -298,8 +350,11 @@ describe('withUpdatedOpenShiftSetup (#848)', () => {
       },
       { staffNames: new Map([['u-meena', 'Meena']]) },
     );
-    expect(after.activeShift.staffAssignments.map((a: any) => a.duId)).toEqual(['du-1', 'du-3']);
-    expect(after.activeShift.staffAssignments[1]).toMatchObject({
+    expect(after.activeShifts[0].staffAssignments.map((a: any) => a.duId)).toEqual([
+      'du-1',
+      'du-3',
+    ]);
+    expect(after.activeShifts[0].staffAssignments[1]).toMatchObject({
       duId: 'du-3',
       userId: 'u-meena',
       openingFloat: '500',

@@ -89,7 +89,7 @@ describe('stationFacts (#605)', () => {
       settings,
       tanks: [{}, { isActive: true }, { isActive: false }],
       dispensers: [{}, {}],
-      openShift: { templateName: 'Morning', openedAt: '2026-10-15T00:30:00.000Z' },
+      openShifts: [{ templateName: 'Morning', openedAt: '2026-10-15T00:30:00.000Z' }],
     });
     expect(facts.map((f) => f.label)).toEqual([
       'Tanks',
@@ -106,7 +106,7 @@ describe('stationFacts (#605)', () => {
   });
 
   it('reads None without an open shift, and null while a list loads', () => {
-    const facts = stationFacts({ settings, openShift: null });
+    const facts = stationFacts({ settings, openShifts: [] });
     expect(value(facts, 'Open shift')).toBe('None');
     expect(value(facts, 'Tanks')).toBeNull();
     expect(value(facts, 'Dispensers')).toBeNull();
@@ -114,7 +114,7 @@ describe('stationFacts (#605)', () => {
   });
 
   it('falls back to the default timezone and day start', () => {
-    const facts = stationFacts({ settings: null, tanks: [], dispensers: [], openShift: null });
+    const facts = stationFacts({ settings: null, tanks: [], dispensers: [], openShifts: [] });
     expect(value(facts, 'Timezone')).toBe('Asia/Kolkata');
     expect(value(facts, 'Day start')).toBe('6:00 am');
     expect(value(facts, 'Tanks')).toBe('0');

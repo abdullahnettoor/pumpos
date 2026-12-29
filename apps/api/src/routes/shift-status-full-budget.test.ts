@@ -79,7 +79,7 @@ const openShift = {
 
 const DAY_SHIFTS_ROW = {
   business_day: { id: 'bd-1', status: 'OPEN', businessDate: '2026-03-15' },
-  active_shift: openShift,
+  active_shifts: [{ ...openShift, businessDate: '2026-03-15' }],
   last_shift: {
     shift: { ...openShift, id: 'sh-last', status: 'CLOSED', closedAt: '2026-03-15T05:00:00.000Z' },
     templateName: 'Night',
@@ -91,9 +91,9 @@ const DAY_SHIFTS_ROW = {
 };
 
 const DETAIL_ROW = {
+  shift_id: 'sh-open',
   template: { id: 'tpl-1', name: 'Morning', startTime: '06:00', endTime: '14:00' },
   opened_user: { id: 'user-1', fullName: 'Owner' },
-  business_date: '2026-03-15',
   nozzle_readings: [],
   attributed_sales: [],
   credit_lines: [],
@@ -121,13 +121,13 @@ describe('GET /shifts/status full-mode statement budget (#230)', () => {
 
     // The payload keeps its full-mode shape.
     expect(body.data.businessDay.id).toBe('bd-1');
-    expect(body.data.activeShift).toMatchObject({
+    expect(body.data.activeShifts[0]).toMatchObject({
       id: 'sh-open',
       templateName: 'Morning',
       businessDate: '2026-03-15',
       openedByName: 'Owner',
     });
-    expect(body.data.activeShift.reconciliation).toMatchObject({ cashSales: 0 });
+    expect(body.data.activeShifts[0].reconciliation).toMatchObject({ cashSales: 0 });
     expect(body.data.lastShift).toMatchObject({ id: 'sh-last', templateName: 'Night' });
     expect(body.data.lastShiftSummary).toMatchObject({ shiftId: 'sh-last' });
     expect(body.data.recentClosedShifts).toHaveLength(1);
@@ -141,14 +141,14 @@ describe('GET /shifts/status full-mode statement budget (#230)', () => {
   it('skips the detail statement when no shift is open', async () => {
     const { db, counter } = makeFakeDb(
       [[station]],
-      [[{ ...DAY_SHIFTS_ROW, active_shift: null }], [REF_ROW]],
+      [[{ ...DAY_SHIFTS_ROW, active_shifts: [] }], [REF_ROW]],
     );
     const res = await makeApp(db).request('/status?stationId=st-1');
     expect(res.status).toBe(200);
     const body = (await res.json()) as any;
 
     expect(counter).toEqual({ selects: 1, executes: 2 });
-    expect(body.data.activeShift).toBeNull();
-    expect(body.data.readings).toEqual([]);
+    expect(body.data.activeShifts).toEqual([]);
+    expect(body.data).not.toHaveProperty('readings');
   });
 });

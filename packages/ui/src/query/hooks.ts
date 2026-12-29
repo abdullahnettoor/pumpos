@@ -38,6 +38,7 @@ import { patchQueryData } from './patches/applyPatch.js';
 import {
   withCancelledActiveShift,
   withUpdatedOpenShiftSetup,
+  withUpdatedShiftSetupResources,
   type ShiftStatusSlice,
 } from './patches/shiftStatus.js';
 import { flashRows } from '../utils/rowFlash.js';
@@ -2840,6 +2841,9 @@ export function useUpdateOpenShiftSetupMutation(stationId: string | null | undef
       if (stationId) {
         patchQueryData<ShiftStatusSlice>(qc, queryKeys.shiftStatus(stationId, false), (status) =>
           withUpdatedOpenShiftSetup(status, answer, vars.labels),
+        );
+        patchQueryData<ShiftStatusSlice>(qc, queryKeys.shiftStatus(stationId, true), (status) =>
+          withUpdatedShiftSetupResources(status, answer),
         );
       }
       void invalidate(stationId);

@@ -1,10 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { MerchandiseSaleEntryFormValues, Role } from '@pump/shared';
+import {
+  isAttendant,
+  type BusyShiftResources,
+  type MerchandiseSaleEntryFormValues,
+  type OpenShiftIdentity,
+  type Role,
+} from '@pump/shared';
 import { Drawer } from '../components/Drawer.js';
+import { Banner } from '../components/primitives/Banner.js';
+import { DataSection } from '../pump-ds/data-section/index.js';
+import { Skeleton } from '../pump-ds/skeleton/index.js';
 import { MerchandiseSaleEntryForm } from '../components/transactions/MerchandiseSaleEntryForm.js';
 import { useToast } from '../components/primitives/ToastProvider.js';
 import { useRunTask } from '../utils/runTask.js';
+import { formatOpenShiftOptionLabel } from '../utils/formatOpenShiftOptionLabel.js';
 import {
   CloudTransactionService,
   CloudProductService,
@@ -51,12 +61,14 @@ export const QuickEntryHost: React.FC<QuickEntryHostProps> = ({
 
   // Lite mode: only the open shift's identity is needed for attribution.
   const statusQ = useShiftStatus(stationId, { lite: true, enabled: !!stationId && isSale });
-  const activeShift = statusQ.data?.activeShift ?? null;
-  const activeShiftId: string | undefined = activeShift?.id;
+  const activeShifts: OpenShiftIdentity[] = statusQ.data?.activeShifts ?? [];
+  const activeShift = activeShifts[0];
+  const busyAttendants: BusyShiftResources['attendantIds'] | undefined =
+    statusQ.data?.busyResources?.attendantIds;
 
   const [customers, setCustomers] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
-  const [sellers, setSellers] = useState<{ userId: string; userName: string }[]>([]);
+  const [sellers, setSellers] = useState<{ userId: string; userName: string; role: Role }[]>([]);
   const [stock, setStock] = useState<Record<string, number>>({});
 
   const [loading, setLoading] = useState(false);
@@ -116,8 +128,12 @@ export const QuickEntryHost: React.FC<QuickEntryHostProps> = ({
           setStock(stockMap);
           setSellers(
             (users || [])
-              .filter((u: any) => (u.status ? u.status === 'ACTIVE' : true))
-              .map((u: any) => ({ userId: u.id, userName: u.fullName || u.email || 'User' })),
+              .filter((u) => !u.status || u.status === 'ACTIVE')
+              .map((u) => ({
+                userId: u.id,
+                userName: u.fullName || u.email || 'User',
+                role: u.role,
+              })),
           );
         } catch (err: any) {
           if (!cancelled) setError(err.message || 'Failed to load form data');
@@ -134,9 +150,14 @@ export const QuickEntryHost: React.FC<QuickEntryHostProps> = ({
     // memoised toast context), so listing them costs nothing.
   }, [qe.token, isSale, stationId, qc, runTask]);
 
-  const shiftOptions = activeShift
-    ? [{ id: activeShift.id, label: `${activeShift.templateName} (Open)` }]
-    : [];
+  const shiftOptions = activeShifts.map((shift) => ({
+    id: shift.id,
+    label: formatOpenShiftOptionLabel(shift, { includeTemplateName: true }),
+  }));
+  const eligibleSellers = sellers.flatMap((seller) => {
+    const shiftId = busyAttendants?.[seller.userId]?.shiftId;
+    return shiftId || !isAttendant(seller.role) || !busyAttendants ? [{ ...seller, shiftId }] : [];
+  });
 
   const close = () => {
     setError(null);
@@ -145,8 +166,8 @@ export const QuickEntryHost: React.FC<QuickEntryHostProps> = ({
   };
 
   const handleMerchandise = async (values: MerchandiseSaleEntryFormValues) => {
-    const shiftId = values.targetShiftId || activeShiftId;
-    if (!shiftId) {
+    const shiftId = values.targetShiftId;
+    if (!activeShifts.some((shift) => shift.id === shiftId)) {
       setError('A shift must be open to record a product sale.');
       return;
     }
@@ -221,53 +242,56 @@ export const QuickEntryHost: React.FC<QuickEntryHostProps> = ({
   }
 
   // A merchandise sale is shift-anchored, so its title names the shift.
-  const title = activeShift ? `${activeShift.templateName} · Product sale` : 'Product sale';
+  const title =
+    activeShifts.length === 1 ? `${activeShift.templateName} · Product sale` : 'Product sale';
+  const requestedShiftId = qe.launch?.defaults?.targetShiftId;
+  const defaultShiftId =
+    activeShifts.find((shift) => shift.id === requestedShiftId)?.id ?? activeShift?.id;
 
   return (
     <Drawer isOpen={qe.open} onClose={close} title={title}>
-      {loading ? (
-        <div style={{ color: 'var(--text-muted)', fontSize: '13px' }}>Loading…</div>
-      ) : !activeShiftId ? (
-        <div
-          style={{
-            backgroundColor: 'var(--state-warning-bg)',
-            color: 'var(--state-warning-fg)',
-            padding: '14px',
-            borderRadius: 'var(--radius-input)',
-            border: '1px solid var(--border-soft)',
-            fontSize: '13px',
-          }}
-        >
-          A shift must be open to record a product sale. Open a shift, then try again.
-        </div>
-      ) : (
-        <MerchandiseSaleEntryForm
-          shiftOptions={shiftOptions}
-          products={products}
-          customers={customers}
-          attendants={sellers}
-          stockByProduct={stock}
-          defaultValues={{
-            targetShiftId: activeShiftId ?? '',
-            paymentMethod: 'Cash',
-            attendantId: sellers[0]?.userId ?? '',
-            lines: [
-              {
-                productId: products[0]?.id ?? '',
-                quantity: undefined as unknown as number,
-                unitPrice: (products[0]?.sellingPrice != null
-                  ? Number(products[0].sellingPrice)
-                  : undefined) as unknown as number,
-              },
-            ],
-            ...((qe.launch?.defaults ?? {}) as Record<string, any>),
-          }}
-          submitting={submitting}
-          error={error}
-          onCancel={close}
-          onSubmit={handleMerchandise}
-        />
-      )}
+      <DataSection
+        title="shift status"
+        query={stationId ? statusQ : undefined}
+        shape="bare"
+        placeholderHeight={160}
+        isEmpty={!loading && !activeShift}
+        empty={
+          <Banner severity="warning">
+            A shift must be open to record a product sale. Open a shift, then try again.
+          </Banner>
+        }
+      >
+        {loading ? (
+          <Skeleton aria-label="Loading product sale details" height={160} />
+        ) : (
+          <MerchandiseSaleEntryForm
+            shiftOptions={shiftOptions}
+            products={products}
+            customers={customers}
+            attendants={eligibleSellers}
+            stockByProduct={stock}
+            defaultValues={{
+              paymentMethod: 'Cash',
+              lines: [
+                {
+                  productId: products[0]?.id ?? '',
+                  quantity: undefined as unknown as number,
+                  unitPrice: (products[0]?.sellingPrice != null
+                    ? Number(products[0].sellingPrice)
+                    : undefined) as unknown as number,
+                },
+              ],
+              ...((qe.launch?.defaults ?? {}) as Record<string, any>),
+              targetShiftId: defaultShiftId,
+            }}
+            submitting={submitting}
+            error={error}
+            onCancel={close}
+            onSubmit={handleMerchandise}
+          />
+        )}
+      </DataSection>
     </Drawer>
   );
 };
