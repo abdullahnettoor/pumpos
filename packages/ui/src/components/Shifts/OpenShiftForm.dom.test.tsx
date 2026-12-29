@@ -808,7 +808,7 @@ describe('OpenShiftForm', () => {
       expect(strip.getByText(/Morning \(20260301-1\)/)).toBeDefined();
       expect(screen.queryByRole('group', { name: /DU-1/ })).toBeNull();
       expect(screen.getByRole('group', { name: /DU-2/ })).toBeDefined();
-      expect(screen.getByText('1 idle pump available')).toBeDefined();
+      expect(screen.getByText('1 idle dispenser available')).toBeDefined();
       expect(screen.queryByRole('button', { name: /Deselect all|Select all/i })).toBeNull();
     });
 

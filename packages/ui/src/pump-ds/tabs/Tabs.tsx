@@ -187,10 +187,8 @@ export const Tabs: React.FC<TabsProps> = ({
       data-overflow-start={overflow.start || undefined}
       data-overflow-end={overflow.end || undefined}
       className={cn(
-        'flex gap-0.5 overflow-x-auto overflow-y-hidden [scrollbar-width:none]',
-        trailing ? 'min-w-0 flex-1' : 'shadow-[inset_0_-1px_0_var(--border-soft)]',
+        'flex min-w-0 flex-1 gap-0.5 overflow-x-auto overflow-y-hidden [scrollbar-width:none]',
         FADE[overflow.start ? (overflow.end ? 'both' : 'start') : overflow.end ? 'end' : 'none'],
-        !trailing && className,
       )}
     >
       {tabs.map((tab) => {
@@ -258,8 +256,8 @@ export const Tabs: React.FC<TabsProps> = ({
     </div>
   );
 
-  if (!trailing) return tabList;
-
+  // Same tree with or without `trailing`: the tab list must not remount when
+  // the action comes and goes, or it loses focus and its overflow listeners.
   return (
     <div
       className={cn(
@@ -268,7 +266,7 @@ export const Tabs: React.FC<TabsProps> = ({
       )}
     >
       {tabList}
-      <div className="flex shrink-0 items-center pb-1">{trailing}</div>
+      {trailing && <div className="flex shrink-0 items-center pb-1">{trailing}</div>}
     </div>
   );
 };

@@ -315,6 +315,7 @@ describe('concurrent Shifts', () => {
     expect(screen.getByRole('button', { name: 'Close Morning' })).toBeDefined();
     const tablist = within(screen.getByRole('tablist', { name: 'Shift views' }));
     const next = tablist.getByRole('tab', { name: /Evening.*DU2/ });
+    expect(next.textContent).toContain('Evening · 20261014-2');
     fireEvent.click(next);
     expect(next.getAttribute('aria-selected')).toBe('true');
     const readings = within(screen.getByRole('table', { name: 'Nozzle readings' }));

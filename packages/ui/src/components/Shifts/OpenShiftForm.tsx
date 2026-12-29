@@ -692,7 +692,7 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
                     </Button>
                   </>
                 ) : busyDispensers.length > 0 && idleDispensers.length === 1 ? (
-                  <span className="text-[12px] text-ink-muted">1 idle pump available</span>
+                  <span className="text-[12px] text-ink-muted">1 idle dispenser available</span>
                 ) : undefined
               }
             />

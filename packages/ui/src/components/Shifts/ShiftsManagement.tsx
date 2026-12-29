@@ -58,6 +58,7 @@ import {
   can,
   canAny,
   dispenserLabel,
+  shiftDisplayLabel,
   type BusyShiftResources,
   Station,
 } from '@pump/shared';
@@ -1016,7 +1017,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   const idleSummary =
     idleDispenserLabels.length <= 2
       ? `${idleDispenserLabels.join(', ')} idle`
-      : `${idleDispenserLabels.length} pumps idle`;
+      : `${idleDispenserLabels.length} dispensers idle`;
 
   const isMultiShift = activeShifts.length > 1;
   const liveShiftTabs: TabItem[] = !canWorkLiveShift
@@ -1030,11 +1031,13 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
               : null;
           return {
             id: `shift:${shift.id}`,
-            label: shift.templateName,
+            // The Shift Label tells apart two open shifts of the same template.
+            label: `${shift.templateName} · ${shiftDisplayLabel({ ...shift, shiftId: shift.id })}`,
             concept: 'live-shift' as const,
             badge: (
               <span className="inline-flex items-center gap-1.5">
                 <Dot size="sm" tone={state === 'shift-past-end' ? 'warning' : 'success'} />
+                {state === 'shift-past-end' && <span className="sr-only">Past end</span>}
                 {duText && <span className="text-[12px] font-normal text-ink-muted">{duText}</span>}
               </span>
             ),
