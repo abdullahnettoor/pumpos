@@ -17,13 +17,13 @@ import { BusinessDayTab } from './BusinessDayTab.js';
 import { seedStaffAssignments } from './seedStaffAssignments.js';
 import { buildOpenShiftAssignments, clearDuFromSetup } from './openShiftAssignments.js';
 import { OpenShiftForm } from './OpenShiftForm.js';
-import { OpenShiftSwitcher } from './OpenShiftSwitcher.js';
 import { noRateRefusal } from './shiftRates.js';
 import { LiveShiftView } from './LiveShiftView.js';
 import { IdleShiftView } from './IdleShiftView.js';
 import { ShiftsHeaderActions, type RecordAction } from './ShiftsHeaderActions.js';
 import { dayFigures } from './businessDayModel.js';
 import {
+  liveShiftState,
   nozzleGroups,
   type PreHandoverTotals,
   type StaffAssignmentInput,
@@ -33,7 +33,9 @@ import { PageFrame } from '../page-frame/index.js';
 import {
   Button,
   DataSection,
+  Dot,
   EmptyState,
+  Icon,
   Skeleton,
   Tabs,
   tabPanelProps,
@@ -586,6 +588,31 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
     }
   };
 
+  const handleToggleAllIdleDus = (running: boolean) => {
+    if (running) {
+      setSkippedDuIds((prev) => {
+        const next = new Set(prev);
+        for (const du of idleDispensers) next.delete(du.id);
+        return next;
+      });
+      return;
+    }
+    setSkippedDuIds((prev) => {
+      const next = new Set(prev);
+      for (const du of idleDispensers) next.add(du.id);
+      return next;
+    });
+    let nextAssignments = staffAssignments;
+    let nextTerminals = terminalAssignments;
+    for (const du of idleDispensers) {
+      const cleared = clearDuFromSetup(du.id, nextAssignments, nextTerminals);
+      nextAssignments = cleared.assignments;
+      nextTerminals = cleared.terminalLinks;
+    }
+    setStaffAssignments(nextAssignments);
+    setTerminalAssignments(nextTerminals);
+  };
+
   const handleTerminalAssignmentChange = (terminalId: string, duId: string) => {
     setTerminalAssignments((prev) => [
       ...prev.filter((t) => t.terminalId !== terminalId),
@@ -953,7 +980,12 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
     : activeShift
       ? mayClose
         ? {
-            label: shiftScreenState === 'closing' ? 'Continue close' : 'Close shift',
+            label:
+              shiftScreenState === 'closing'
+                ? 'Continue close'
+                : activeShifts.length > 1
+                  ? `Close ${activeShift.templateName}`
+                  : 'Close shift',
             icon: 'lock' as const,
             onClick: startClose,
           }
@@ -969,18 +1001,69 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
           }
         : null;
 
-  const tabs: TabItem[] = (
-    [
-      {
-        id: 'today',
-        label: 'Live shift',
-        concept: 'live-shift',
-        badge: activeShift ? 'shift-live' : undefined,
-      },
-      { id: 'business-day', label: 'Business days', concept: 'business-days' },
-      { id: 'history', label: 'History', concept: 'history' },
-    ] satisfies TabItem[]
-  ).filter((tab) => canWorkLiveShift || tab.id !== 'today');
+  const idleDispenserLabels = busyResources
+    ? idleDispensers.map(
+        (du) => dispenserLabel({ duCode: du.code, duName: du.name }) ?? 'Dispenser',
+      )
+    : [];
+  const canOpenIdle =
+    canWorkLiveShift &&
+    !openFormVisible &&
+    !awaitingOpenedShift &&
+    activeShifts.length > 0 &&
+    idleDispenserLabels.length > 0 &&
+    can(principal, 'shifts.open');
+  const idleSummary =
+    idleDispenserLabels.length <= 2
+      ? `${idleDispenserLabels.join(', ')} idle`
+      : `${idleDispenserLabels.length} pumps idle`;
+
+  const isMultiShift = activeShifts.length > 1;
+  const liveShiftTabs: TabItem[] = !canWorkLiveShift
+    ? []
+    : isMultiShift
+      ? activeShifts.map((shift) => {
+          const state = liveShiftState(shift, now, stationSettings.timezone);
+          const duText =
+            Array.isArray(shift.duCodes) && shift.duCodes.length > 0
+              ? shift.duCodes.join(', ')
+              : null;
+          return {
+            id: `shift:${shift.id}`,
+            label: shift.templateName,
+            concept: 'live-shift' as const,
+            badge: (
+              <span className="inline-flex items-center gap-1.5">
+                <Dot size="sm" tone={state === 'shift-past-end' ? 'warning' : 'success'} />
+                {duText && <span className="text-[12px] font-normal text-ink-muted">{duText}</span>}
+              </span>
+            ),
+          };
+        })
+      : [
+          {
+            id: 'today',
+            label: 'Live shift',
+            concept: 'live-shift' as const,
+            badge: activeShift ? 'shift-live' : undefined,
+          },
+        ];
+
+  const tabs: TabItem[] = [
+    ...liveShiftTabs,
+    {
+      id: 'business-day',
+      label: 'Business days',
+      concept: 'business-days',
+      dividerBefore: isMultiShift && canWorkLiveShift,
+    },
+    { id: 'history', label: 'History', concept: 'history' },
+  ];
+
+  const activeTabId =
+    shiftSubTab === 'today' && isMultiShift && activeShift
+      ? `shift:${activeShift.id}`
+      : shiftSubTab;
 
   const historyTab = (
     <ShiftHistoryTab
@@ -1015,13 +1098,37 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
             id={TABS_ID}
             aria-label="Shift views"
             className="no-print"
-            activeId={shiftSubTab}
-            onChange={(id) => setShiftSubTab(id as 'today' | 'business-day' | 'history')}
+            activeId={activeTabId}
+            onChange={(id) => {
+              if (id.startsWith('shift:')) {
+                clearNavIntent();
+                selectShift(id.slice('shift:'.length));
+              } else {
+                setShiftSubTab(id as 'today' | 'business-day' | 'history');
+              }
+            }}
             tabs={tabs}
+            trailing={
+              canOpenIdle ? (
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  leftIcon={<Icon name="plus" size="xs" aria-hidden="true" />}
+                  title={`${idleDispenserLabels.join(', ')} idle`}
+                  onClick={() => {
+                    setBusinessDate(currentBusinessDate);
+                    setShiftSubTab('today');
+                    showOpenForm(true);
+                  }}
+                >
+                  Open shift · {idleSummary}
+                </Button>
+              ) : undefined
+            }
           />
         }
       >
-        <div {...tabPanelProps(TABS_ID, shiftSubTab)}>
+        <div {...tabPanelProps(TABS_ID, activeTabId)}>
           {shiftSubTab === 'business-day' && (
             <BusinessDayTab
               selectedStation={selectedStation}
@@ -1046,32 +1153,6 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
               placeholderHeight={420}
               enabled
             >
-              {!openFormVisible && !awaitingOpenedShift && (
-                <OpenShiftSwitcher
-                  shifts={activeShifts}
-                  selectedId={activeShift?.id ?? null}
-                  idleDispenserLabels={
-                    busyResources
-                      ? idleDispensers.map(
-                          (du) =>
-                            dispenserLabel({ duCode: du.code, duName: du.name }) ?? 'Dispenser',
-                        )
-                      : []
-                  }
-                  onSelect={(id) => {
-                    clearNavIntent();
-                    selectShift(id);
-                  }}
-                  onOpen={
-                    can(principal, 'shifts.open')
-                      ? () => {
-                          setBusinessDate(currentBusinessDate);
-                          showOpenForm(true);
-                        }
-                      : undefined
-                  }
-                />
-              )}
               {activeShift && !openFormVisible && !awaitingOpenedShift ? (
                 <LiveShiftView
                   shift={activeShift}
@@ -1112,6 +1193,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
                     nozzles={data.nozzles}
                     terminals={data.terminals}
                     busyResources={busyResources}
+                    activeShifts={activeShifts}
                     terminalAssignments={terminalAssignments}
                     onTerminalAssignmentChange={handleTerminalAssignmentChange}
                     onToggleTerminal={handleToggleTerminal}
@@ -1123,6 +1205,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
                     onOpeningFloatChange={handleOpeningFloatChange}
                     skippedDuIds={skippedDuIds}
                     onToggleDuRunning={handleToggleDuRunning}
+                    onToggleAllIdleDus={handleToggleAllIdleDus}
                     initialReadings={initialReadings}
                     onInitialReadingChange={handleInitialReadingChange}
                     isOpening={isOpening}

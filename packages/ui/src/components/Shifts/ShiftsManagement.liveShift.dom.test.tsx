@@ -297,13 +297,14 @@ describe('concurrent Shifts', () => {
       busyResources: { duIds: { du1: owner }, attendantIds: { u1: owner }, terminalIds: {} },
     });
     expect(screen.getByTestId('live-shift-bar')).toBeDefined();
-    expect(screen.queryByRole('group', { name: 'Open shifts' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /idle — Open shift/ })).toBeNull();
+    expect(screen.getByRole('tab', { name: /Live shift/ })).toBeDefined();
+    expect(screen.queryByRole('button', { name: /Open shift ·/ })).toBeNull();
   });
 
-  it('switches the live board and close route to the selected Shift', () => {
+  it('switches the live board and close route via the top shift tabs', () => {
+    const morning = { ...first, templateName: 'Morning' };
     renderPage({
-      activeShifts: [first, second],
+      activeShifts: [morning, second],
       dispensers,
       busyResources: {
         duIds: { du1: owner, du2: { shiftId: second.id, shiftLabel: '20261014-2' } },
@@ -311,14 +312,15 @@ describe('concurrent Shifts', () => {
         terminalIds: {},
       },
     });
-    const switcher = within(screen.getByRole('group', { name: 'Open shifts' }));
-    const next = switcher.getByRole('button', { name: '20261014-2 · DU2' });
+    expect(screen.getByRole('button', { name: 'Close Morning' })).toBeDefined();
+    const tablist = within(screen.getByRole('tablist', { name: 'Shift views' }));
+    const next = tablist.getByRole('tab', { name: /Evening.*DU2/ });
     fireEvent.click(next);
-    expect(next.getAttribute('aria-pressed')).toBe('true');
+    expect(next.getAttribute('aria-selected')).toBe('true');
     const readings = within(screen.getByRole('table', { name: 'Nozzle readings' }));
     expect(readings.getByText('DU2 · Suresh')).toBeDefined();
     expect(readings.queryByText('DU1 · Ravi')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Close shift' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close Evening' }));
     expect(screen.queryByText('This shift is not open')).toBeNull();
   });
 
@@ -394,8 +396,12 @@ describe('concurrent Shifts', () => {
         terminalIds: { pos1: owner },
       },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'DU2 idle — Open shift' }));
-    expect(screen.getByText('In Shift 20261014-1')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Open shift · DU2 idle' }));
+    const busyStrip = within(
+      screen.getByRole('region', { name: 'Already running in another shift' }),
+    );
+    expect(busyStrip.getByText('DU1')).toBeDefined();
+    expect(busyStrip.getByText(/Evening \(20261014-1\)/)).toBeDefined();
     const attendant = screen.getByLabelText('Attendant');
     expect(
       (

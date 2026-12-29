@@ -28,6 +28,8 @@ export interface TabItem {
   /** Count pill fill on the active tab (default `brand`). */
   tone?: TabTone;
   disabled?: boolean;
+  /** Render a subtle vertical divider before this tab to separate tab groups. */
+  dividerBefore?: boolean;
 }
 
 export interface TabsProps {
@@ -41,6 +43,8 @@ export interface TabsProps {
   onChange: (id: string) => void;
   'aria-label': string;
   className?: string;
+  /** Optional non-tab action rendered beside the tab list on the same bar. */
+  trailing?: React.ReactNode;
 }
 
 /** Active count pill: a solid tone fill with its paired `text-on-*`. */
@@ -111,6 +115,7 @@ export const Tabs: React.FC<TabsProps> = ({
   activeId,
   onChange,
   className,
+  trailing,
   'aria-label': ariaLabel,
 }) => {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -173,7 +178,7 @@ export const Tabs: React.FC<TabsProps> = ({
     requestAnimationFrame(() => refs.current[target.id]?.focus());
   };
 
-  return (
+  const tabList = (
     <div
       ref={listRef}
       role="tablist"
@@ -183,66 +188,87 @@ export const Tabs: React.FC<TabsProps> = ({
       data-overflow-end={overflow.end || undefined}
       className={cn(
         'flex gap-0.5 overflow-x-auto overflow-y-hidden [scrollbar-width:none]',
-        'shadow-[inset_0_-1px_0_var(--border-soft)]',
+        trailing ? 'min-w-0 flex-1' : 'shadow-[inset_0_-1px_0_var(--border-soft)]',
         FADE[overflow.start ? (overflow.end ? 'both' : 'start') : overflow.end ? 'end' : 'none'],
-        className,
+        !trailing && className,
       )}
     >
       {tabs.map((tab) => {
         const active = tab.id === activeId;
         return (
-          <button
-            key={tab.id}
-            ref={(el) => {
-              refs.current[tab.id] = el;
-            }}
-            type="button"
-            role="tab"
-            id={barId ? tabId(barId, tab.id) : undefined}
-            aria-controls={barId ? panelId(barId, tab.id) : undefined}
-            aria-selected={active}
-            tabIndex={active ? 0 : -1}
-            disabled={tab.disabled}
-            onClick={() => !tab.disabled && !active && onChange(tab.id)}
-            className={cn(
-              'group inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-[13px] transition-colors',
-              'focus-visible:rounded-t focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand',
-              'disabled:cursor-not-allowed disabled:text-ink-faint',
-              active
-                ? 'border-brand font-semibold text-ink-strong'
-                : 'border-transparent font-medium text-ink-muted hover:text-ink-strong',
-            )}
-          >
-            {hasIcon(tab) && (
+          <React.Fragment key={tab.id}>
+            {tab.dividerBefore && (
               <span
-                data-tab-icon=""
                 aria-hidden="true"
-                className={cn(
-                  'inline-flex items-center [&_svg]:size-3.5',
-                  active ? 'text-brand' : 'text-ink-faint',
-                )}
-              >
-                {tab.concept && <ConceptIcon concept={tab.concept} size="xs" />}
-              </span>
+                className="mx-1 h-4 shrink-0 self-center border-l border-border-soft"
+              />
             )}
-            <span data-tab-label="">{tab.label}</span>
-            {typeof tab.badge === 'number' ? (
-              <span
-                className={cn(
-                  'inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-chip px-1.5 font-mono text-[12px] font-medium leading-none',
-                  active ? COUNT_ACTIVE[tab.tone ?? 'brand'] : 'bg-surface-alt text-ink-muted',
-                )}
-              >
-                {tab.badge}
-              </span>
-            ) : isStatus(tab.badge) ? (
-              <StatusChip size="xs" status={tab.badge} />
-            ) : (
-              (tab.badge ?? null)
-            )}
-          </button>
+            <button
+              ref={(el) => {
+                refs.current[tab.id] = el;
+              }}
+              type="button"
+              role="tab"
+              id={barId ? tabId(barId, tab.id) : undefined}
+              aria-controls={barId ? panelId(barId, tab.id) : undefined}
+              aria-selected={active}
+              tabIndex={active ? 0 : -1}
+              disabled={tab.disabled}
+              onClick={() => !tab.disabled && !active && onChange(tab.id)}
+              className={cn(
+                'group inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-[13px] transition-colors',
+                'focus-visible:rounded-t focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand',
+                'disabled:cursor-not-allowed disabled:text-ink-faint',
+                active
+                  ? 'border-brand font-semibold text-ink-strong'
+                  : 'border-transparent font-medium text-ink-muted hover:text-ink-strong',
+              )}
+            >
+              {hasIcon(tab) && (
+                <span
+                  data-tab-icon=""
+                  aria-hidden="true"
+                  className={cn(
+                    'inline-flex items-center [&_svg]:size-3.5',
+                    active ? 'text-brand' : 'text-ink-faint',
+                  )}
+                >
+                  {tab.concept && <ConceptIcon concept={tab.concept} size="xs" />}
+                </span>
+              )}
+              <span data-tab-label="">{tab.label}</span>
+              {typeof tab.badge === 'number' ? (
+                <span
+                  className={cn(
+                    'inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-chip px-1.5 font-mono text-[12px] font-medium leading-none',
+                    active ? COUNT_ACTIVE[tab.tone ?? 'brand'] : 'bg-surface-alt text-ink-muted',
+                  )}
+                >
+                  {tab.badge}
+                </span>
+              ) : isStatus(tab.badge) ? (
+                <StatusChip size="xs" status={tab.badge} />
+              ) : (
+                (tab.badge ?? null)
+              )}
+            </button>
+          </React.Fragment>
         );
       })}
+    </div>
+  );
+
+  if (!trailing) return tabList;
+
+  return (
+    <div
+      className={cn(
+        'flex items-center gap-2 shadow-[inset_0_-1px_0_var(--border-soft)]',
+        className,
+      )}
+    >
+      {tabList}
+      <div className="flex shrink-0 items-center pb-1">{trailing}</div>
     </div>
   );
 };
