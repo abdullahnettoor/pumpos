@@ -386,7 +386,19 @@ warnings.
 
 ## Database migrations
 
-Never run on deploy. Trigger manually: **Actions → DB migrate → Run workflow**,
-choose `dev` or `prod`. Needs `DEV_DIRECT_DATABASE_URL` /
-`PROD_DIRECT_DATABASE_URL` secrets. Flow for a schema change: generate + commit
-migration → migrate `dev` → verify → migrate `prod` → then release.
+On a release (`dev → main`), [`release.yml`](.github/workflows/release.yml) checks
+whether `packages/db/migrations/` changed since the previous `vX.Y.Z` tag:
+
+- **No migration files changed:** skips the DB dry-run and goes straight to
+  production release approval.
+- **Migration files changed:** runs a read-only `db:status` dry-run against
+  production and posts any pending SQL into the workflow's Job Summary.
+  - If **0 migrations are pending** (for example, you already ran them
+    manually), `Migrate prod DB` is skipped.
+  - If **migrations are pending**, [`migrate.yml`](.github/workflows/migrate.yml)
+    pauses on the `production` environment approval gate and applies them
+    **before** tagging and deploying.
+
+You can still trigger migrations manually at any time via **Actions → DB
+migrate → Run workflow** (`dev` or `prod`, with optional `dry_run`). Needs
+`DEV_DIRECT_DATABASE_URL` / `PROD_DIRECT_DATABASE_URL` secrets.

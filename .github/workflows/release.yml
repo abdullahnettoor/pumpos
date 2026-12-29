@@ -11,8 +11,12 @@ name: Release
 # since that tag select the next version. Package/Tauri manifests are stamped in
 # the release workspace, so release-only commits never pollute main or dev.
 #
-# Database migrations stay manual and deliberate (Actions -> "DB migrate" ->
-# prod). Run them BEFORE merging a release that depends on new schema.
+# Database migrations: if packages/db/migrations changed since the previous
+# release tag, a read-only dry-run inspects prod and posts any pending SQL to
+# the job summary. When migrations are pending, an approval-gated migrate-prod
+# job applies them BEFORE tagging and deploying. If no migration files changed
+# (or they were already applied manually via Actions -> "DB migrate" -> prod),
+# both jobs are skipped.
 
 on:
   push:
@@ -34,6 +38,8 @@ jobs:
   validate:
     name: Validate dev promotion
     runs-on: ubuntu-latest
+    outputs:
+      migrations_changed: ${{ steps.migrations.outputs.changed }}
     steps:
       - name: Require a merged dev to main PR
         env:
@@ -47,9 +53,110 @@ jobs:
             exit 1
           fi
 
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check for incoming database migrations
+        id: migrations
+        run: |
+          existing="$(git tag --points-at HEAD --list 'v*.*.*' --sort=-version:refname | head -n 1)"
+          if [ -n "$existing" ]; then
+            previous="$(git describe --tags --abbrev=0 --match 'v*.*.*' "$existing^" 2>/dev/null || true)"
+          else
+            previous="$(git describe --tags --abbrev=0 --match 'v*.*.*' 2>/dev/null || true)"
+          fi
+
+          if [ -z "$previous" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::No previous release tag found — running prod DB migration dry-run."
+          elif git diff --quiet "$previous"..HEAD -- packages/db/migrations; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No migration files changed since $previous — skipping prod DB dry-run."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Migration files changed since $previous — running prod DB migration dry-run."
+          fi
+
+  # Runs only when packages/db/migrations changed since the previous release tag.
+  # Read-only: compares the journal against prod's drizzle.__drizzle_migrations
+  # and posts any pending SQL to the job summary so the reviewer can inspect it
+  # before approving migrate-prod. If migrations were already applied manually,
+  # pendingCount is 0 and migrate-prod is skipped.
+  db-dry-run:
+    name: DB migration dry-run
+    needs: validate
+    if: needs.validate.outputs.migrations_changed == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      has_pending: ${{ steps.status.outputs.has_pending }}
+      pending_count: ${{ steps.status.outputs.pending_count }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Check pending prod migrations
+        id: status
+        working-directory: packages/db
+        env:
+          DIRECT_DATABASE_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}
+        run: |
+          npm run db:status
+          status_json="$(node scripts/migration-status.mjs --json)"
+          pending_count="$(echo "$status_json" | node -p 'JSON.parse(require("fs").readFileSync(0,"utf8")).pendingCount')"
+          echo "pending_count=$pending_count" >> "$GITHUB_OUTPUT"
+
+          if [ "$pending_count" -gt 0 ]; then
+            echo "has_pending=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "## Pending production database migrations ($pending_count)"
+              echo ""
+              echo "Review the SQL below before approving **Migrate prod DB**."
+              echo ""
+            } >> "$GITHUB_STEP_SUMMARY"
+
+            echo "$status_json" | node -e '
+              const fs = require("node:fs");
+              const data = JSON.parse(fs.readFileSync(0, "utf8"));
+              for (const m of data.pending) {
+                const sql = fs.readFileSync(`migrations/${m.tag}.sql`, "utf8").trim();
+                console.log(`### \`${m.tag}\`\n`);
+                console.log("```sql");
+                console.log(sql);
+                console.log("```\n");
+              }
+            ' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "has_pending=false" >> "$GITHUB_OUTPUT"
+            echo "## Production database migrations: up to date (0 pending)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # Approval-gated prod migration, called only when db-dry-run found pending
+  # migrations. Runs BEFORE tagging and deploying so the schema is ready before
+  # the new API Worker serves traffic, and a failed or rejected migration never
+  # leaves an orphan tag or draft release.
+  migrate-prod:
+    name: Migrate prod DB
+    needs: [validate, db-dry-run]
+    if: needs.db-dry-run.outputs.has_pending == 'true'
+    uses: ./.github/workflows/migrate.yml
+    secrets: inherit
+    with:
+      target: prod
+      dry_run: false
+      require_latest_main: true
+
   approve:
     name: Approve production release
-    needs: validate
+    needs: [validate, db-dry-run, migrate-prod]
+    if: |
+      always() &&
+      needs.validate.result == 'success' &&
+      (needs.db-dry-run.result == 'success' || needs.db-dry-run.result == 'skipped') &&
+      (needs.migrate-prod.result == 'success' || needs.migrate-prod.result == 'skipped')
     runs-on: ubuntu-latest
     environment: production
     steps:
