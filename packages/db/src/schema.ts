@@ -347,11 +347,36 @@ export const shifts = pgTable(
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (t) => ({
-    oneOpenPerStation: uniqueIndex('shifts_station_open_uniq')
-      .on(t.organizationId, t.stationId)
-      .where(sql`${t.status} = 'OPEN'`),
     // A Business Day's Shifts (Insights shift performance, day rollups).
     businessDayIdx: index('shifts_business_day_idx').on(t.businessDayId),
+  }),
+);
+
+export const openShiftLocks = pgTable(
+  'open_shift_locks',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    organizationId: uuid('organization_id')
+      .references(() => organizations.id)
+      .notNull(),
+    stationId: uuid('station_id')
+      .references(() => stations.id)
+      .notNull(),
+    shiftId: uuid('shift_id')
+      .references(() => shifts.id, { onDelete: 'cascade' })
+      .notNull(),
+    resourceType: varchar('resource_type', { length: 16 }).notNull(), // 'DU' | 'ATTENDANT' | 'TERMINAL'
+    resourceId: uuid('resource_id').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => ({
+    resourceUniq: uniqueIndex('open_shift_locks_resource_uniq').on(
+      t.organizationId,
+      t.stationId,
+      t.resourceType,
+      t.resourceId,
+    ),
+    shiftIdx: index('open_shift_locks_shift_idx').on(t.shiftId),
   }),
 );
 

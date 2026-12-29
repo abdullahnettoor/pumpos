@@ -36,6 +36,20 @@
       "when": 1798025291996,
       "tag": "0004_handover_expenses_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798547813053,
+      "tag": "0005_add_open_shift_locks",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798547813661,
+      "tag": "0006_open_shift_locks_rls_and_backfill",
+      "breakpoints": true
     }
   ]
 }
