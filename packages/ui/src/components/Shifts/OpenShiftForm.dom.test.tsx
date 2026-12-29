@@ -499,6 +499,15 @@ describe('OpenShiftForm', () => {
       expect(shared.getByText(/POS C/)).toBeDefined();
     });
 
+    it('moves the shift-wide POS guidance into an info tip', () => {
+      renderForm(assignmentProps());
+      const shared = within(screen.getByRole('group', { name: /Shift-wide/i }));
+
+      expect(shared.queryByText(/Not tied to a pump/i)).toBeNull();
+      fireEvent.click(shared.getByRole('button', { name: 'About shift-wide POS' }));
+      expect(screen.getByRole('tooltip').textContent).toMatch(/Not tied to a pump/i);
+    });
+
     it('omits the shift-wide panel entirely when every POS is on a dispenser', () => {
       renderForm(
         assignmentProps({

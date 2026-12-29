@@ -16,6 +16,8 @@ import { cn } from '../lib/cn.js';
 
 export interface PanelProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
   title?: ReactNode;
+  /** Inline element immediately beside the title (e.g. an `InfoTip`). */
+  titleAddon?: ReactNode;
   /** Small leading icon next to the title. */
   icon?: ReactNode;
   /** Right-aligned header slot (chip, count). Non-interactive when collapsible. */
@@ -34,6 +36,7 @@ export const Panel = forwardRef<HTMLDivElement, PanelProps>(function Panel(
   {
     className,
     title,
+    titleAddon,
     icon,
     action,
     footer,
@@ -46,7 +49,7 @@ export const Panel = forwardRef<HTMLDivElement, PanelProps>(function Panel(
   ref,
 ) {
   const [open, setOpen] = useState(!defaultCollapsed);
-  const hasHeader = title != null || action != null || icon != null;
+  const hasHeader = title != null || titleAddon != null || action != null || icon != null;
   const showBody = !collapsible || open;
 
   const headerInner = (
@@ -65,6 +68,7 @@ export const Panel = forwardRef<HTMLDivElement, PanelProps>(function Panel(
             {title}
           </span>
         )}
+        {titleAddon}
       </div>
       <div className="flex flex-shrink-0 items-center gap-1.5">
         {action}

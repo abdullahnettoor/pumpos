@@ -758,11 +758,17 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
         )}
 
         {sharedTerminals.length > 0 && (
-          <Panel title="Shift-wide POS" role="group" aria-label="Shift-wide POS">
-            <p className={sectionNote}>
-              Not tied to a pump. Any attendant can declare these at handover — attach one to a
-              dispenser above if only that pump uses it.
-            </p>
+          <Panel
+            title="Shift-wide POS"
+            titleAddon={
+              <InfoTip label="About shift-wide POS" placement="bottom">
+                Not tied to a pump. Any attendant can declare these at handover — attach one to a
+                dispenser above if only that pump uses it.
+              </InfoTip>
+            }
+            role="group"
+            aria-label="Shift-wide POS"
+          >
             <div className="flex flex-wrap gap-1.5">
               {sharedTerminals.map((term: TerminalOption) => {
                 const owner = busyResources?.terminalIds[term.id];
