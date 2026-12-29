@@ -25,8 +25,7 @@ export function useOpenShiftLabel(stationId: string | null | undefined): string 
 
 export function useOpenShiftIndicator(stationId: string | null | undefined) {
   const { data } = useShiftStatus(stationId, { lite: true });
-  const activeShifts: OpenShiftIdentity[] =
-    data?.activeShifts ?? (data?.activeShift ? [data.activeShift] : []);
+  const activeShifts: OpenShiftIdentity[] = data?.activeShifts ?? [];
   const activeShift = activeShifts.length === 1 ? activeShifts[0] : null;
   const businessDate: string | null = activeShift?.businessDate ?? null;
   const shiftSequence: number | null = activeShift?.shiftSequence ?? null;

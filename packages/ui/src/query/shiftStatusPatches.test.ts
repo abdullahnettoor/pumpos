@@ -212,7 +212,7 @@ describe('applying shift-board patches through the client', () => {
 
     patchShiftStatusWithCustomerSale(qc, 'station-1', entry, labels);
     const ravi = () =>
-      qc.getQueryData<ReturnType<typeof cachedStatus>>(key)!.activeShift.staffAssignments[0];
+      qc.getQueryData<ReturnType<typeof cachedStatus>>(key)!.activeShifts[0].staffAssignments[0];
     expect(ravi().creditSales).toEqual([expect.objectContaining({ id: 'ct-9', amount: 1000 })]);
 
     patchShiftStatusWithoutCustomerSale(qc, 'station-1', 'shift-1', 'ct-9');

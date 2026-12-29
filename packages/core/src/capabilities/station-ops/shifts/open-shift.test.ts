@@ -53,13 +53,6 @@ class ShiftRepo implements ShiftRepository {
     if (i >= 0) this.rows[i] = s;
     else this.rows.push(s);
   }
-  async findOpenByStation(orgId: string, stationId: string) {
-    return (
-      this.rows.find(
-        (r) => r.organizationId === orgId && r.stationId === stationId && r.status === 'OPEN',
-      ) ?? null
-    );
-  }
   async listOpenByStation(orgId: string, stationId: string) {
     return this.rows.filter(
       (r) => r.organizationId === orgId && r.stationId === stationId && r.status === 'OPEN',

@@ -37,7 +37,7 @@ const base = { templates: [], timeZone: TZ, dayStartsAt: '06:00', summary: null 
 
 describe('deriveForecourt live', () => {
   it('Pending before the scheduled end; recorded DUs sort last', () => {
-    const m = deriveForecourt({ ...base, status: { activeShift: shift() }, now: ist('17:12') });
+    const m = deriveForecourt({ ...base, status: { activeShifts: [shift()] }, now: ist('17:12') });
     if (m.kind !== 'live') throw new Error('expected live');
     expect(m.pastEnd).toBe(false);
     expect(m.elapsed).toBe('3h 12m');
@@ -56,27 +56,29 @@ describe('deriveForecourt live', () => {
     const m = deriveForecourt({
       ...base,
       status: {
-        activeShift: shift({
-          staffAssignments: [
-            {
-              id: 'a1',
-              userId: 'u1',
-              duId: 'd1',
-              duCode: 'DU-1',
-              duName: 'Dispenser 1',
-              userName: 'Ravi',
-              openingFloat: 2000,
-            },
-            {
-              id: 'a2',
-              userId: 'u2',
-              duId: 'd2',
-              duName: 'Dispenser 2',
-              userName: 'Sita',
-              openingFloat: 2000,
-            },
-          ],
-        }),
+        activeShifts: [
+          shift({
+            staffAssignments: [
+              {
+                id: 'a1',
+                userId: 'u1',
+                duId: 'd1',
+                duCode: 'DU-1',
+                duName: 'Dispenser 1',
+                userName: 'Ravi',
+                openingFloat: 2000,
+              },
+              {
+                id: 'a2',
+                userId: 'u2',
+                duId: 'd2',
+                duName: 'Dispenser 2',
+                userName: 'Sita',
+                openingFloat: 2000,
+              },
+            ],
+          }),
+        ],
       },
       now: ist('17:12'),
     });
@@ -85,7 +87,7 @@ describe('deriveForecourt live', () => {
   });
 
   it('Handover due once past the scheduled end', () => {
-    const m = deriveForecourt({ ...base, status: { activeShift: shift() }, now: ist('22:20') });
+    const m = deriveForecourt({ ...base, status: { activeShifts: [shift()] }, now: ist('22:20') });
     if (m.kind !== 'live') throw new Error('expected live');
     expect(m.pastEnd).toBe(true);
     expect(m.dus.filter((d) => d.status === 'due')).toHaveLength(2);
@@ -101,7 +103,7 @@ describe('deriveForecourt idle', () => {
     const m = deriveForecourt({
       ...base,
       templates,
-      status: { activeShift: null },
+      status: { activeShifts: [] },
       summary: {
         lastShift: { id: 's1', templateName: 'Shift 1' },
         lastShiftSummary: {
@@ -131,7 +133,7 @@ describe('deriveForecourt idle', () => {
     const m = deriveForecourt({
       ...base,
       templates,
-      status: { activeShift: null },
+      status: { activeShifts: [] },
       now: ist('06:20'),
     });
     expect(m).toMatchObject({
@@ -147,7 +149,7 @@ describe('deriveForecourt idle', () => {
         { id: 'n', name: 'Night', startTime: '00:00', endTime: '06:00', isActive: true },
         { id: 'm', name: 'Morning', startTime: '06:00', endTime: '14:00', isActive: true },
       ],
-      status: { activeShift: null },
+      status: { activeShifts: [] },
       now: ist('06:20'),
     });
     expect(m).toMatchObject({ kind: 'none', hint: 'Shift 1 is scheduled from 6:00 am.' });
@@ -156,7 +158,7 @@ describe('deriveForecourt idle', () => {
     const m = deriveForecourt({
       ...base,
       templates,
-      status: { activeShift: null },
+      status: { activeShifts: [] },
       summary: {
         today: {
           shifts: [
@@ -184,7 +186,7 @@ describe('carry-over shift date tag', () => {
     const m = deriveForecourt({
       ...base,
       businessDate: '2026-10-14',
-      status: { activeShift: shift({ businessDate, shiftSequence: 3, ...over }) },
+      status: { activeShifts: [shift({ businessDate, shiftSequence: 3, ...over })] },
       now: ist('17:12'),
     });
     if (m.kind !== 'live') throw new Error('expected live');

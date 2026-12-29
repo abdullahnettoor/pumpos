@@ -121,13 +121,13 @@ describe('GET /shifts/status full-mode statement budget (#230)', () => {
 
     // The payload keeps its full-mode shape.
     expect(body.data.businessDay.id).toBe('bd-1');
-    expect(body.data.activeShift).toMatchObject({
+    expect(body.data.activeShifts[0]).toMatchObject({
       id: 'sh-open',
       templateName: 'Morning',
       businessDate: '2026-03-15',
       openedByName: 'Owner',
     });
-    expect(body.data.activeShift.reconciliation).toMatchObject({ cashSales: 0 });
+    expect(body.data.activeShifts[0].reconciliation).toMatchObject({ cashSales: 0 });
     expect(body.data.lastShift).toMatchObject({ id: 'sh-last', templateName: 'Night' });
     expect(body.data.lastShiftSummary).toMatchObject({ shiftId: 'sh-last' });
     expect(body.data.recentClosedShifts).toHaveLength(1);
@@ -148,7 +148,7 @@ describe('GET /shifts/status full-mode statement budget (#230)', () => {
     const body = (await res.json()) as any;
 
     expect(counter).toEqual({ selects: 1, executes: 2 });
-    expect(body.data.activeShift).toBeNull();
-    expect(body.data.readings).toEqual([]);
+    expect(body.data.activeShifts).toEqual([]);
+    expect(body.data).not.toHaveProperty('readings');
   });
 });

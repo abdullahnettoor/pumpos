@@ -27,7 +27,6 @@ describe('Quick entry Product sale', () => {
   it.each([1, 2])('records on the chosen Shift with %i open Shift(s)', async (count) => {
     const qc = createTestQueryClient();
     qc.setQueryData(queryKeys.shiftStatus(station.id, true), {
-      activeShift: shifts[0],
       activeShifts: shifts.slice(0, count),
       busyResources: { attendantIds: { 'seller-1': { shiftId: 'shift-1' } } },
     });

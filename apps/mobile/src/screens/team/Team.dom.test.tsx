@@ -119,7 +119,9 @@ beforeEach(() => {
   vi.spyOn(ui.CloudShiftService.prototype, 'getShiftStatus').mockImplementation(
     async () =>
       ({
-        activeShift: { staffAssignments: onShiftUserIds.map((userId) => ({ userId, duId: 'd' })) },
+        activeShifts: [
+          { staffAssignments: onShiftUserIds.map((userId) => ({ userId, duId: 'd' })) },
+        ],
       }) as any,
   );
   vi.spyOn(ui.CloudAccessService.prototype, 'getAccess').mockImplementation(

@@ -567,21 +567,6 @@ export class DrizzleShiftRepository implements ShiftRepository {
         },
       });
   }
-  async findOpenByStation(organizationId: string, stationId: string): Promise<Shift | null> {
-    const [r] = await this.db
-      .select(shiftColumns)
-      .from(schema.shifts)
-      .where(
-        and(
-          eq(schema.shifts.organizationId, organizationId),
-          eq(schema.shifts.stationId, stationId),
-          eq(schema.shifts.status, 'OPEN'),
-        ),
-      )
-      .orderBy(schema.shifts.openedAt, schema.shifts.id)
-      .limit(1);
-    return r ? toShiftEntity(r) : null;
-  }
   async listOpenByStation(organizationId: string, stationId: string): Promise<Shift[]> {
     const rows = await this.db
       .select(shiftColumns)

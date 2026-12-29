@@ -98,7 +98,7 @@ const activeShift = {
 const seed = (shift: unknown, lastShiftId = 'sh-0', overrides: Record<string, unknown> = {}) => {
   const client = createTestQueryClient();
   client.setQueryData(queryKeys.shiftStatus('st-1', false), {
-    activeShift: shift,
+    activeShifts: shift ? [shift] : [],
     lastShift: shift
       ? null
       : {
@@ -431,7 +431,7 @@ describe('opening a shift (#533 review)', () => {
     openShift
       .mockRejectedValueOnce(Object.assign(new Error('Network down'), { status: undefined }))
       .mockResolvedValueOnce({ shift: { id: 'sh-new' } });
-    getShiftStatus.mockResolvedValue({ activeShift: null, templates: [] });
+    getShiftStatus.mockResolvedValue({ activeShifts: [], templates: [] });
     mount('Manager', null);
     fireEvent.click(screen.getByRole('button', { name: /Open shift/ }));
     assignIdleDispenser();
@@ -452,7 +452,7 @@ describe('opening a shift (#533 review)', () => {
     openShift
       .mockRejectedValueOnce(Object.assign(new Error('Network down'), { status: undefined }))
       .mockResolvedValueOnce({ shift: { id: 'sh-new' } });
-    getShiftStatus.mockResolvedValue({ activeShift: null, templates: [] });
+    getShiftStatus.mockResolvedValue({ activeShifts: [], templates: [] });
     mount('Manager', null);
     fireEvent.click(screen.getByRole('button', { name: /Open shift/ }));
     assignIdleDispenser();
@@ -695,7 +695,7 @@ describe('Close shift page (#534)', () => {
         snapshot: { expectedDrawerCash: 3000, closingCash: 0, cashVariance: -3000 },
       });
     getShiftStatus.mockResolvedValue({
-      activeShift: null,
+      activeShifts: [],
       lastShift: { id: 'sh-1', templateName: 'Evening', businessDate: '2026-10-14' },
       templates: [],
     });

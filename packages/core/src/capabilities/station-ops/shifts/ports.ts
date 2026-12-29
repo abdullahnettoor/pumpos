@@ -50,7 +50,6 @@ export interface ShiftAssignmentReader {
 export interface ShiftRepository extends Repository<Shift> {
   /** Discovery read before Station -> Business Day -> Shift locks are acquired. */
   findByIdWithoutLock(id: string): Promise<Shift | null>;
-  findOpenByStation(organizationId: string, stationId: string): Promise<Shift | null>;
   /** All open shifts, ordered by openedAt then id, ascending. */
   listOpenByStation(organizationId: string, stationId: string): Promise<Shift[]>;
   addStaffAssignments(shiftId: string, assignments: StaffAssignmentInput[]): Promise<void>;

@@ -105,24 +105,24 @@ describe('GET /status?lite=true query-count regression', () => {
     expect(counter.executes).toBe(1);
 
     // Attribution context is present…
-    expect(body.data.activeShift.id).toBe('sh-open');
-    expect(body.data.activeShift.templateName).toBe('Morning');
-    expect(body.data.activeShift.businessDate).toBe('2026-03-15');
+    expect(body.data.activeShifts[0].id).toBe('sh-open');
+    expect(body.data.activeShifts[0].templateName).toBe('Morning');
+    expect(body.data.activeShifts[0].businessDate).toBe('2026-03-15');
     // …including the fields the status-bar open-shift indicator derives its
     // label + elapsed time from (business date, sequence, opened-at). See
     // useOpenShiftLabel / #265.
-    expect(body.data.activeShift.shiftSequence).toBe(2);
-    expect(body.data.activeShift.openedAt).toBe('2026-03-15T06:00:00.000Z');
+    expect(body.data.activeShifts[0].shiftSequence).toBe(2);
+    expect(body.data.activeShifts[0].openedAt).toBe('2026-03-15T06:00:00.000Z');
     expect(body.data.businessDay.id).toBe('bd-1');
     expect(body.data.recentClosedShifts).toHaveLength(1);
     expect(body.data.recentClosedShifts[0].templateName).toBe('Night');
 
     // …and the heavy enrichment is not.
-    expect(body.data.activeShift.nozzleReadings).toBeUndefined();
-    expect(body.data.activeShift.handovers).toBeUndefined();
-    expect(body.data.activeShift.reconciliation).toBeUndefined();
+    expect(body.data.activeShifts[0].nozzleReadings).toBeUndefined();
+    expect(body.data.activeShifts[0].handovers).toBeUndefined();
+    expect(body.data.activeShifts[0].reconciliation).toBeUndefined();
     expect(body.data.lastShiftSummary).toBeNull();
-    expect(body.data.readings).toEqual([]);
+    expect(body.data).not.toHaveProperty('readings');
   });
 
   it('handles no open shift with the same constant work', async () => {
@@ -135,8 +135,8 @@ describe('GET /status?lite=true query-count regression', () => {
     const body = (await res.json()) as any;
     expect(counter.selects).toBe(1);
     expect(counter.executes).toBe(1);
-    expect(body.data.activeShift).toBeNull();
-    expect(body.data.shift).toBeNull();
+    expect(body.data.activeShifts).toEqual([]);
+    expect(body.data).not.toHaveProperty('shift');
     expect(body.data.recentClosedShifts).toHaveLength(1);
   });
 });

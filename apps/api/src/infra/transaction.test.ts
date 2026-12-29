@@ -188,9 +188,6 @@ class ShiftRepo implements ShiftRepository {
     return shift;
   }
   async save() {}
-  async findOpenByStation() {
-    return shift;
-  }
   async addStaffAssignments() {}
   async addTerminalLinks() {}
 }

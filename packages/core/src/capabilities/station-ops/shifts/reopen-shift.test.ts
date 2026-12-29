@@ -18,8 +18,7 @@ import { withRepositoryShiftWriteGate } from './__tests__/repository-shift-write
 
 class ShiftRepo implements ShiftRepository {
   async listOpenByStation() {
-    const open = await this.findOpenByStation();
-    return open ? [open] : [];
+    return this.openShift ? [this.openShift] : [];
   }
   saved: Shift | null = null;
   hasNewerShiftForDus = async () => false;
@@ -42,9 +41,6 @@ class ShiftRepo implements ShiftRepository {
 
   async save(shift: Shift) {
     this.saved = shift;
-  }
-  async findOpenByStation() {
-    return this.openShift;
   }
   async addStaffAssignments() {}
   async addTerminalLinks() {}

@@ -40,12 +40,12 @@ function setup(fail = false) {
     queryClient.setQueryData(queryKeys.tanks('st-1'), [{}, {}, { isActive: false }]);
     queryClient.setQueryData(queryKeys.dispensers('st-1'), [{}, {}, {}, {}]);
     queryClient.setQueryData(queryKeys.shiftStatus('st-1', true), {
-      shift: { templateName: 'Morning', openedAt: '2026-10-15T00:30:00.000Z' },
+      activeShifts: [{ templateName: 'Morning', openedAt: '2026-10-15T00:30:00.000Z' }],
     });
   }
   queryClient.setQueryData(queryKeys.tanks('st-2'), []);
   queryClient.setQueryData(queryKeys.dispensers('st-2'), []);
-  queryClient.setQueryData(queryKeys.shiftStatus('st-2', true), { shift: null });
+  queryClient.setQueryData(queryKeys.shiftStatus('st-2', true), { activeShifts: [] });
   const onStationChange = vi.fn();
   const onConfigure = vi.fn();
   renderWithProviders(

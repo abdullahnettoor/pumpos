@@ -20,13 +20,15 @@ const users = [
   { id: 'u4', fullName: 'Old Hand', status: 'INACTIVE' },
 ];
 const shiftStatus = {
-  activeShift: {
-    staffAssignments: [
-      { userName: 'Ramesh K', duName: 'DU1' },
-      { userName: 'Sajid P', duName: 'DU2' },
-      { userName: 'Ramesh K', duName: 'DU3' },
-    ],
-  },
+  activeShifts: [
+    {
+      staffAssignments: [
+        { userName: 'Ramesh K', duName: 'DU1' },
+        { userName: 'Sajid P', duName: 'DU2' },
+        { userName: 'Ramesh K', duName: 'DU3' },
+      ],
+    },
+  ],
 };
 
 const mine = vi.hoisted(() => ({ assignment: null as unknown }));

@@ -12,6 +12,14 @@ export interface BusyShiftOwner {
   shiftLabel: string;
 }
 
+/** The compact open-Shift row from GET /shifts/dashboard-summary. */
+export interface DashboardOpenShift extends OpenShiftIdentity {
+  businessDayId: string;
+  openedByName: string;
+  openingCash: string;
+  elapsedSeconds: number;
+}
+
 export interface BusyShiftResources {
   duIds: Record<string, BusyShiftOwner>;
   attendantIds: Record<string, BusyShiftOwner>;

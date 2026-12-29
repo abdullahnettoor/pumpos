@@ -16,6 +16,7 @@ import {
   ShiftTemplate,
   User,
   type Role,
+  type DashboardOpenShift,
   ShiftOpenPayload,
   ShiftClosePayload,
   AttendantHandoverInput,
@@ -993,7 +994,7 @@ export interface DashboardSummary {
     totalVolumeSold?: number | null;
     cashVariance?: number | null;
   } | null;
-  activeShift?: Record<string, unknown> | null;
+  activeShifts: DashboardOpenShift[];
   [key: string]: unknown;
 }
 

@@ -29,8 +29,8 @@ export interface LiveShift {
 }
 
 export function readOpenShifts(status: unknown): Snapshot[] {
-  const data = status as { activeShifts?: Snapshot[]; activeShift?: Snapshot | null } | null;
-  return data?.activeShifts ?? (data?.activeShift ? [data.activeShift] : []);
+  const data = status as { activeShifts?: Snapshot[] } | null;
+  return data?.activeShifts ?? [];
 }
 
 /** The running Shift for the Home strip, from the full shift-status payload. */

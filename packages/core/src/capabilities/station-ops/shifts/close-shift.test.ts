@@ -70,9 +70,6 @@ class ShiftRepo implements ShiftRepository {
     if (i >= 0) this.rows[i] = s;
     else this.rows.push(s);
   }
-  async findOpenByStation() {
-    return null;
-  }
   async addStaffAssignments() {}
   async addTerminalLinks() {}
 }

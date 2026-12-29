@@ -15,8 +15,7 @@ type Row = Record<string, unknown>;
 
 /** The slices of the payload these patches touch; everything else passes through. */
 export interface ShiftStatusSlice {
-  activeShift?: ActiveShiftSlice | null;
-  activeShifts?: ActiveShiftSlice[];
+  activeShifts: ActiveShiftSlice[];
   busyResources?: BusyShiftResources;
   [key: string]: unknown;
 }
@@ -44,16 +43,14 @@ const isDrawer = (row: Row, userKey: string, attendantId: string, duId: string) 
 
 /** The open shift, if the write landed on it; otherwise null (nothing to patch). */
 function openShift(status: ShiftStatusSlice, shiftId: string): ActiveShiftSlice | null {
-  if (status.activeShifts) return status.activeShifts.find((shift) => shift.id === shiftId) ?? null;
-  return status.activeShift?.id === shiftId ? status.activeShift : null;
+  return status.activeShifts.find((shift) => shift.id === shiftId) ?? null;
 }
 
 function withOpenShift<T extends ShiftStatusSlice>(status: T, shift: ActiveShiftSlice): T {
-  if (!status.activeShifts) return { ...status, activeShift: shift };
   const activeShifts = status.activeShifts.map((current) =>
     current.id === shift.id ? shift : current,
   );
-  return { ...status, activeShifts, activeShift: activeShifts[0] ?? null };
+  return { ...status, activeShifts };
 }
 
 /**
@@ -412,12 +409,10 @@ export function withCancelledActiveShift<T extends ShiftStatusSlice>(
 ): T {
   const shift = openShift(status, shiftId);
   if (!shift) return status;
-  if (!status.activeShifts) return { ...status, activeShift: null };
   const activeShifts = status.activeShifts.filter((current) => current.id !== shiftId);
   return {
     ...status,
     activeShifts,
-    activeShift: activeShifts[0] ?? null,
     ...(status.busyResources && {
       busyResources: {
         duIds: withoutShiftOwner(status.busyResources.duIds, shiftId),

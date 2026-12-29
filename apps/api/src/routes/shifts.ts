@@ -20,6 +20,7 @@ import {
   shiftDisplayLabel,
   updateOpenShiftSetupBodySchema,
   type BusyShiftResources,
+  type DashboardOpenShift,
   type OpenShiftIdentity,
 } from '@pump/shared';
 import {
@@ -178,13 +179,14 @@ shiftsRouter.get('/business-days/status', async (c) => {
   return sendResult(c, result);
 });
 
-// Used by both status modes. Fetch lock ownership in the same statement as open
-// shift identities so the two cannot describe different moments in time.
-const openShiftResourcesSql = sql`jsonb_build_object(
-  'duCodes', COALESCE((SELECT jsonb_agg(du.code ORDER BY du.code, du.id)
+// Reuse the assigned Dispenser labels in both status modes and the dashboard.
+const openShiftDuCodesSql = sql`COALESCE((SELECT jsonb_agg(du.code ORDER BY du.code, du.id)
     FROM shift_staff_assignments sa JOIN dispenser_units du ON du.id = sa.du_id
       AND du.organization_id = s.organization_id AND du.station_id = s.station_id
-    WHERE sa.shift_id = s.id), '[]'::jsonb),
+    WHERE sa.shift_id = s.id), '[]'::jsonb)`;
+// Fetch lock ownership with the status identities so they describe the same moment.
+const openShiftResourcesSql = sql`jsonb_build_object(
+  'duCodes', ${openShiftDuCodesSql},
   'locks', COALESCE((SELECT jsonb_agg(jsonb_build_object('type', l.resource_type, 'id', l.resource_id))
     FROM open_shift_locks l WHERE l.shift_id = s.id
       AND l.organization_id = s.organization_id AND l.station_id = s.station_id), '[]'::jsonb)
@@ -267,25 +269,27 @@ shiftsRouter.get('/dashboard-summary', async (c) => {
   // driver's Date serialization produced before) and columns are aliased to
   // the camelCase contract.
   const isoTs = (col: string) => `to_char(${col}, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
-  const [row] = await db.execute(sql`
-    WITH open_shift AS (
-      SELECT
-        s.id,
-        s.business_day_id AS "businessDayId",
-        COALESCE(t.name, 'Custom') AS "templateName",
-        bd.business_date AS "businessDate",
-        ${shiftSequenceSql('s')} AS "shiftSequence",
-        COALESCE(u.full_name, 'System') AS "openedByName",
-        ${sql.raw(isoTs('s.opened_at'))} AS "openedAt",
+  const [row] = await db.execute<{ active_shifts: DashboardOpenShift[] }>(sql`
+    WITH open_shifts AS (
+      SELECT COALESCE(jsonb_agg(jsonb_build_object(
+        'id', s.id,
+        'businessDayId', s.business_day_id,
+        'templateName', COALESCE(t.name, 'Custom'),
+        'businessDate', bd.business_date,
+        'shiftSequence', ${shiftSequenceSql('s')},
+        'openedByName', COALESCE(u.full_name, 'System'),
+        'openedAt', ${sql.raw(isoTs('s.opened_at'))},
+        'duCodes', ${openShiftDuCodesSql},
+        'elapsedSeconds', GREATEST(0, FLOOR(${now}::numeric / 1000 - EXTRACT(EPOCH FROM s.opened_at))),
         -- Opening cash = Σ Opening Floats (ADR 0005, #278).
-        (SELECT COALESCE(SUM(sa.opening_float), 0)::text
-          FROM shift_staff_assignments sa WHERE sa.shift_id = s.id) AS "openingCash"
+        'openingCash', (SELECT COALESCE(SUM(sa.opening_float), 0)::text
+          FROM shift_staff_assignments sa WHERE sa.shift_id = s.id)
+      ) ORDER BY s.opened_at, s.id), '[]'::jsonb) AS j
       FROM shifts s
       LEFT JOIN shift_templates t ON t.id = s.shift_template_id
       LEFT JOIN users u ON u.id = s.opened_by AND u.organization_id = s.organization_id
       LEFT JOIN business_days bd ON bd.id = s.business_day_id
       WHERE s.organization_id = ${orgId} AND s.station_id = ${stationId} AND s.status = 'OPEN'
-      LIMIT 1
     ),
     last_shift AS (
       SELECT
@@ -335,7 +339,7 @@ shiftsRouter.get('/dashboard-summary', async (c) => {
         -- From the immutable Shift Summary snapshot; null until the shift closes.
         'totalFuelSalesValue', (ss.snapshot_data ->> 'totalFuelSalesValue')::numeric,
         'cashVariance', (ss.snapshot_data ->> 'cashVariance')::numeric
-      ) ORDER BY s.opened_at), '[]'::jsonb) AS j
+      ) ORDER BY s.opened_at, s.id), '[]'::jsonb) AS j
       FROM shifts s
       JOIN business_days bd ON bd.id = s.business_day_id
       LEFT JOIN shift_summaries ss ON ss.shift_id = s.id
@@ -344,28 +348,14 @@ shiftsRouter.get('/dashboard-summary', async (c) => {
         AND s.status <> 'CANCELLED'
     )
     SELECT
-      (SELECT row_to_json(open_shift) FROM open_shift) AS open_shift,
+      (SELECT j FROM open_shifts) AS active_shifts,
       (SELECT row_to_json(last_shift) FROM last_shift) AS last_shift,
       (SELECT row_to_json(today) FROM today) AS today,
       (SELECT j FROM today_shifts) AS today_shifts
   `);
 
-  const openRaw = (row as any)?.open_shift as Record<string, any> | null;
   const lastRaw = (row as any)?.last_shift as Record<string, any> | null;
   const todayRaw = (row as any)?.today as Record<string, any> | null;
-
-  const activeShift = openRaw
-    ? {
-        id: openRaw.id,
-        businessDayId: openRaw.businessDayId,
-        templateName: openRaw.templateName,
-        businessDate: openRaw.businessDate ?? null,
-        shiftSequence: openRaw.shiftSequence ?? null,
-        openedByName: openRaw.openedByName,
-        openedAt: openRaw.openedAt,
-        openingCash: openRaw.openingCash,
-      }
-    : null;
 
   let lastShift: any = null;
   let lastShiftSummary: any = null;
@@ -410,7 +400,7 @@ shiftsRouter.get('/dashboard-summary', async (c) => {
   return c.json({
     success: true,
     data: {
-      activeShift,
+      activeShifts: row?.active_shifts ?? [],
       lastShift,
       lastShiftSummary,
       canReopenLastShift,
@@ -558,14 +548,10 @@ shiftsRouter.get('/status', async (c) => {
     const { activeShifts, busyResources } = readOpenShiftStatus(
       row?.active_shifts as OpenStatusRow[],
     );
-    const activeShiftJson = activeShifts[0] ?? null;
     return c.json({
       success: true,
       data: {
         businessDay: ((row as any)?.business_day as Record<string, any> | null) ?? null,
-        shift: activeShiftJson,
-        readings: [],
-        activeShift: activeShiftJson,
         activeShifts,
         busyResources,
         lastShift: null,
@@ -634,7 +620,6 @@ shiftsRouter.get('/status', async (c) => {
   const { activeShifts: dbActiveShifts, busyResources } = readOpenShiftStatus(
     shiftsRow.active_shifts,
   );
-  const dbActiveShift = dbActiveShifts[0] ?? null;
   const lastShiftRow = (shiftsRow.last_shift as Record<string, any> | null) ?? null;
   const recentClosedShifts = (shiftsRow.recent_closed as any[]) ?? [];
 
@@ -1076,7 +1061,6 @@ shiftsRouter.get('/status', async (c) => {
       },
     };
   });
-  const activeShift = activeShifts[0] ?? null;
 
   // --- Last non-open shift + its summary (fetched in statement 1) ---
   let lastShift: any = null;
@@ -1112,12 +1096,8 @@ shiftsRouter.get('/status', async (c) => {
     lastShiftSummary = lastShiftRow.summary ?? null;
   }
 
-  // v2 fields (businessDay, readings) kept alongside legacy-compatible fields.
   const base = {
     businessDay: businessDay ?? null,
-    shift: dbActiveShift ?? null,
-    readings: activeShift?.nozzleReadings ?? [],
-    activeShift,
     activeShifts,
     busyResources,
     lastShift,

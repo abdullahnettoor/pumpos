@@ -43,15 +43,26 @@ const DuLine: React.FC<{ du: DuRow }> = ({ du }) => (
   </li>
 );
 
-const Live: React.FC<{ m: LiveForecourt }> = ({ m }) => (
+const Live: React.FC<{ m: LiveForecourt; onOpen?: () => void }> = ({ m, onOpen }) => (
   <div className="rounded-card border border-border-soft bg-surface">
     <div className="border-b border-border-soft px-3.5 py-3">
+      {onOpen && (
+        <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
+          <Button variant="ghost" size="xs" onClick={onOpen}>
+            Shift {m.label}
+          </Button>
+          <span className="text-[12px] text-ink-muted">{m.duCodes.join(', ')}</span>
+        </div>
+      )}
       <div className="flex items-center gap-2 text-[13px] font-semibold">
         <Dot
           tone={statusPresentation(m.pastEnd ? 'shift-past-end' : 'shift-live').tone}
           pulse={!m.pastEnd}
         />
-        <b className="font-semibold text-ink">{liveHeadline(m)}</b>
+        <b className="font-semibold text-ink">
+          {onOpen ? liveHeadline({ ...m, dateTag: null }) : liveHeadline(m)}
+        </b>
+        {onOpen && m.pastEnd && <span className="text-ink-muted">{m.elapsed}</span>}
         {m.window && <span className="font-semibold text-ink-muted">{m.window}</span>}
       </div>
       <div className="mt-2.5 flex items-center justify-between text-[13px]">
@@ -147,48 +158,51 @@ export const ForecourtCard: React.FC = () => {
       query={queries}
       placeholderHeight={330}
     >
-      {model?.kind === 'live' ? (
-        <>
-          <Live m={model} />
-          {model.last && (
-            <LastClosedBlock last={model.last} onOpen={() => openSummary(model.last!.shiftId)} />
-          )}
-        </>
+      {model?.kind === 'concurrent' ? (
+        <div className="flex flex-col gap-2">
+          {model.shifts.map((shift) => (
+            <Live
+              key={shift.shiftId}
+              m={shift}
+              onOpen={() => onNavigate('/shifts', { openLiveShiftId: shift.shiftId })}
+            />
+          ))}
+        </div>
+      ) : model?.kind === 'live' ? (
+        <Live m={model} />
       ) : model ? (
-        <>
-          <div className="rounded-card border border-border-soft bg-surface px-4 py-5 text-center">
-            <div className="mx-auto grid size-11 place-items-center rounded-card bg-surface-alt text-ink-muted">
-              <Fuel className="size-[22px]" aria-hidden="true" />
-            </div>
-            <div className="mt-2.5 text-[13px] font-semibold text-ink">
-              {model.kind === 'between'
-                ? 'Between shifts'
-                : model.kind === 'done'
-                  ? 'Day’s shifts done'
-                  : 'No shift running'}
-            </div>
-            {model.hint && <div className="mt-1 text-[12px] text-ink-muted">{model.hint}</div>}
-            {model.kind === 'done' ? null : canAct ? (
-              <Button
-                className="mt-3"
-                variant="primary"
-                size="sm"
-                leftIcon={<Play />}
-                onClick={() => onNavigate('/shifts')}
-              >
-                Open shift
-              </Button>
-            ) : (
-              <div className="mt-2.5 text-[12px] text-ink-muted">
-                A manager or staff member opens the shift.
-              </div>
-            )}
+        <div className="rounded-card border border-border-soft bg-surface px-4 py-5 text-center">
+          <div className="mx-auto grid size-11 place-items-center rounded-card bg-surface-alt text-ink-muted">
+            <Fuel className="size-[22px]" aria-hidden="true" />
           </div>
-          {model.last && (
-            <LastClosedBlock last={model.last} onOpen={() => openSummary(model.last!.shiftId)} />
+          <div className="mt-2.5 text-[13px] font-semibold text-ink">
+            {model.kind === 'between'
+              ? 'Between shifts'
+              : model.kind === 'done'
+                ? 'Day’s shifts done'
+                : 'No shift running'}
+          </div>
+          {model.hint && <div className="mt-1 text-[12px] text-ink-muted">{model.hint}</div>}
+          {model.kind === 'done' ? null : canAct ? (
+            <Button
+              className="mt-3"
+              variant="primary"
+              size="sm"
+              leftIcon={<Play />}
+              onClick={() => onNavigate('/shifts')}
+            >
+              Open shift
+            </Button>
+          ) : (
+            <div className="mt-2.5 text-[12px] text-ink-muted">
+              A manager or staff member opens the shift.
+            </div>
           )}
-        </>
+        </div>
       ) : null}
+      {model?.last && (
+        <LastClosedBlock last={model.last} onOpen={() => openSummary(model.last!.shiftId)} />
+      )}
     </DashboardCard>
   );
 };

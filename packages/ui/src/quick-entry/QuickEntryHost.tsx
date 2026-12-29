@@ -58,8 +58,7 @@ export const QuickEntryHost: React.FC<QuickEntryHostProps> = ({
 
   // Lite mode: only the open shift's identity is needed for attribution.
   const statusQ = useShiftStatus(stationId, { lite: true, enabled: !!stationId && isSale });
-  const activeShifts: OpenShiftIdentity[] =
-    statusQ.data?.activeShifts ?? (statusQ.data?.activeShift ? [statusQ.data.activeShift] : []);
+  const activeShifts: OpenShiftIdentity[] = statusQ.data?.activeShifts ?? [];
   const activeShift = activeShifts[0];
   const busyAttendants: BusyShiftResources['attendantIds'] | undefined =
     statusQ.data?.busyResources?.attendantIds;

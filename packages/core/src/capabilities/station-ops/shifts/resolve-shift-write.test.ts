@@ -256,9 +256,6 @@ describe('repositoryShiftWriteGate (the in-memory gate the use-case tests run on
         return shift();
       },
       async save() {},
-      async findOpenByStation() {
-        return null;
-      },
       async addStaffAssignments() {},
       async addTerminalLinks() {},
     };

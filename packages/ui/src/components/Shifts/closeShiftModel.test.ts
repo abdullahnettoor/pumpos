@@ -243,16 +243,16 @@ describe('the close lifecycle follows the cloud (#534 review)', () => {
   });
 
   it('shows an outcome only while the status does not contradict it', () => {
-    const closed = { activeShift: null, lastShift: { id: 'sh-1' } };
+    const closed = { activeShifts: [], lastShift: { id: 'sh-1' } };
     expect(outcomeStanding('sh-1', 0, null, 0)).toBe('wait');
     expect(outcomeStanding('sh-1', 0, closed, 100)).toBe('show');
     // Open again, or another shift closed since: dropped.
-    expect(outcomeStanding('sh-1', 0, { activeShift: { id: 'sh-1' } }, 100)).toBe('drop');
-    expect(outcomeStanding('sh-1', 0, { activeShift: null, lastShift: { id: 'sh-2' } }, 100)).toBe(
+    expect(outcomeStanding('sh-1', 0, { activeShifts: [{ id: 'sh-1' }] }, 100)).toBe('drop');
+    expect(outcomeStanding('sh-1', 0, { activeShifts: [], lastShift: { id: 'sh-2' } }, 100)).toBe(
       'drop',
     );
     // Learnt from the close answer after the status was read: the status is older.
-    expect(outcomeStanding('sh-1', 200, { activeShift: { id: 'sh-1' } }, 100)).toBe('show');
+    expect(outcomeStanding('sh-1', 200, { activeShifts: [{ id: 'sh-1' }] }, 100)).toBe('show');
   });
 
   it('reads a stored outcome only when every field the closed state reads is there', () => {

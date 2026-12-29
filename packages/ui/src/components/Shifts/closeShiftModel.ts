@@ -254,15 +254,11 @@ export function loadClosedResult(
  * closed since.
  */
 export interface OpenShiftStatusIds {
-  activeShift?: { id: string } | null;
   activeShifts?: readonly { id: string }[];
 }
 
 export function openShiftIds(status: OpenShiftStatusIds): string[] {
-  return (
-    status.activeShifts?.map((shift) => shift.id) ??
-    (status.activeShift ? [status.activeShift.id] : [])
-  );
+  return status.activeShifts?.map((shift) => shift.id) ?? [];
 }
 
 export function outcomeStanding(

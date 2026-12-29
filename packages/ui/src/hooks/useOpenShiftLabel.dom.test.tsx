@@ -20,7 +20,7 @@ const Probe = ({ stationId = 'st-1' }: { stationId?: string | null }) => {
 function withOpenShift(openedAt: string) {
   useShiftStatus.mockReturnValue({
     data: {
-      activeShift: { businessDate: '2026-09-22', shiftSequence: 2, openedAt },
+      activeShifts: [{ businessDate: '2026-09-22', shiftSequence: 2, openedAt }],
     },
   });
 }
@@ -44,7 +44,7 @@ describe('useOpenShiftLabel', () => {
   });
 
   it('renders nothing shift-related when no shift is open (#263 story 11)', () => {
-    useShiftStatus.mockReturnValue({ data: { activeShift: null } });
+    useShiftStatus.mockReturnValue({ data: { activeShifts: [] } });
     render(<Probe />);
     expect(screen.getByTestId('label').textContent).toBe('NONE');
   });
@@ -56,7 +56,7 @@ describe('useOpenShiftLabel', () => {
       openedAt: '2026-09-22T06:00:00.000Z',
     };
     useShiftStatus.mockReturnValue({
-      data: { activeShift: first, activeShifts: [first, { ...first, shiftSequence: 2 }] },
+      data: { activeShifts: [first, { ...first, shiftSequence: 2 }] },
     });
     render(<Probe />);
     expect(screen.getByTestId('label').textContent).toBe('2 shifts open');
@@ -65,11 +65,13 @@ describe('useOpenShiftLabel', () => {
   it('renders nothing when the shift lacks a derivable label', () => {
     useShiftStatus.mockReturnValue({
       data: {
-        activeShift: {
-          businessDate: null,
-          shiftSequence: null,
-          openedAt: '2026-09-22T06:00:00.000Z',
-        },
+        activeShifts: [
+          {
+            businessDate: null,
+            shiftSequence: null,
+            openedAt: '2026-09-22T06:00:00.000Z',
+          },
+        ],
       },
     });
     render(<Probe />);

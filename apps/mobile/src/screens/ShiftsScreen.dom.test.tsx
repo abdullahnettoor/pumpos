@@ -187,22 +187,24 @@ const HISTORY = [
 
 const liveStatus = {
   businessDay: { status: 'OPEN', businessDate: '2026-10-09' },
-  activeShift: {
-    id: 'live',
-    templateName: 'Shift 2',
-    businessDate: '2026-10-09',
-    openedAt: '2026-10-09T08:30:00.000Z',
-    openedByName: 'Abdullah',
-    scheduledEndTime: '22:00',
-    nozzleReadings: [{}, {}, {}, {}, {}, {}],
-    reconciliation: { openingFloat: 6000, handoverCashDrops: 30000 },
-    staffAssignments: [
-      { id: 'a1', userId: 'u1', duId: 'd1', userName: 'Ramesh K', duName: 'DU1' },
-      { id: 'a2', userId: 'u2', duId: 'd2', userName: 'Sajid P', duName: 'DU2' },
-      { id: 'a3', userId: 'u3', duId: 'd3', userName: 'Vinod M', duName: 'DU3' },
-    ],
-    handovers: [{ userId: 'u2', duId: 'd2', cashHandedOver: '21480', varianceAmount: '0' }],
-  },
+  activeShifts: [
+    {
+      id: 'live',
+      templateName: 'Shift 2',
+      businessDate: '2026-10-09',
+      openedAt: '2026-10-09T08:30:00.000Z',
+      openedByName: 'Abdullah',
+      scheduledEndTime: '22:00',
+      nozzleReadings: [{}, {}, {}, {}, {}, {}],
+      reconciliation: { openingFloat: 6000, handoverCashDrops: 30000 },
+      staffAssignments: [
+        { id: 'a1', userId: 'u1', duId: 'd1', userName: 'Ramesh K', duName: 'DU1' },
+        { id: 'a2', userId: 'u2', duId: 'd2', userName: 'Sajid P', duName: 'DU2' },
+        { id: 'a3', userId: 'u3', duId: 'd3', userName: 'Vinod M', duName: 'DU3' },
+      ],
+      handovers: [{ userId: 'u2', duId: 'd2', cashHandedOver: '21480', varianceAmount: '0' }],
+    },
+  ],
 };
 
 const Stage: React.FC = () => {
@@ -242,9 +244,9 @@ describe('Shifts tab: live Shift', () => {
     feed.status = {
       ...liveStatus,
       activeShifts: [
-        liveStatus.activeShift,
+        liveStatus.activeShifts[0],
         {
-          ...liveStatus.activeShift,
+          ...liveStatus.activeShifts[0],
           id: 'later-shift',
           templateName: 'Relief Shift',
           shiftSequence: 3,
@@ -269,7 +271,7 @@ describe('Shifts tab: live Shift', () => {
   });
 
   it('shows the header figures and one row per DU with its status', () => {
-    feed.status = { ...liveStatus, activeShifts: [liveStatus.activeShift] };
+    feed.status = { ...liveStatus, activeShifts: [liveStatus.activeShifts[0]] };
     mount();
     expect(screen.queryByRole('combobox', { name: 'Open shifts' })).toBeNull();
     const live = screen.getByRole('region', { name: 'Live shift' });
@@ -299,7 +301,7 @@ describe('Shifts tab: live Shift', () => {
   });
 
   it('says so when no Shift is open', () => {
-    feed.status = { businessDay: null, activeShift: null };
+    feed.status = { businessDay: null, activeShifts: [] };
     mount();
     expect(screen.getByText('No open shift right now.')).toBeTruthy();
   });
@@ -355,10 +357,12 @@ describe('Shifts tab: history', () => {
 
   it('includes the live shift business day by default when it is an earlier unclosed day', () => {
     feed.status = {
-      activeShift: {
-        ...(feed.status as { activeShift: Record<string, unknown> }).activeShift,
-        businessDate: '2026-10-08',
-      },
+      activeShifts: [
+        {
+          ...(feed.status as { activeShifts: Record<string, unknown>[] }).activeShifts[0],
+          businessDate: '2026-10-08',
+        },
+      ],
     };
     mount();
     expect(screen.getByRole('region', { name: 'Today · Fri, 9 Oct' })).toBeTruthy();

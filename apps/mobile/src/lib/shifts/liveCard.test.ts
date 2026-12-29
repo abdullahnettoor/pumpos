@@ -25,49 +25,51 @@ describe('isHandoverDue', () => {
 });
 
 const status = (over: Record<string, unknown> = {}) => ({
-  activeShift: {
-    id: 's2',
-    templateName: 'Shift 2',
-    businessDate: '2026-10-09',
-    openedAt: opened,
-    openedByName: 'Abdullah',
-    scheduledEndTime: '22:00',
-    nozzleReadings: [{}, {}, {}, {}, {}, {}],
-    reconciliation: { openingFloat: 6000, handoverCashDrops: 30000 },
-    staffAssignments: [
-      {
-        id: 'a1',
-        userId: 'u1',
-        duId: 'd1',
-        userName: 'Ramesh K',
-        duName: 'DU1',
-        openingFloat: 2000,
-      },
-      {
-        id: 'a2',
-        userId: 'u2',
-        duId: 'd2',
-        userName: 'Sajid P',
-        duName: 'DU2',
-        openingFloat: 2000,
-      },
-      {
-        id: 'a3',
-        userId: 'u3',
-        duId: 'd3',
-        userName: 'Vinod M',
-        duName: 'DU3',
-        openingFloat: 2000,
-      },
-    ],
-    handovers: [{ userId: 'u2', duId: 'd2', cashHandedOver: '21480', varianceAmount: '0.00' }],
-    ...over,
-  },
+  activeShifts: [
+    {
+      id: 's2',
+      templateName: 'Shift 2',
+      businessDate: '2026-10-09',
+      openedAt: opened,
+      openedByName: 'Abdullah',
+      scheduledEndTime: '22:00',
+      nozzleReadings: [{}, {}, {}, {}, {}, {}],
+      reconciliation: { openingFloat: 6000, handoverCashDrops: 30000 },
+      staffAssignments: [
+        {
+          id: 'a1',
+          userId: 'u1',
+          duId: 'd1',
+          userName: 'Ramesh K',
+          duName: 'DU1',
+          openingFloat: 2000,
+        },
+        {
+          id: 'a2',
+          userId: 'u2',
+          duId: 'd2',
+          userName: 'Sajid P',
+          duName: 'DU2',
+          openingFloat: 2000,
+        },
+        {
+          id: 'a3',
+          userId: 'u3',
+          duId: 'd3',
+          userName: 'Vinod M',
+          duName: 'DU3',
+          openingFloat: 2000,
+        },
+      ],
+      handovers: [{ userId: 'u2', duId: 'd2', cashHandedOver: '21480', varianceAmount: '0.00' }],
+      ...over,
+    },
+  ],
 });
 
 describe('deriveLiveShiftCards', () => {
   it('has nothing without an open Shift', () => {
-    expect(deriveLiveShiftCards({ activeShift: null }, at('2026-10-09T09:00:00Z'), tz)).toEqual([]);
+    expect(deriveLiveShiftCards({ activeShifts: [] }, at('2026-10-09T09:00:00Z'), tz)).toEqual([]);
     expect(deriveLiveShiftCards(null, 0, tz)).toEqual([]);
   });
 

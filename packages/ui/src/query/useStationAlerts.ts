@@ -11,6 +11,7 @@ import {
   RECEIVABLES_AGING_EDGES,
   daysOfCoverLeft,
   deriveDuHandoverStatuses,
+  shiftDisplayLabel,
   TANK_TONE_ALERT,
   type DensityTodaySummary,
   type HandoverShiftLike,
@@ -32,12 +33,17 @@ import { tankPct, classifyTank, OVER_CAPACITY_EXPLANATION } from '../utils/stock
 
 export type AlertSeverity = 'danger' | 'warning' | 'info';
 
-/** Shift-side inputs to the derivation (the running shift, today's density, open-shift count). */
+/** Shift-side inputs to the derivation: open Shifts, the schedule and today's density. */
 export interface ShiftAlertInput {
   now: number;
   timeZone: string;
-  /** The running shift from GET /shifts/status (full), or null. */
-  activeShift?: (HandoverShiftLike & { handovers?: HandoverShiftLike['handovers'] }) | null;
+  /** The running Shifts from GET /shifts/status (full). */
+  activeShifts?: readonly (HandoverShiftLike & {
+    id: string;
+    businessDate?: string | null;
+    shiftSequence?: number | null;
+    duCodes?: string[];
+  })[];
   /** The Shift to prompt for when none is running (`nextShiftToOpen`), or null. */
   nextShift?: { sequence: number } | null;
   /** GET /transactions/density/today (only the missing-product fields are read). */
@@ -52,6 +58,7 @@ export interface StationAlert {
   meta?: string;
   actionLabel?: string;
   actionPath?: string;
+  actionShiftId?: string;
   /** Inventory tab + entity to focus when the alert is actioned (deep-link). */
   actionTab?: 'tanks' | 'items';
   actionEntityId?: string;
@@ -118,24 +125,33 @@ const SEV_RANK: Record<AlertSeverity, number> = { danger: 0, warning: 1, info: 2
 /** To-dos for the running shift, the open-shift prompt and today's density. */
 export function deriveShiftAlerts(input: ShiftAlertInput): StationAlert[] {
   const list: StationAlert[] = [];
-  const { activeShift, now, timeZone } = input;
+  const { activeShifts = [], now, timeZone } = input;
+  const concurrent = activeShifts.length > 1;
 
-  if (activeShift) {
-    const statuses = deriveDuHandoverStatuses(activeShift, now, timeZone);
+  for (const shift of activeShifts) {
+    const statuses = deriveDuHandoverStatuses(shift, now, timeZone);
     const open = statuses.filter((s) => s !== 'recorded').length;
     if (open > 0) {
       const overdue = statuses.includes('due');
       const n = `${open} ${open === 1 ? 'handover' : 'handovers'}`;
       list.push({
-        id: 'handovers',
+        id: concurrent ? `handovers-${shift.id}` : 'handovers',
         severity: overdue ? 'danger' : 'warning',
         category: 'shift',
         title: overdue ? `${n} overdue` : `${n} to record`,
+        ...(concurrent && {
+          meta: [
+            `Shift ${shiftDisplayLabel({ ...shift, shiftId: shift.id })}`,
+            ...(shift.duCodes ?? []),
+          ].join(' · '),
+          actionShiftId: shift.id,
+        }),
         actionLabel: 'Open',
         actionPath: '/shifts',
       });
     }
-  } else if (input.nextShift) {
+  }
+  if (activeShifts.length === 0 && input.nextShift) {
     list.push({
       id: 'open-shift',
       severity: 'info',

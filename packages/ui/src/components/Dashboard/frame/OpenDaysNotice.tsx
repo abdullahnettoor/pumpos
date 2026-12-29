@@ -33,17 +33,7 @@ export const OpenDaysNotice: React.FC = () => {
   const days = (q.data?.pastOpenBusinessDays ?? []).map((d) => d.businessDate).sort();
   if (days.length === 0) return null;
 
-  const active = (shift.data as { activeShift?: Record<string, any> | null } | undefined)
-    ?.activeShift;
-  const text = openDaysText(
-    days,
-    typeof active?.businessDate === 'string'
-      ? {
-          businessDate: active.businessDate,
-          sequence: active.shiftSequence != null ? Number(active.shiftSequence) : null,
-        }
-      : null,
-  );
+  const text = openDaysText(days, shift.data?.activeShifts ?? []);
   const Glyph = text.info ? Info : TriangleAlert;
 
   return (

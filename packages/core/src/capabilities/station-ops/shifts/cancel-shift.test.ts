@@ -59,9 +59,6 @@ class ShiftRepo implements ShiftRepository {
   async save(shift: Shift) {
     this.saved = shift;
   }
-  async findOpenByStation() {
-    return this.row.status === 'OPEN' ? this.row : null;
-  }
   async addStaffAssignments() {}
   async addTerminalLinks() {}
 }

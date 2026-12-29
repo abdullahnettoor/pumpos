@@ -17,7 +17,7 @@ import { useSidebarBadges } from './useSidebarBadges.js';
 const q = (data: unknown) => ({ data });
 beforeEach(() => {
   vi.clearAllMocks();
-  hooks.useShiftStatus.mockReturnValue(q({ activeShift: { id: 's' } }));
+  hooks.useShiftStatus.mockReturnValue(q({ activeShifts: [{ id: 's' }] }));
   hooks.useInventoryStatus.mockReturnValue(
     q([{ id: 't', name: 'T', productName: 'D', capacity: 1000, currentVolume: 50 }]),
   );

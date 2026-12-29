@@ -666,15 +666,15 @@ describe('GET /shifts/status zero-state and per-DU activity', () => {
     );
     expect(res.status).toBe(200);
     const body = (await res.json()) as any;
-    expect(body.data.activeShift.isZeroState).toBe(false);
-    expect(body.data.activeShift.activityCounts).toEqual({
+    expect(body.data.activeShifts[0].isZeroState).toBe(false);
+    expect(body.data.activeShifts[0].activityCounts).toEqual({
       handovers: 1,
       sales: 2,
       customerTransactions: 3,
       ledgerEntries: 0,
       stockMovements: 0,
     });
-    expect(body.data.activeShift.staffAssignments[0].activity).toEqual({
+    expect(body.data.activeShifts[0].staffAssignments[0].activity).toEqual({
       handoverExists: true,
       creditOmcSalesCount: 3,
       merchandiseSalesCount: 2,

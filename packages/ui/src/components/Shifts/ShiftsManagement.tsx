@@ -162,7 +162,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   // Idle Live shift: today so far, from the Business Day's DSR (the Dashboard
   // and Business days read the same cached preview).
   const todayQ = useDailyDssrPreview(stationId, currentBusinessDate, {
-    enabled: !!stationId && !!statusQ.data && !statusQ.data.activeShift && canWorkLiveShift,
+    enabled: !!stationId && statusQ.data?.activeShifts.length === 0 && canWorkLiveShift,
   });
   const todayFigures = useMemo(() => dayFigures(todayQ.data?.snapshotData), [todayQ.data]);
   const invalidateOperational = useInvalidateOperational();
@@ -171,7 +171,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   const qc = useQueryClient();
   const toast = useToast();
   const data = statusQ.data ?? null;
-  const activeShifts: any[] = data?.activeShifts ?? (data?.activeShift ? [data.activeShift] : []);
+  const activeShifts: any[] = data?.activeShifts ?? [];
   const busyResources: BusyShiftResources | undefined = data?.busyResources;
   const idleDispensers = (
     (data?.dispensers ?? []) as Array<{ id: string; code?: string; name?: string }>
@@ -462,8 +462,11 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   if (statusData && selectedStation && statusData !== initializedStatusData) {
     setInitializedStatusData(statusData);
 
-    if (statusData.activeShift?.businessDate && !openFormVisible) {
-      setBusinessDate(statusData.activeShift.businessDate);
+    const refreshedShift =
+      statusData.activeShifts.find((shift: { id: string }) => shift.id === activeShift?.id) ??
+      statusData.activeShifts[0];
+    if (refreshedShift?.businessDate && !openFormVisible) {
+      setBusinessDate(refreshedShift.businessDate);
       setPreserveNextShiftDate(false);
     }
 

@@ -71,7 +71,7 @@ describe('dayShifts', () => {
     const d = dayShifts({
       snap,
       businessDate: '2026-10-14',
-      openShift: { id: 's3', templateName: 'Night', shiftSequence: 3 },
+      openShifts: [{ id: 's3', templateName: 'Night', shiftSequence: 3 }],
     });
     expect(d.rows[0]).toMatchObject({
       shiftId: 's3',
