@@ -2,7 +2,7 @@ import React, { useId, useMemo, useState } from 'react';
 import { cn } from '../../pump-ds/lib/cn.js';
 import { Controller } from 'react-hook-form';
 import { Info, Play } from 'lucide-react';
-import { Panel, Button, Chip, DatePickerButton, Form } from '../../pump-ds/index.js';
+import { Panel, Button, Chip, DatePickerButton, Form, SectionHeader } from '../../pump-ds/index.js';
 import { Field, Select, NumberInput } from '../primitives/Field.js';
 import { InfoTip } from '../primitives/InfoTip.js';
 import { Switch } from '../primitives/Toggle.js';
@@ -48,6 +48,8 @@ interface OpenShiftFormProps {
   nozzles: any[];
   terminals: any[];
   busyResources?: BusyShiftResources;
+  /** Open shifts currently running at this station, used to label busy dispensers. */
+  activeShifts?: Array<{ id: string; templateName: string }>;
   terminalAssignments: { terminalId: string; duId: string }[];
   onTerminalAssignmentChange: (terminalId: string, duId: string) => void;
   onToggleTerminal?: (terminalId: string, included: boolean) => void;
@@ -62,6 +64,8 @@ interface OpenShiftFormProps {
   skippedDuIds?: ReadonlySet<string>;
   /** Toggle a dispenser ON (running this shift) or OFF (off this shift) (#848). */
   onToggleDuRunning?: (duId: string, running: boolean) => void;
+  /** Bulk-toggle all idle dispensers ON or OFF for this shift. */
+  onToggleAllIdleDus?: (running: boolean) => void;
   initialReadings: { nozzleId: string; openingReading: number }[];
   onInitialReadingChange: (nozzleId: string, value: number) => void;
   isOpening: boolean;
@@ -81,8 +85,6 @@ interface OpenShiftFormProps {
 /** Without a station clock: the default zone and Day Start. */
 const DEFAULT_CLOCK = businessDateSettings(undefined);
 
-const sectionHeading =
-  'mb-1.5 text-[12px] font-semibold uppercase tracking-[0.05em] text-ink-muted';
 const sectionNote = 'mb-3 text-[12px] text-ink-muted';
 
 /** The dispenser fields this form reads. Narrower than the API row on purpose. */
@@ -318,6 +320,7 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
   nozzles,
   terminals,
   busyResources,
+  activeShifts,
   terminalAssignments,
   onTerminalAssignmentChange,
   onToggleTerminal,
@@ -329,6 +332,7 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
   onOpeningFloatChange,
   skippedDuIds,
   onToggleDuRunning,
+  onToggleAllIdleDus,
   initialReadings,
   onInitialReadingChange,
   isOpening,
@@ -364,13 +368,20 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
    * this check and will receive no nozzle readings on the shift (#848). At
    * least one in-service dispenser must stay running.
    */
-  const activeDispensers = useMemo(
-    () =>
-      (dispensers ?? []).filter(
-        (du: DispenserOption) => !skippedDuIds?.has(du.id) && !busyResources?.duIds[du.id],
-      ),
-    [dispensers, skippedDuIds, busyResources],
+  const idleDispensers = useMemo(
+    () => (dispensers ?? []).filter((du: DispenserOption) => !busyResources?.duIds[du.id]),
+    [dispensers, busyResources],
   );
+  const busyDispensers = useMemo(
+    () => (dispensers ?? []).filter((du: DispenserOption) => !!busyResources?.duIds[du.id]),
+    [dispensers, busyResources],
+  );
+  const activeDispensers = useMemo(
+    () => idleDispensers.filter((du: DispenserOption) => !skippedDuIds?.has(du.id)),
+    [idleDispensers, skippedDuIds],
+  );
+  const allIdleRunning =
+    idleDispensers.length > 0 && activeDispensers.length === idleDispensers.length;
   const allDispensersOff = activeDispensers.length === 0;
   const isPartialShift = activeDispensers.length < (dispensers?.length ?? 0);
   const unattendedDispensers = useMemo(
@@ -651,24 +662,70 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
         {dispensers && dispensers.length > 0 && (
           // A plain section, not a Panel: each card below is already one, and
           // nesting draws a second bordered box inside the first.
-          <section>
-            <h3 className={sectionHeading}>Dispenser assignment</h3>
-            <p className={sectionNote}>
-              Who is on each pump, and which POS is with them. Every running pump needs an attendant
-              — toggle a healthy pump off if it is closed for this shift.
-            </p>
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-3">
-              {dispensers.map((du: DispenserOption) =>
-                busyResources?.duIds[du.id] ? (
-                  <Panel
-                    key={du.id}
-                    title={`Dispenser ${dispenserLabel({ duCode: du.code, duName: du.name })}`}
-                  >
-                    <Chip size="sm" tone="neutral" variant="soft">
-                      In Shift {busyResources.duIds[du.id].shiftLabel}
-                    </Chip>
-                  </Panel>
-                ) : (
+          <section className="flex flex-col gap-3">
+            <SectionHeader
+              title="Dispenser assignment"
+              titleAddon={
+                <InfoTip label="About dispenser assignment" placement="bottom">
+                  Who is on each pump, and which POS is with them. Every running pump needs an
+                  attendant — toggle a healthy pump off if it is closed for this shift.
+                </InfoTip>
+              }
+              trailing={
+                idleDispensers.length > 1 && onToggleAllIdleDus ? (
+                  <>
+                    <span className="text-[12px] text-ink-muted">
+                      {activeDispensers.length} of {idleDispensers.length}{' '}
+                      {busyDispensers.length > 0 ? 'idle ' : ''}selected
+                    </span>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="xs"
+                      onClick={() => onToggleAllIdleDus(!allIdleRunning)}
+                    >
+                      {allIdleRunning
+                        ? 'Deselect all'
+                        : busyDispensers.length > 0
+                          ? 'Select all idle'
+                          : 'Select all'}
+                    </Button>
+                  </>
+                ) : busyDispensers.length > 0 && idleDispensers.length === 1 ? (
+                  <span className="text-[12px] text-ink-muted">1 idle dispenser available</span>
+                ) : undefined
+              }
+            />
+            {busyDispensers.length > 0 && (
+              <div
+                role="region"
+                aria-label="Already running in another shift"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-border-soft bg-surface-alt px-3 py-2 text-[12px]"
+              >
+                <span className="text-ink-muted">Already running</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {busyDispensers.map((du: DispenserOption) => {
+                    const owner = busyResources?.duIds[du.id];
+                    const ownerShift = activeShifts?.find((s) => s.id === owner?.shiftId);
+                    const duName = dispenserLabel({ duCode: du.code, duName: du.name });
+                    const shiftText = ownerShift
+                      ? `${ownerShift.templateName} (${owner?.shiftLabel})`
+                      : owner
+                        ? `In Shift ${owner.shiftLabel}`
+                        : 'In another shift';
+                    return (
+                      <Chip key={du.id} size="sm" tone="neutral" variant="outline">
+                        <span className="font-semibold text-ink-strong">{duName}</span>
+                        <span className="text-ink-muted">· {shiftText}</span>
+                      </Chip>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            {idleDispensers.length > 0 && (
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
+                {idleDispensers.map((du: DispenserOption) => (
                   <DispenserAssignmentCard
                     key={du.id}
                     du={du}
@@ -694,18 +751,24 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
                     onOpeningFloatChange={onOpeningFloatChange}
                     onTerminalAssignmentChange={onTerminalAssignmentChange}
                   />
-                ),
-              )}
-            </div>
+                ))}
+              </div>
+            )}
           </section>
         )}
 
         {sharedTerminals.length > 0 && (
-          <Panel title="Shift-wide POS" role="group" aria-label="Shift-wide POS">
-            <p className={sectionNote}>
-              Not tied to a pump. Any attendant can declare these at handover — attach one to a
-              dispenser above if only that pump uses it.
-            </p>
+          <Panel
+            title="Shift-wide POS"
+            titleAddon={
+              <InfoTip label="About shift-wide POS" placement="bottom">
+                Not tied to a pump. Any attendant can declare these at handover — attach one to a
+                dispenser above if only that pump uses it.
+              </InfoTip>
+            }
+            role="group"
+            aria-label="Shift-wide POS"
+          >
             <div className="flex flex-wrap gap-1.5">
               {sharedTerminals.map((term: TerminalOption) => {
                 const owner = busyResources?.terminalIds[term.id];

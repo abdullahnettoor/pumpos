@@ -499,6 +499,15 @@ describe('OpenShiftForm', () => {
       expect(shared.getByText(/POS C/)).toBeDefined();
     });
 
+    it('moves the shift-wide POS guidance into an info tip', () => {
+      renderForm(assignmentProps());
+      const shared = within(screen.getByRole('group', { name: /Shift-wide/i }));
+
+      expect(shared.queryByText(/Not tied to a pump/i)).toBeNull();
+      fireEvent.click(shared.getByRole('button', { name: 'About shift-wide POS' }));
+      expect(screen.getByRole('tooltip').textContent).toMatch(/Not tied to a pump/i);
+    });
+
     it('omits the shift-wide panel entirely when every POS is on a dispenser', () => {
       renderForm(
         assignmentProps({
@@ -764,6 +773,78 @@ describe('OpenShiftForm', () => {
       expect(screen.getByRole('alert').textContent).toMatch(
         /At least one dispenser must be running/i,
       );
+    });
+
+    it('moves the dispenser assignment guidance into an info tip', () => {
+      renderForm({
+        dispensers: DUS,
+        staff: STAFF,
+        staffAssignments: [{ duId: 'du-1', userId: 'u-1', openingFloat: 0 }],
+      });
+
+      expect(screen.queryByText(/Who is on each pump/i)).toBeNull();
+      expect(screen.getByRole('button', { name: 'About dispenser assignment' })).toBeDefined();
+    });
+
+    it('collapses busy dispensers into a compact strip and hides the bulk toggle for a single idle pump', () => {
+      renderForm({
+        dispensers: DUS,
+        staff: STAFF,
+        activeShifts: [{ id: 'sh-1', templateName: 'Morning' }],
+        busyResources: {
+          duIds: { 'du-1': { shiftId: 'sh-1', shiftLabel: '20260301-1' } },
+          attendantIds: {},
+          terminalIds: {},
+        },
+        staffAssignments: [{ duId: 'du-2', userId: 'u-1', openingFloat: 0 }],
+        onToggleDuRunning: vi.fn(),
+        onToggleAllIdleDus: vi.fn(),
+      });
+
+      const strip = within(
+        screen.getByRole('region', { name: 'Already running in another shift' }),
+      );
+      expect(strip.getByText('DU-1')).toBeDefined();
+      expect(strip.getByText(/Morning \(20260301-1\)/)).toBeDefined();
+      expect(screen.queryByRole('group', { name: /DU-1/ })).toBeNull();
+      expect(screen.getByRole('group', { name: /DU-2/ })).toBeDefined();
+      expect(screen.getByText('1 idle dispenser available')).toBeDefined();
+      expect(screen.queryByRole('button', { name: /Deselect all|Select all/i })).toBeNull();
+    });
+
+    it('offers a bulk select/deselect toggle when multiple idle dispensers are available', () => {
+      const onToggleAllIdleDus = vi.fn();
+      const { rerender } = renderForm({
+        dispensers: DUS,
+        staff: STAFF,
+        staffAssignments: [
+          { duId: 'du-1', userId: 'u-1', openingFloat: 0 },
+          { duId: 'du-2', userId: 'u-1', openingFloat: 0 },
+        ],
+        skippedDuIds: new Set<string>(),
+        onToggleDuRunning: vi.fn(),
+        onToggleAllIdleDus,
+      });
+
+      expect(screen.getByText('2 of 2 selected')).toBeDefined();
+      fireEvent.click(screen.getByRole('button', { name: 'Deselect all' }));
+      expect(onToggleAllIdleDus).toHaveBeenCalledWith(false);
+
+      rerender(
+        <OpenShiftForm
+          {...baseProps({
+            dispensers: DUS,
+            staff: STAFF,
+            staffAssignments: [],
+            skippedDuIds: new Set(['du-1', 'du-2']),
+            onToggleDuRunning: vi.fn(),
+            onToggleAllIdleDus,
+          })}
+        />,
+      );
+      expect(screen.getByText('0 of 2 selected')).toBeDefined();
+      fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
+      expect(onToggleAllIdleDus).toHaveBeenCalledWith(true);
     });
   });
 });
