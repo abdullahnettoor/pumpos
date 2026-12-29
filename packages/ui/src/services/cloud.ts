@@ -15,6 +15,7 @@ import {
   PaymentTerminal,
   ShiftTemplate,
   User,
+  type Role,
   ShiftOpenPayload,
   ShiftClosePayload,
   AttendantHandoverInput,
@@ -823,8 +824,8 @@ export class CloudShiftTemplateService implements IShiftTemplateService {
 }
 
 export class CloudUserAssignmentService implements IUserAssignmentService {
-  async listUsers(): Promise<User[]> {
-    return request<User[]>('/setup/users');
+  async listUsers(): Promise<(User & { role: Role })[]> {
+    return request<(User & { role: Role })[]>('/setup/users');
   }
 
   async assignUserToStation(_userId: string, _stationId: string): Promise<void> {

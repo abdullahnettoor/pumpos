@@ -1,7 +1,6 @@
 import React from 'react';
 import { HERO_FIGURE } from '../../ui/typography.js';
 import { rupees } from '../../lib/format.js';
-import type { LiveShift } from '../../lib/home/live.js';
 import {
   sparklinePath,
   type SalesFigures,
@@ -12,8 +11,8 @@ import {
 interface Props {
   sales: SalesFigures;
   split: SplitSegment[];
-  /** The Shift whose fuel is still to be counted (hatched), if one is running in this day. */
-  openShift: LiveShift | null;
+  /** The open Shift(s) whose fuel is still to be counted (hatched) for this day. */
+  openFuelLabel: string | null;
   trend: TrendPoint[];
 }
 
@@ -46,7 +45,7 @@ const Sparkline: React.FC<{ trend: TrendPoint[] }> = ({ trend }) => (
  * closed Shifts solid and the running Shift hatched: its fuel is counted at close,
  * never estimated into the headline.
  */
-export const SalesHeadline: React.FC<Props> = ({ sales, split, openShift, trend }) => {
+export const SalesHeadline: React.FC<Props> = ({ sales, split, openFuelLabel, trend }) => {
   const closedLabel = sales.closedShifts.length
     ? `${sales.closedShifts.map((s) => s.label).join(' + ')} · closed`
     : 'No closed Shift yet';
@@ -78,8 +77,8 @@ export const SalesHeadline: React.FC<Props> = ({ sales, split, openShift, trend 
           </div>
           <div className="mt-1.5 flex justify-between gap-3 text-xs text-text-muted">
             <span className="truncate">{closedLabel}</span>
-            {openShift && (
-              <span className="flex-shrink-0">{openShift.name} fuel · counted at close</span>
+            {openFuelLabel && (
+              <span className="flex-shrink-0">{openFuelLabel} fuel · counted at close</span>
             )}
           </div>
         </>

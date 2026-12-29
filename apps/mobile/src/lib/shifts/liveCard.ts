@@ -5,12 +5,13 @@
  */
 import {
   dispenserLabel,
+  formatShiftLabel,
   handoverStatus,
   isHandoverDue,
   type DuStatus as SharedDuStatus,
 } from '@pump/shared';
 import { businessDateLabel } from '../dates.js';
-import { elapsedLabel, sinceLabel } from '../home/live.js';
+import { elapsedLabel, readOpenShifts, sinceLabel } from '../home/live.js';
 import { num } from '../num.js';
 import { shiftLabel, type Snapshot } from '../home/sales.js';
 
@@ -27,7 +28,9 @@ export interface LiveDu {
 }
 
 export interface LiveShiftCard {
+  id: string;
   name: string;
+  selectionLabel: string;
   /** The open Shift's Business Date (`YYYY-MM-DD`), or null if absent. */
   businessDate: string | null;
   businessDateLabel: string;
@@ -45,14 +48,15 @@ export interface LiveShiftCard {
 
 export { isHandoverDue };
 
-export function deriveLiveShiftCard(
+export function deriveLiveShiftCards(
   status: unknown,
   now: number,
   timeZone: string,
-): LiveShiftCard | null {
-  const shift = (status as Snapshot | null | undefined)?.activeShift as Snapshot | null | undefined;
-  if (!shift) return null;
+): LiveShiftCard[] {
+  return readOpenShifts(status).map((shift) => deriveLiveShiftCard(shift, now, timeZone));
+}
 
+function deriveLiveShiftCard(shift: Snapshot, now: number, timeZone: string): LiveShiftCard {
   const assignments = (shift.staffAssignments ?? []) as Snapshot[];
   const handovers = new Map(
     ((shift.handovers ?? []) as Snapshot[]).map((h) => [`${h.userId}:${h.duId}`, h]),
@@ -77,8 +81,12 @@ export function deriveLiveShiftCard(
   });
 
   const recon = (shift.reconciliation ?? {}) as Snapshot;
+  const name = shiftLabel(shift);
+  const label = formatShiftLabel(shift.businessDate, shift.shiftSequence) ?? name;
   return {
-    name: shiftLabel(shift),
+    id: String(shift.id),
+    name,
+    selectionLabel: [label, ...new Set(dus.map((du) => du.duName))].join(' · '),
     businessDate: shift.businessDate ? String(shift.businessDate) : null,
     businessDateLabel: shift.businessDate ? businessDateLabel(String(shift.businessDate)) : '',
     since: `since ${sinceLabel(String(shift.openedAt), now, timeZone)}`,

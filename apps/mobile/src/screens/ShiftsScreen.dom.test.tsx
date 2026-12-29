@@ -238,8 +238,40 @@ afterEach(() => {
 });
 
 describe('Shifts tab: live Shift', () => {
-  it('shows the header figures and one row per DU with its status', () => {
+  it('switches the live card, including the Drawers and opener, between concurrent Shifts', () => {
+    feed.status = {
+      ...liveStatus,
+      activeShifts: [
+        liveStatus.activeShift,
+        {
+          ...liveStatus.activeShift,
+          id: 'later-shift',
+          templateName: 'Relief Shift',
+          shiftSequence: 3,
+          openedByName: 'Anita',
+          staffAssignments: [
+            { id: 'a4', userId: 'u4', duId: 'd4', userName: 'Meera', duName: 'DU4' },
+          ],
+          handovers: [],
+        },
+      ],
+    };
     mount();
+    const live = screen.getByRole('region', { name: 'Live shift' });
+    expect(within(live).getByText('Ramesh K')).toBeTruthy();
+    expect(screen.getByRole('option', { name: '20261009-3 · DU4' })).toBeTruthy();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Open shifts' }), {
+      target: { value: 'later-shift' },
+    });
+    expect(within(live).getByText('Meera')).toBeTruthy();
+    expect(within(live).queryByText('Ramesh K')).toBeNull();
+    expect(screen.getByText('Opened by Anita')).toBeTruthy();
+  });
+
+  it('shows the header figures and one row per DU with its status', () => {
+    feed.status = { ...liveStatus, activeShifts: [liveStatus.activeShift] };
+    mount();
+    expect(screen.queryByRole('combobox', { name: 'Open shifts' })).toBeNull();
     const live = screen.getByRole('region', { name: 'Live shift' });
     expect(within(live).getByText('Shift 2')).toBeTruthy();
     expect(within(live).getByText(/Fri, 9 Oct · since 2:00 pm/)).toBeTruthy();

@@ -18,7 +18,12 @@ import type {
   UseCase,
   TenantReferenceReader,
 } from '../../kernel/index.js';
-import { resolveShiftBusinessDayWrite, type ShiftWriteDeps } from '../station-ops/shifts/index.js';
+import {
+  resolveShiftBusinessDayWrite,
+  type ShiftAssignmentReader,
+  type ShiftWriteDeps,
+} from '../station-ops/shifts/index.js';
+import { validateShiftAttribution } from '../station-ops/shifts/validate-shift-attribution.js';
 import type { StockMovement, StockMovementRepository } from '../inventory/index.js';
 import type { ProductRepository } from '../station-setup/products/index.js';
 import { computeLineTax } from '../finance/tax/index.js';
@@ -42,6 +47,7 @@ export interface RecordMerchandiseHandoverCommand {
 
 export interface RecordMerchandiseHandoverDeps extends ShiftWriteDeps {
   references: TenantReferenceReader;
+  shiftAssignments: ShiftAssignmentReader;
   sales: SaleRepository;
   handovers: MerchandiseHandoverRepository;
   stock: StockMovementRepository;
@@ -110,6 +116,9 @@ export class RecordMerchandiseHandover implements UseCase<
       return err(
         invariantViolation('Shift is not open', { shiftId: shift.id, status: shift.status }),
       );
+
+    const attribution = await validateShiftAttribution(this.deps.shiftAssignments, shift, cmd);
+    if (!attribution.success) return attribution;
 
     const now = ctx.clock.now().toISOString();
     const saleId = ctx.ids.newId();

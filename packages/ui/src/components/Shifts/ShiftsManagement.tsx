@@ -1,6 +1,6 @@
 import React, { useCallback, useRef, useEffect, useMemo, useState } from 'react';
 import { useNavIntentEntry, clearNavIntent } from '../../nav-intent/store.js';
-import { ROUTES, parseShiftCloseRoute } from '../../nav-intent/routes.js';
+import { ROUTES, parseShiftCloseRoute, shiftCloseRoute } from '../../nav-intent/routes.js';
 import type { RouteNavigate } from '../../nav-intent/useRoutePath.js';
 import { useQueryClient } from '@tanstack/react-query';
 import { formatShortDay } from '../../utils/format.js';
@@ -371,6 +371,9 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
     openQuickEntry(type, {
       origin: 'shifts',
       shiftName: activeShift?.templateName ?? null,
+      ...(type === 'merchandise-sale' && activeShift
+        ? { defaults: { targetShiftId: activeShift.id } }
+        : {}),
     });
   };
 
@@ -839,7 +842,14 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
       return (
         <>
           <CloseShiftPage
+            key={activeShift.id}
             shift={activeShift}
+            activeShifts={activeShifts}
+            onSwitchShift={(id) => {
+              selectShift(id);
+              flow.setConfirmWarningsChecked(false);
+              goRoute(shiftCloseRoute(id, 'cash'), { replace: true });
+            }}
             currentBusinessDate={currentBusinessDate}
             timeZone={stationSettings.timezone}
             step={view.step}

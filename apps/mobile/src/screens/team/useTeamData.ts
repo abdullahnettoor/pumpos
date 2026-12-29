@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useAccess, useShiftStatus, useStations, useUsers } from '@pump/ui';
 import type { Station } from '@pump/shared';
 import { onShiftIds, sortMembers, type TeamMember } from '../../lib/team/members.js';
+import { readOpenShifts } from '../../lib/home/live.js';
 import { teamWriteAccess, type TeamActor } from '../../lib/team/permissions.js';
 import { useShell } from '../../shell/context.js';
 
@@ -21,7 +22,7 @@ export function useTeamData() {
   const stations = useMemo<Station[]>(() => (stationsQ.data ?? []) as Station[], [stationsQ.data]);
   const members = useMemo(() => sortMembers((usersQ.data ?? []) as TeamMember[]), [usersQ.data]);
   const onShift = useMemo(
-    () => onShiftIds(statusQ.data?.activeShift?.staffAssignments),
+    () => onShiftIds(readOpenShifts(statusQ.data).flatMap((shift) => shift.staffAssignments ?? [])),
     [statusQ.data],
   );
   // The stations list is already limited to the user's own (a Manager sees only theirs).

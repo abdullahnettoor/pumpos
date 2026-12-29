@@ -417,6 +417,15 @@ describe('Home: honest sales headline', () => {
     expect(screen.queryByText(/counted at close/)).toBeNull();
   });
 
+  it('counts an open Shift in the current day when an earlier Shift is also open', () => {
+    const earlier = openShift('2026-10-08').activeShift;
+    const current = { ...openShift('2026-10-09').activeShift, templateName: 'Relief Shift' };
+    feed.status = { activeShift: earlier, activeShifts: [earlier, current] };
+    renderHome();
+    expect(screen.getByText('2 open shifts')).toBeTruthy();
+    expect(screen.getByText('Relief Shift fuel · counted at close')).toBeTruthy();
+  });
+
   it('labels the products group Live and the fuel group with its closed Shifts', () => {
     renderHome();
     const card = screen

@@ -41,6 +41,12 @@ export interface TerminalLinkInput {
   duId?: string | null;
 }
 
+export interface ShiftAssignmentReader {
+  listByShift(organizationId: string, shiftId: string): Promise<{ duId: string; userId: string }[]>;
+  /** Office/counter users who are not assigned to a Drawer on any open Shift at this Station. */
+  isCounterSeller(organizationId: string, stationId: string, userId: string): Promise<boolean>;
+}
+
 export interface ShiftRepository extends Repository<Shift> {
   /** Discovery read before Station -> Business Day -> Shift locks are acquired. */
   findByIdWithoutLock(id: string): Promise<Shift | null>;

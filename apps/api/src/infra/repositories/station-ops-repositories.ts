@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, gte, inArray, desc, or, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, gte, inArray, desc, ne, notExists, or, sql } from 'drizzle-orm';
 import { schema, type DbClient, type DbExecutor } from '@pump/db';
 import { readShiftActivityCounts } from './shift-activity-sql.js';
 import type {
@@ -11,6 +11,7 @@ import type {
   BusinessDayStatusItem,
   Shift,
   ShiftRepository,
+  ShiftAssignmentReader,
   GatedShift,
   ShiftWriteGateReader,
   ShiftWriteGateRows,
@@ -423,6 +424,48 @@ export class DrizzleShiftWriteGateReader implements ShiftWriteGateReader {
       .from(schema.shiftStaffAssignments)
       .where(eq(schema.shiftStaffAssignments.shiftId, shiftId));
     return r?.openingCash ?? '0';
+  }
+}
+
+export class DrizzleShiftAssignmentReader implements ShiftAssignmentReader {
+  constructor(private readonly db: DbExecutor) {}
+
+  async listByShift(organizationId: string, shiftId: string) {
+    const assignments = schema.shiftStaffAssignments;
+    const shifts = schema.shifts;
+    return this.db
+      .select({ duId: assignments.duId, userId: assignments.userId })
+      .from(assignments)
+      .innerJoin(shifts, eq(shifts.id, assignments.shiftId))
+      .where(and(eq(assignments.shiftId, shiftId), eq(shifts.organizationId, organizationId)));
+  }
+
+  async isCounterSeller(organizationId: string, stationId: string, userId: string) {
+    const { users, shifts, shiftStaffAssignments: assignments } = schema;
+    const openAssignment = this.db
+      .select({ userId: assignments.userId })
+      .from(assignments)
+      .innerJoin(shifts, eq(shifts.id, assignments.shiftId))
+      .where(
+        and(
+          eq(assignments.userId, userId),
+          eq(shifts.organizationId, organizationId),
+          eq(shifts.stationId, stationId),
+          eq(shifts.status, 'OPEN'),
+        ),
+      );
+    const [seller] = await this.db
+      .select({ id: users.id })
+      .from(users)
+      .where(
+        and(
+          eq(users.id, userId),
+          eq(users.organizationId, organizationId),
+          ne(users.role, 'Attendant'),
+          notExists(openAssignment),
+        ),
+      );
+    return Boolean(seller);
   }
 }
 

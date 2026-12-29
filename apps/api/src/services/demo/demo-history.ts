@@ -36,6 +36,7 @@ import {
   DrizzleShiftRepository,
   DrizzleShiftSummaryWriter,
   DrizzleShiftWriteGateReader,
+  DrizzleShiftAssignmentReader,
   DrizzleStaffDirectory,
   DrizzleFuelNameReader,
   DrizzleStockMovementWriter,
@@ -407,6 +408,7 @@ export async function seedDemoHistory(
     must(
       await new RecordCreditSale({
         references: new DrizzleTenantReferenceReader(tx),
+        shiftAssignments: new DrizzleShiftAssignmentReader(tx),
         ledger: new DrizzleCustomerLedgerRepository(tx),
         customers: new DrizzleCustomerRepository(tx),
         shifts,

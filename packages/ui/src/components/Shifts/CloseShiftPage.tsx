@@ -1,9 +1,15 @@
 import React, { useState } from 'react';
-import { historicalShiftMessage, type ShiftCloseCashSummaryLines } from '@pump/shared';
+import {
+  historicalShiftMessage,
+  shiftDisplayLabel,
+  type OpenShiftIdentity,
+  type ShiftCloseCashSummaryLines,
+} from '@pump/shared';
 import {
   Button,
   DataSection,
   Icon,
+  Select,
   StatusChip,
   VarianceChip,
   type SectionQuery,
@@ -43,6 +49,8 @@ export interface CloseShiftPageProps {
     openedAt: string;
     openedByName?: string | null;
   };
+  activeShifts?: OpenShiftIdentity[];
+  onSwitchShift?: (id: string) => void;
   currentBusinessDate: string;
   timeZone?: string;
   step: CloseStep;
@@ -183,6 +191,25 @@ export const CloseShiftPage: React.FC<CloseShiftPageProps> = (props) => {
         </ol>
 
         {historical && <CloseNote tone="warning">{historical}</CloseNote>}
+
+        {step === 'cash' && (props.activeShifts?.length ?? 0) > 1 && props.onSwitchShift && (
+          <label className="field-label flex items-center gap-2 self-start">
+            Target shift
+            <Select
+              inputSize="sm"
+              value={shift.id}
+              disabled={!cashValid || isClosing}
+              onChange={(event) => props.onSwitchShift?.(event.target.value)}
+            >
+              {props.activeShifts?.map((openShift) => (
+                <option key={openShift.id} value={openShift.id}>
+                  {shiftDisplayLabel({ ...openShift, shiftId: openShift.id })}
+                  {openShift.duCodes?.length ? ` · ${openShift.duCodes.join(', ')}` : ''}
+                </option>
+              ))}
+            </Select>
+          </label>
+        )}
 
         <DataSection
           title="close figures"

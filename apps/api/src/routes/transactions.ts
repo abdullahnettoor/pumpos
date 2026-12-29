@@ -117,6 +117,7 @@ import {
   DrizzleShiftRepository,
   DrizzleBusinessDayRepository,
   DrizzleShiftWriteGateReader,
+  DrizzleShiftAssignmentReader,
 } from '../infra/repositories/station-ops-repositories.js';
 import {
   DrizzleCustomerLedgerReader,
@@ -1438,19 +1439,26 @@ transactionsRouter.post(
     // The Shift owns the station; a body stationId is only cross-checked (#243).
     const shiftStation = await guardShiftStation(c, body);
     if (!shiftStation.ok) return shiftStation.response;
+    // An Attendant's own fallback attribution still has to belong to the Shift.
+    // Office actors can record a sale without naming a Drawer holder.
+    const sale =
+      isAttendant(user.role) && body?.shiftId && body.attendantId == null
+        ? { ...body, attendantId: user.id }
+        : body;
     // A "Credit" collection is a credit SALE (a receivable), not a payment. It is
     // recorded on the customer ledger with no drawer/stock impact.
     if (body?.paymentMethod === 'Credit') {
       const result = await runInTransaction(c.var.db, async (tx, events) => {
         const r = await new RecordCreditSale({
           references: new DrizzleTenantReferenceReader(tx),
+          shiftAssignments: new DrizzleShiftAssignmentReader(tx),
           ledger: new DrizzleCustomerLedgerRepository(tx),
           customers: new DrizzleCustomerRepository(tx),
           shifts: new DrizzleShiftRepository(tx),
           businessDays: new DrizzleBusinessDayRepository(tx),
           shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
           events,
-        }).execute(body, buildContext(user, { stationId: shiftStation.stationId, ...clock }));
+        }).execute(sale, buildContext(user, { stationId: shiftStation.stationId, ...clock }));
         if (r.success)
           await refreshShiftSummaryForShift(tx, events, user, (r.data as any)?.shiftId);
         return r;
@@ -1463,13 +1471,14 @@ transactionsRouter.post(
       const result = await runInTransaction(c.var.db, async (tx, events) => {
         const r = await new RecordOmcCardSale({
           references: new DrizzleTenantReferenceReader(tx),
+          shiftAssignments: new DrizzleShiftAssignmentReader(tx),
           ledger: new DrizzleCustomerLedgerRepository(tx),
           customers: new DrizzleCustomerRepository(tx),
           shifts: new DrizzleShiftRepository(tx),
           businessDays: new DrizzleBusinessDayRepository(tx),
           shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
           events,
-        }).execute(body, buildContext(user, { stationId: shiftStation.stationId, ...clock }));
+        }).execute(sale, buildContext(user, { stationId: shiftStation.stationId, ...clock }));
         if (r.success) {
           await new LedgerPostingService(tx).postOmcCardSale(user.organizationId, r.data);
           await refreshShiftSummaryForShift(tx, events, user, (r.data as any)?.shiftId);
@@ -1737,6 +1746,7 @@ transactionsRouter.post('/sales', writePolicyGuard('POST /transactions/sales'), 
 
     const saleUseCase = new CreateSale({
       references: new DrizzleTenantReferenceReader(tx),
+      shiftAssignments: new DrizzleShiftAssignmentReader(tx),
       sales: new DrizzleSaleRepository(tx),
       stock: new DrizzleStockMovementRepository(tx),
       ledger: new DrizzleCustomerLedgerRepository(tx),
@@ -1800,7 +1810,13 @@ transactionsRouter.post('/sales', writePolicyGuard('POST /transactions/sales'), 
     }
 
     return saleUseCase.execute(
-      { ...body, customerId, buyerDetails, supplierStateCode },
+      {
+        ...body,
+        attendantId: body.attendantId ?? (isAttendant(user.role) ? user.id : undefined),
+        customerId,
+        buyerDetails,
+        supplierStateCode,
+      },
       buildContext(user, {
         // The resolved station, so the core's own station clause engages
         // instead of no-opping on an absent context station (#243).
@@ -2769,6 +2785,7 @@ transactionsRouter.post(
     const result = await runInTransaction(db, (tx, events) =>
       new RecordMerchandiseHandover({
         references: new DrizzleTenantReferenceReader(tx),
+        shiftAssignments: new DrizzleShiftAssignmentReader(tx),
         sales: new DrizzleSaleRepository(tx),
         handovers: new DrizzleMerchandiseHandoverRepository(tx),
         stock: new DrizzleStockMovementRepository(tx),

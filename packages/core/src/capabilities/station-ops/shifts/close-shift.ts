@@ -154,14 +154,6 @@ export class CloseShift implements UseCase<CloseShiftCommand, CloseShiftResult> 
         invariantViolation('Shift is not open', { shiftId: shift.id, status: shift.status }),
       );
 
-    const pending = context.totals.drawers.filter((d) => d.cashHandedOver === null);
-    if (pending.length > 0)
-      return err(
-        invariantViolation('Every drawer must be handed over before closing the shift', {
-          shiftId: shift.id,
-          pendingDrawers: pending.map((d) => ({ attendantId: d.attendantId, duId: d.duId })),
-        }),
-      );
     const unknownDrop = (cmd.closeCashDrops ?? []).find(
       (d) =>
         drawerKey(d) !== '' && !context.totals.drawers.some((dr) => drawerKey(dr) === drawerKey(d)),
@@ -169,6 +161,15 @@ export class CloseShift implements UseCase<CloseShiftCommand, CloseShiftResult> 
     if (unknownDrop)
       return err(
         validationError('Cash drop names a drawer not on this shift', { drop: unknownDrop }),
+      );
+
+    const pending = context.totals.drawers.filter((d) => d.cashHandedOver === null);
+    if (pending.length > 0)
+      return err(
+        invariantViolation('Every drawer must be handed over before closing the shift', {
+          shiftId: shift.id,
+          pendingDrawers: pending.map((d) => ({ attendantId: d.attendantId, duId: d.duId })),
+        }),
       );
 
     const dbReadings = context.readings;

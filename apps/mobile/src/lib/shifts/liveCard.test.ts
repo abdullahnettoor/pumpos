@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { deriveLiveShiftCard, isHandoverDue } from './liveCard.js';
+import { deriveLiveShiftCards, isHandoverDue } from './liveCard.js';
 
 const tz = 'Asia/Kolkata';
 // 2026-10-09 08:30Z = 2:00 pm IST
@@ -65,14 +65,14 @@ const status = (over: Record<string, unknown> = {}) => ({
   },
 });
 
-describe('deriveLiveShiftCard', () => {
+describe('deriveLiveShiftCards', () => {
   it('has nothing without an open Shift', () => {
-    expect(deriveLiveShiftCard({ activeShift: null }, at('2026-10-09T09:00:00Z'), tz)).toBeNull();
-    expect(deriveLiveShiftCard(null, 0, tz)).toBeNull();
+    expect(deriveLiveShiftCards({ activeShift: null }, at('2026-10-09T09:00:00Z'), tz)).toEqual([]);
+    expect(deriveLiveShiftCards(null, 0, tz)).toEqual([]);
   });
 
   it('reads the header figures from the server totals', () => {
-    const card = deriveLiveShiftCard(status(), at('2026-10-09T11:42:00Z'), tz)!;
+    const [card] = deriveLiveShiftCards(status(), at('2026-10-09T11:42:00Z'), tz);
     expect(card).toMatchObject({
       name: 'Shift 2',
       businessDateLabel: 'Fri, 9 Oct',
@@ -88,24 +88,24 @@ describe('deriveLiveShiftCard', () => {
   });
 
   it('marks each DU Pending, Recorded or Handover due', () => {
-    const before = deriveLiveShiftCard(status(), at('2026-10-09T11:42:00Z'), tz)!;
+    const [before] = deriveLiveShiftCards(status(), at('2026-10-09T11:42:00Z'), tz);
     expect(before.dus.map((d) => d.status)).toEqual(['pending', 'recorded', 'pending']);
-    const after = deriveLiveShiftCard(status(), at('2026-10-09T17:00:00Z'), tz)!;
+    const [after] = deriveLiveShiftCards(status(), at('2026-10-09T17:00:00Z'), tz);
     expect(after.dus.map((d) => d.status)).toEqual(['due', 'recorded', 'due']);
   });
 
   it('carries the declared cash and the server variance on a recorded row', () => {
-    const card = deriveLiveShiftCard(status(), at('2026-10-09T11:42:00Z'), tz)!;
+    const [card] = deriveLiveShiftCards(status(), at('2026-10-09T11:42:00Z'), tz);
     expect(card.dus[1]).toMatchObject({ attendant: 'Sajid P', declared: 21480, variance: 0 });
     expect(card.dus[0]).toMatchObject({ declared: null, variance: null });
   });
 
   it('falls back to the assignment floats when the reconciliation is missing', () => {
-    const card = deriveLiveShiftCard(
+    const [card] = deriveLiveShiftCards(
       status({ reconciliation: undefined }),
       at('2026-10-09T11:42:00Z'),
       tz,
-    )!;
+    );
     expect(card.openingFloats).toBe(6000);
     expect(card.cashDrops).toBe(0);
   });

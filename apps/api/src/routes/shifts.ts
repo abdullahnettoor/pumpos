@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { DrizzleTenantReferenceReader } from '../infra/repositories/tenant-reference-reader.js';
-import { and, desc, eq, inArray, lt, ne, sql, getTableColumns } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, ne, sql, getTableColumns } from 'drizzle-orm';
 import { schema, type DbClient } from '@pump/db';
 import {
   attendantHandoverSchema,
@@ -1205,13 +1205,15 @@ shiftsRouter.get('/my-assignment', async (c) => {
         eq(schema.shifts.organizationId, user.organizationId),
         eq(schema.shifts.status, 'OPEN'),
       ),
-    );
+    )
+    .orderBy(asc(schema.shifts.openedAt), asc(schema.shifts.id));
 
   if (assignmentRows.length === 0) {
     return c.json({ success: true, data: null });
   }
 
-  // An attendant works one active shift at a time; anchor on the first.
+  // The Attendant lock keeps assignments at this Station on a single open Shift.
+  // Keep the first assigned Shift deterministic even across Stations.
   const shift = assignmentRows[0].shift;
   const myRows = assignmentRows.filter((r) => r.sa.shiftId === shift.id && r.sa.duId);
   // Name each dispenser once, then order by it — the attendant sees DU 2 before

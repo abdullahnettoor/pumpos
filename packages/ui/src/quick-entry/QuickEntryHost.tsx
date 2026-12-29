@@ -1,6 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { MerchandiseSaleEntryFormValues, Role } from '@pump/shared';
+import {
+  formatShiftLabel,
+  isAttendant,
+  type BusyShiftResources,
+  type MerchandiseSaleEntryFormValues,
+  type OpenShiftIdentity,
+  type Role,
+} from '@pump/shared';
 import { Drawer } from '../components/Drawer.js';
 import { MerchandiseSaleEntryForm } from '../components/transactions/MerchandiseSaleEntryForm.js';
 import { useToast } from '../components/primitives/ToastProvider.js';
@@ -51,12 +58,15 @@ export const QuickEntryHost: React.FC<QuickEntryHostProps> = ({
 
   // Lite mode: only the open shift's identity is needed for attribution.
   const statusQ = useShiftStatus(stationId, { lite: true, enabled: !!stationId && isSale });
-  const activeShift = statusQ.data?.activeShift ?? null;
-  const activeShiftId: string | undefined = activeShift?.id;
+  const activeShifts: OpenShiftIdentity[] =
+    statusQ.data?.activeShifts ?? (statusQ.data?.activeShift ? [statusQ.data.activeShift] : []);
+  const activeShift = activeShifts[0];
+  const busyAttendants: BusyShiftResources['attendantIds'] | undefined =
+    statusQ.data?.busyResources?.attendantIds;
 
   const [customers, setCustomers] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
-  const [sellers, setSellers] = useState<{ userId: string; userName: string }[]>([]);
+  const [sellers, setSellers] = useState<{ userId: string; userName: string; role: Role }[]>([]);
   const [stock, setStock] = useState<Record<string, number>>({});
 
   const [loading, setLoading] = useState(false);
@@ -116,8 +126,12 @@ export const QuickEntryHost: React.FC<QuickEntryHostProps> = ({
           setStock(stockMap);
           setSellers(
             (users || [])
-              .filter((u: any) => (u.status ? u.status === 'ACTIVE' : true))
-              .map((u: any) => ({ userId: u.id, userName: u.fullName || u.email || 'User' })),
+              .filter((u) => !u.status || u.status === 'ACTIVE')
+              .map((u) => ({
+                userId: u.id,
+                userName: u.fullName || u.email || 'User',
+                role: u.role,
+              })),
           );
         } catch (err: any) {
           if (!cancelled) setError(err.message || 'Failed to load form data');
@@ -134,9 +148,20 @@ export const QuickEntryHost: React.FC<QuickEntryHostProps> = ({
     // memoised toast context), so listing them costs nothing.
   }, [qe.token, isSale, stationId, qc, runTask]);
 
-  const shiftOptions = activeShift
-    ? [{ id: activeShift.id, label: `${activeShift.templateName} (Open)` }]
-    : [];
+  const shiftOptions = activeShifts.map((shift) => ({
+    id: shift.id,
+    label: [
+      formatShiftLabel(shift.businessDate, shift.shiftSequence),
+      shift.templateName,
+      shift.duCodes?.join(', '),
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  }));
+  const eligibleSellers = sellers.flatMap((seller) => {
+    const shiftId = busyAttendants?.[seller.userId]?.shiftId;
+    return shiftId || !isAttendant(seller.role) || !busyAttendants ? [{ ...seller, shiftId }] : [];
+  });
 
   const close = () => {
     setError(null);
@@ -145,8 +170,8 @@ export const QuickEntryHost: React.FC<QuickEntryHostProps> = ({
   };
 
   const handleMerchandise = async (values: MerchandiseSaleEntryFormValues) => {
-    const shiftId = values.targetShiftId || activeShiftId;
-    if (!shiftId) {
+    const shiftId = values.targetShiftId;
+    if (!activeShifts.some((shift) => shift.id === shiftId)) {
       setError('A shift must be open to record a product sale.');
       return;
     }
@@ -221,13 +246,17 @@ export const QuickEntryHost: React.FC<QuickEntryHostProps> = ({
   }
 
   // A merchandise sale is shift-anchored, so its title names the shift.
-  const title = activeShift ? `${activeShift.templateName} · Product sale` : 'Product sale';
+  const title =
+    activeShifts.length === 1 ? `${activeShift.templateName} · Product sale` : 'Product sale';
+  const requestedShiftId = qe.launch?.defaults?.targetShiftId;
+  const defaultShiftId =
+    activeShifts.find((shift) => shift.id === requestedShiftId)?.id ?? activeShift?.id;
 
   return (
     <Drawer isOpen={qe.open} onClose={close} title={title}>
-      {loading ? (
+      {loading || statusQ.isLoading ? (
         <div style={{ color: 'var(--text-muted)', fontSize: '13px' }}>Loading…</div>
-      ) : !activeShiftId ? (
+      ) : !activeShift ? (
         <div
           style={{
             backgroundColor: 'var(--state-warning-bg)',
@@ -245,12 +274,10 @@ export const QuickEntryHost: React.FC<QuickEntryHostProps> = ({
           shiftOptions={shiftOptions}
           products={products}
           customers={customers}
-          attendants={sellers}
+          attendants={eligibleSellers}
           stockByProduct={stock}
           defaultValues={{
-            targetShiftId: activeShiftId ?? '',
             paymentMethod: 'Cash',
-            attendantId: sellers[0]?.userId ?? '',
             lines: [
               {
                 productId: products[0]?.id ?? '',
@@ -261,6 +288,7 @@ export const QuickEntryHost: React.FC<QuickEntryHostProps> = ({
               },
             ],
             ...((qe.launch?.defaults ?? {}) as Record<string, any>),
+            targetShiftId: defaultShiftId,
           }}
           submitting={submitting}
           error={error}

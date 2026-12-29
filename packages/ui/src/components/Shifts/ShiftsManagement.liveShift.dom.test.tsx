@@ -322,6 +322,52 @@ describe('concurrent Shifts', () => {
     expect(screen.queryByText('This shift is not open')).toBeNull();
   });
 
+  it.each([1, 2])('offers a target Shift for drops at close with %i open Shift(s)', (count) => {
+    const changeRoute = vi.fn();
+    function ClosePage() {
+      const [route, setRoute] = useState(`/shifts/${first.id}/close?step=cash`);
+      return (
+        <ShiftsManagement
+          selectedStation={STATION}
+          userRole="Manager"
+          userName="Anita"
+          onNavigate={vi.fn()}
+          route={route}
+          onRouteChange={(next, options) => {
+            changeRoute(next, options);
+            setRoute(next);
+          }}
+        />
+      );
+    }
+    renderWithProviders(<ClosePage />, {
+      queryClient: seed(first, 'sh-0', { activeShifts: [first, second].slice(0, count) }),
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add drop' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Drop from drawer' }), {
+      target: { value: '' },
+    });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Drop amount' }), {
+      target: { value: '150' },
+    });
+
+    if (count === 1) {
+      expect(screen.queryByRole('combobox', { name: 'Target shift' })).toBeNull();
+    } else {
+      const selector = screen.getByRole('combobox', { name: 'Target shift' });
+      expect(selector).toHaveProperty('value', first.id);
+      fireEvent.change(selector, { target: { value: second.id } });
+      expect(changeRoute).toHaveBeenCalledWith(`/shifts/${second.id}/close?step=cash`, {
+        replace: true,
+      });
+      expect(screen.queryByRole('spinbutton', { name: 'Drop amount' })).toBeNull();
+      fireEvent.change(screen.getByRole('combobox', { name: 'Target shift' }), {
+        target: { value: first.id },
+      });
+    }
+    expect(screen.getByRole('spinbutton', { name: 'Drop amount' })).toHaveProperty('value', '150');
+  });
+
   it('opens the form with only idle DUs running and excludes busy resources from the request', async () => {
     openShift.mockResolvedValueOnce({ shift: { id: 'sh-2' } });
     getShiftStatus.mockReturnValue(new Promise(() => {}));
