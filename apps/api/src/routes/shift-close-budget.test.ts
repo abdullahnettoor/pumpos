@@ -173,14 +173,14 @@ describe('POST /shifts/close statement budget (#229)', () => {
     expect(body.data.shift.status).toBe('CLOSED');
 
     // The whole request: 4 access-policy reads + 1 auth read, then the close
-    // transaction in EXACTLY 10 statements — 7 consolidated executes plus the
-    // stock-movement insert, the shift upsert, and the events append.
+    // transaction in EXACTLY 11 statements — 7 consolidated executes plus the
+    // stock-movement insert, shift upsert, lock release, and events append.
     expect(counter).toEqual({
       selects: 5,
       executes: 7,
       inserts: 3, // stock movements + shift save + events outbox
       updates: 0,
-      deletes: 0,
+      deletes: 1,
     });
   });
 
@@ -242,7 +242,7 @@ describe('POST /shifts/close statement budget (#229)', () => {
     expect(res.status).toBe(200);
 
     // Same counts as the 4-nozzle case: the budget is size-independent.
-    expect(counter).toEqual({ selects: 5, executes: 7, inserts: 3, updates: 0, deletes: 0 });
+    expect(counter).toEqual({ selects: 5, executes: 7, inserts: 3, updates: 0, deletes: 1 });
   });
 
   // The offline/retry path: closes submitted with an Idempotency-Key run
@@ -306,7 +306,7 @@ describe('POST /shifts/close statement budget (#229)', () => {
       executes: 7,
       inserts: 4, // key reserve + stock movements + shift save + events outbox
       updates: 1, // cache the response on the reservation
-      deletes: 0,
+      deletes: 1,
     });
   });
 

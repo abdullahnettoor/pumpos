@@ -31,19 +31,21 @@ const du = (n: number) => ({
   openingFloat: 1000,
 });
 const live = (count: number, opened: string) => ({
-  activeShift: {
-    id: 's2',
-    templateName: 'Shift 2',
-    openedAt: opened,
-    scheduledEndTime: '22:00',
-    shiftTemplateId: 't2',
-    staffAssignments: Array.from({ length: count }, (_, i) => du(i + 1)),
-    handovers: [
-      { userId: 'u1', duId: 'd1', cashHandedOver: '900', varianceAmount: '0', cashDrops: '0' },
-    ],
-    nozzleReadings: [{ duId: 'd2', nozzleName: 'N2', productCode: 'HSD' }],
-    reconciliation: { openingFloat: count * 1000, handoverCashDrops: 0 },
-  },
+  activeShifts: [
+    {
+      id: 's2',
+      templateName: 'Shift 2',
+      openedAt: opened,
+      scheduledEndTime: '22:00',
+      shiftTemplateId: 't2',
+      staffAssignments: Array.from({ length: count }, (_, i) => du(i + 1)),
+      handovers: [
+        { userId: 'u1', duId: 'd1', cashHandedOver: '900', varianceAmount: '0', cashDrops: '0' },
+      ],
+      nozzleReadings: [{ duId: 'd2', nozzleName: 'N2', productCode: 'HSD' }],
+      reconciliation: { openingFloat: count * 1000, handoverCashDrops: 0 },
+    },
+  ],
 });
 
 function mount(
@@ -83,6 +85,40 @@ afterEach(() => {
 });
 
 describe('ForecourtCard live', () => {
+  it('shows each concurrent Shift with its own Dispensers and elapsed time', () => {
+    vi.setSystemTime(Date.parse('2026-10-09T17:12:00+05:30'));
+    const first = {
+      ...live(1, '2026-10-09T08:30:00Z').activeShifts[0],
+      businessDate: '2026-10-09',
+      shiftSequence: 1,
+    };
+    const second = {
+      ...first,
+      id: 's3',
+      shiftSequence: 2,
+      openedAt: '2026-10-09T09:30:00Z',
+      staffAssignments: [du(2)],
+      handovers: [],
+    };
+    hooks.useShiftStatus.mockReturnValue(ok({ activeShifts: [first, second] }));
+    hooks.useDashboardSummary.mockReturnValue(
+      ok({
+        activeShifts: [
+          { ...first, duCodes: ['DU1'], elapsedSeconds: 11520 },
+          { ...second, duCodes: ['DU2'], elapsedSeconds: 7920 },
+        ],
+      }),
+    );
+    const nav = mount('Owner');
+    const firstShift = screen.getByRole('button', { name: /20261009-1/ });
+    const secondShift = screen.getByRole('button', { name: /20261009-2/ });
+    expect(screen.getByText('Live 3h 12m')).toBeTruthy();
+    expect(screen.getByText('Live 2h 12m')).toBeTruthy();
+    expect(screen.getAllByTestId('du-row')).toHaveLength(2);
+    expect(firstShift.textContent).toContain('20261009-1');
+    fireEvent.click(secondShift);
+    expect(nav).toHaveBeenCalledWith('/shifts', { openLiveShiftId: 's3' });
+  });
   it('busy: Pending badges, unrecorded DUs first, 6 DUs', () => {
     vi.setSystemTime(Date.parse('2026-10-09T17:12:00+05:30'));
     hooks.useShiftStatus.mockReturnValue(ok(live(6, '2026-10-09T08:30:00.000Z')));
@@ -110,7 +146,7 @@ describe('ForecourtCard live', () => {
   it('variance chips: a surplus is amber, under half a paisa reads Balanced (#518)', () => {
     vi.setSystemTime(Date.parse('2026-10-09T17:12:00+05:30'));
     const shift = live(3, '2026-10-09T08:30:00.000Z');
-    shift.activeShift.handovers = [
+    shift.activeShifts[0].handovers = [
       { userId: 'u1', duId: 'd1', cashHandedOver: '900', varianceAmount: '0.004', cashDrops: '0' },
       { userId: 'u2', duId: 'd2', cashHandedOver: '900', varianceAmount: '120', cashDrops: '0' },
       { userId: 'u3', duId: 'd3', cashHandedOver: '900', varianceAmount: '-40', cashDrops: '0' },
@@ -137,7 +173,9 @@ describe('ForecourtCard live', () => {
     vi.setSystemTime(Date.parse('2026-10-09T17:12:00+05:30'));
     const l = live(3, '2026-10-09T08:30:00.000Z');
     hooks.useShiftStatus.mockReturnValue(
-      ok({ activeShift: { ...l.activeShift, businessDate: '2026-10-08', shiftSequence: 3 } }),
+      ok({
+        activeShifts: [{ ...l.activeShifts[0], businessDate: '2026-10-08', shiftSequence: 3 }],
+      }),
     );
     mount('Manager', vi.fn(), <ForecourtColumn />);
     expect(screen.getByText(/Live 3h 12m · Shift 3 · 8 Oct/)).toBeTruthy();
@@ -172,7 +210,7 @@ describe('ForecourtCard idle', () => {
 
   it('between shifts: next window, last closed, Open shift for Manager', () => {
     vi.setSystemTime(Date.parse('2026-10-09T14:10:00+05:30'));
-    hooks.useShiftStatus.mockReturnValue(ok({ activeShift: null }));
+    hooks.useShiftStatus.mockReturnValue(ok({ activeShifts: [] }));
     hooks.useDashboardSummary.mockReturnValue(ok(idleSummary));
     const nav = mount('Manager');
     expect(screen.getByText('Between shifts')).toBeTruthy();
@@ -186,7 +224,7 @@ describe('ForecourtCard idle', () => {
 
   it('day done: Day’s shifts done, no Open shift, even for Owner', () => {
     vi.setSystemTime(Date.parse('2026-10-09T23:00:00+05:30'));
-    hooks.useShiftStatus.mockReturnValue(ok({ activeShift: null }));
+    hooks.useShiftStatus.mockReturnValue(ok({ activeShifts: [] }));
     hooks.useDashboardSummary.mockReturnValue(
       ok({
         ...idleSummary,
@@ -216,14 +254,14 @@ describe('ForecourtCard idle', () => {
 
   it('no shift open: Owner gets a primary Open shift', () => {
     vi.setSystemTime(Date.parse('2026-10-09T06:20:00+05:30'));
-    hooks.useShiftStatus.mockReturnValue(ok({ activeShift: null }));
+    hooks.useShiftStatus.mockReturnValue(ok({ activeShifts: [] }));
     mount('Owner');
     expect(screen.getByRole('button', { name: 'Open shift' })).toBeTruthy();
   });
 
   it('no shift open: no Open shift for Accountant', () => {
     vi.setSystemTime(Date.parse('2026-10-09T06:20:00+05:30'));
-    hooks.useShiftStatus.mockReturnValue(ok({ activeShift: null }));
+    hooks.useShiftStatus.mockReturnValue(ok({ activeShifts: [] }));
     mount('Accountant');
     expect(screen.getByText('No shift running')).toBeTruthy();
     expect(screen.getByText('Shift 1 is scheduled from 6:00 am.')).toBeTruthy();
@@ -253,7 +291,7 @@ describe('ForecourtCard query states', () => {
   });
 
   it('Attendant: card hidden, queries disabled', () => {
-    hooks.useShiftStatus.mockReturnValue(ok({ activeShift: null }));
+    hooks.useShiftStatus.mockReturnValue(ok({ activeShifts: [] }));
     mount('Attendant' as never);
     expect(screen.queryByText('Forecourt')).toBeNull();
     expect(hooks.useShiftStatus).toHaveBeenCalledWith('st-1', { enabled: false });

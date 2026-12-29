@@ -7,7 +7,7 @@ import {
   BusinessEvents,
 } from '../../../kernel/index.js';
 import type { ExecutionContext } from '../../../kernel/index.js';
-import { OpenShift } from './open-shift.js';
+import { OpenShift as OpenShiftUseCase, type OpenShiftDeps } from './open-shift.js';
 import type {
   NozzleReading,
   NozzleReadingRepository,
@@ -19,6 +19,24 @@ import type {
 import type { BusinessDay, BusinessDayWriteRepository } from '../business-days/index.js';
 import type { Nozzle, NozzleRepository } from '../../station-setup/nozzles/index.js';
 import type { FuelPrice, FuelPriceRepository } from '../../station-setup/pricing/index.js';
+
+const emptyLocks: OpenShiftDeps['openShiftLocks'] = {
+  listByStation: async () => [],
+  acquire: async () => {},
+};
+const oneDrawer = {
+  stationId: 'st-1',
+  shiftTemplateId: 'tpl-1',
+  staffAssignments: [{ userId: 'u-1', duId: 'du-1' }],
+};
+
+class OpenShift extends OpenShiftUseCase {
+  constructor(
+    deps: Omit<OpenShiftDeps, 'openShiftLocks'> & Partial<Pick<OpenShiftDeps, 'openShiftLocks'>>,
+  ) {
+    super({ openShiftLocks: emptyLocks, ...deps });
+  }
+}
 
 class ShiftRepo implements ShiftRepository {
   readonly rows: Shift[] = [];
@@ -35,11 +53,9 @@ class ShiftRepo implements ShiftRepository {
     if (i >= 0) this.rows[i] = s;
     else this.rows.push(s);
   }
-  async findOpenByStation(orgId: string, stationId: string) {
-    return (
-      this.rows.find(
-        (r) => r.organizationId === orgId && r.stationId === stationId && r.status === 'OPEN',
-      ) ?? null
+  async listOpenByStation(orgId: string, stationId: string) {
+    return this.rows.filter(
+      (r) => r.organizationId === orgId && r.stationId === stationId && r.status === 'OPEN',
     );
   }
   async addStaffAssignments(shiftId: string, a: StaffAssignmentInput[]) {
@@ -379,13 +395,11 @@ describe('OpenShift', () => {
       nozzles: new NozzleRepo([]),
       nozzleReadings: new ReadingRepo(),
       fuelPrices: new PriceRepo([]),
-      // These cases predate the attendant rule and assign nobody, so the
-      // station runs no dispensers for their purposes.
-      dispensers: new InServiceDispenserRepo([]),
+      dispensers: new InServiceDispenserRepo(['du-1']),
       staff: new StaffDirectoryFake(),
       fuels: new FuelNamesFake(),
       events: new InProcessEventDispatcher({ store: new InMemoryEventStore() }),
-    }).execute({ stationId: 'st-1', shiftTemplateId: 'tpl-1' }, ctx);
+    }).execute(oneDrawer, ctx);
     expect(result.success).toBe(true);
     if (result.success) expect(result.data.shift.businessDayId).toBe('bd-existing');
     expect(businessDays.rows).toHaveLength(1);
@@ -394,11 +408,6 @@ describe('OpenShift', () => {
   it('locks the Business Day before checking its lifecycle state', async () => {
     const calls: string[] = [];
     const shifts = new ShiftRepo();
-    const originalFindOpen = shifts.findOpenByStation.bind(shifts);
-    shifts.findOpenByStation = async (...args) => {
-      calls.push('active-check');
-      return originalFindOpen(...args);
-    };
     const businessDays = new BdRepo();
     businessDays.rows.push({
       id: 'bd-existing',
@@ -429,16 +438,21 @@ describe('OpenShift', () => {
       references: { exists: async () => true },
       shifts,
       businessDays,
+      openShiftLocks: {
+        ...emptyLocks,
+        listByStation: async () => {
+          calls.push('active-check');
+          return [];
+        },
+      },
       nozzles: new NozzleRepo([]),
       nozzleReadings: new ReadingRepo(),
       fuelPrices: new PriceRepo([]),
-      // These cases predate the attendant rule and assign nobody, so the
-      // station runs no dispensers for their purposes.
-      dispensers: new InServiceDispenserRepo([]),
+      dispensers: new InServiceDispenserRepo(['du-1']),
       staff: new StaffDirectoryFake(),
       fuels: new FuelNamesFake(),
       events: new InProcessEventDispatcher({ store: new InMemoryEventStore() }),
-    }).execute({ stationId: 'st-1', shiftTemplateId: 'tpl-1' }, makeContext());
+    }).execute(oneDrawer, makeContext());
 
     expect(result.success).toBe(true);
     expect(calls).toEqual(['station-lock', 'active-check', 'day-lock', 'find']);
@@ -468,16 +482,11 @@ describe('OpenShift', () => {
       nozzles: new NozzleRepo([]),
       nozzleReadings: new ReadingRepo(),
       fuelPrices: new PriceRepo([]),
-      // These cases predate the attendant rule and assign nobody, so the
-      // station runs no dispensers for their purposes.
-      dispensers: new InServiceDispenserRepo([]),
+      dispensers: new InServiceDispenserRepo(['du-1']),
       staff: new StaffDirectoryFake(),
       fuels: new FuelNamesFake(),
       events: new InProcessEventDispatcher({ store: new InMemoryEventStore() }),
-    }).execute(
-      { stationId: 'st-1', shiftTemplateId: 'tpl-1', businessDate: '2026-03-14' },
-      makeContext(),
-    );
+    }).execute({ ...oneDrawer, businessDate: '2026-03-14' }, makeContext());
 
     expect(result.success).toBe(true);
     if (result.success) expect(result.data.shift.businessDayId).toBe('bd-past');
@@ -494,16 +503,11 @@ describe('OpenShift', () => {
       nozzles: new NozzleRepo([]),
       nozzleReadings: new ReadingRepo(),
       fuelPrices: new PriceRepo([]),
-      // These cases predate the attendant rule and assign nobody, so the
-      // station runs no dispensers for their purposes.
-      dispensers: new InServiceDispenserRepo([]),
+      dispensers: new InServiceDispenserRepo(['du-1']),
       staff: new StaffDirectoryFake(),
       fuels: new FuelNamesFake(),
       events: new InProcessEventDispatcher({ store: new InMemoryEventStore() }),
-    }).execute(
-      { stationId: 'st-1', shiftTemplateId: 'tpl-1', businessDate: '2026-03-14' },
-      makeContext(),
-    );
+    }).execute({ ...oneDrawer, businessDate: '2026-03-14' }, makeContext());
 
     expect(result.success).toBe(true);
     expect(businessDays.rows[0]?.businessDate).toBe('2026-03-14');
@@ -534,16 +538,11 @@ describe('OpenShift', () => {
       nozzles: new NozzleRepo([]),
       nozzleReadings: new ReadingRepo(),
       fuelPrices: new PriceRepo([]),
-      // These cases predate the attendant rule and assign nobody, so the
-      // station runs no dispensers for their purposes.
-      dispensers: new InServiceDispenserRepo([]),
+      dispensers: new InServiceDispenserRepo(['du-1']),
       staff: new StaffDirectoryFake(),
       fuels: new FuelNamesFake(),
       events: new InProcessEventDispatcher({ store: new InMemoryEventStore() }),
-    }).execute(
-      { stationId: 'st-1', shiftTemplateId: 'tpl-1', businessDate: '2026-03-14' },
-      makeContext(),
-    );
+    }).execute({ ...oneDrawer, businessDate: '2026-03-14' }, makeContext());
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -566,16 +565,11 @@ describe('OpenShift', () => {
       nozzles: new NozzleRepo([]),
       nozzleReadings: new ReadingRepo(),
       fuelPrices: new PriceRepo([]),
-      // These cases predate the attendant rule and assign nobody, so the
-      // station runs no dispensers for their purposes.
-      dispensers: new InServiceDispenserRepo([]),
+      dispensers: new InServiceDispenserRepo(['du-1']),
       staff: new StaffDirectoryFake(),
       fuels: new FuelNamesFake(),
       events: new InProcessEventDispatcher({ store: new InMemoryEventStore() }),
-    }).execute(
-      { stationId: 'st-1', shiftTemplateId: 'tpl-1', businessDate: '2026-03-16' },
-      makeContext(),
-    );
+    }).execute({ ...oneDrawer, businessDate: '2026-03-16' }, makeContext());
 
     expect(result.success).toBe(false);
     if (!result.success) expect(result.error.code).toBe('VALIDATION_ERROR');
@@ -589,56 +583,54 @@ describe('OpenShift', () => {
       nozzles: new NozzleRepo([]),
       nozzleReadings: new ReadingRepo(),
       fuelPrices: new PriceRepo([]),
-      // These cases predate the attendant rule and assign nobody, so the
-      // station runs no dispensers for their purposes.
-      dispensers: new InServiceDispenserRepo([]),
+      dispensers: new InServiceDispenserRepo(['du-1']),
       staff: new StaffDirectoryFake(),
       fuels: new FuelNamesFake(),
       events: new InProcessEventDispatcher({ store: new InMemoryEventStore() }),
-    }).execute(
-      { stationId: 'st-1', shiftTemplateId: 'tpl-1', businessDate: '2026-02-31' },
-      makeContext(),
-    );
+    }).execute({ ...oneDrawer, businessDate: '2026-02-31' }, makeContext());
 
     expect(result.success).toBe(false);
     if (!result.success) expect(result.error.code).toBe('VALIDATION_ERROR');
   });
 
-  it('rejects opening a second shift', async () => {
+  it('identifies the dispenser and owning Shift when an open overlaps', async () => {
     const shifts = new ShiftRepo();
-    shifts.rows.push({
-      id: 's0',
-      organizationId: 'org-1',
-      stationId: 'st-1',
-      businessDayId: 'bd',
-      shiftTemplateId: 't',
-      status: 'OPEN',
-      openedBy: 'u',
-      openedAt: '',
-      closedBy: null,
-      closedAt: null,
-      lockedAt: null,
-      openingCash: '0',
-      closingCash: null,
-      createdAt: '',
-      updatedAt: '',
-    });
     const result = await new OpenShift({
       references: { exists: async () => true },
       shifts,
+      openShiftLocks: {
+        listByStation: async () => [
+          {
+            resourceType: 'DU',
+            resourceId: 'du-1',
+            resourceName: 'DU1',
+            shiftId: 's0',
+            shiftLabel: '20260315-1',
+          },
+        ],
+        acquire: async () => {},
+      },
       businessDays: new BdRepo(),
       nozzles: new NozzleRepo([]),
       nozzleReadings: new ReadingRepo(),
       fuelPrices: new PriceRepo([]),
-      // These cases predate the attendant rule and assign nobody, so the
-      // station runs no dispensers for their purposes.
-      dispensers: new InServiceDispenserRepo([]),
+      dispensers: new InServiceDispenserRepo(['du-1', 'du-2']),
       staff: new StaffDirectoryFake(),
       fuels: new FuelNamesFake(),
       events: new InProcessEventDispatcher({ store: new InMemoryEventStore() }),
-    }).execute({ stationId: 'st-1', shiftTemplateId: 'tpl-1' }, makeContext());
-    expect(result.success).toBe(false);
-    if (!result.success) expect(result.error.code).toBe('CONFLICT');
+    }).execute(
+      {
+        stationId: 'st-1',
+        shiftTemplateId: 'tpl-1',
+        staffAssignments: [{ duId: 'du-1', userId: 'u1' }],
+      },
+      makeContext(),
+    );
+    expect(result).toMatchObject({
+      success: false,
+      error: { code: 'CONFLICT', message: expect.stringContaining('DU1 (Shift 20260315-1)') },
+    });
+    expect(shifts.rows).toHaveLength(0);
   });
 });
 
@@ -725,9 +717,15 @@ describe('OpenShift attendant requirement', () => {
     expect(result.success).toBe(true);
   });
 
-  it('opens a station that runs no dispensers at all', async () => {
+  it('requires an assigned dispenser even when the station has none in service', async () => {
     const result = await openWith({ inService: [], staffAssignments: [] }).run();
-    expect(result.success).toBe(true);
+    expect(result).toMatchObject({
+      success: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: expect.stringMatching(/at least one dispenser/i),
+      },
+    });
   });
 
   it('does not seed a reading for an out-of-service dispenser’s nozzle', async () => {

@@ -26,16 +26,18 @@ describe('sinceLabel', () => {
 describe('deriveLiveShift', () => {
   const now = Date.parse('2026-10-09T11:42:00.000Z');
   const status = {
-    activeShift: {
-      templateName: 'Shift 2',
-      openedAt: opened,
-      businessDate: '2026-10-09',
-      staffAssignments: [
-        { userId: 'u1', duId: 'd1' },
-        { userId: 'u2', duId: 'd2' },
-        { userId: 'u1', duId: 'd3' },
-      ],
-    },
+    activeShifts: [
+      {
+        templateName: 'Shift 2',
+        openedAt: opened,
+        businessDate: '2026-10-09',
+        staffAssignments: [
+          { userId: 'u1', duId: 'd1' },
+          { userId: 'u2', duId: 'd2' },
+          { userId: 'u1', duId: 'd3' },
+        ],
+      },
+    ],
   };
 
   it('describes the running Shift', () => {
@@ -52,13 +54,13 @@ describe('deriveLiveShift', () => {
   });
 
   it('is null when no Shift is open', () => {
-    expect(deriveLiveShift({ activeShift: null }, '2026-10-09', now, tz)).toBeNull();
+    expect(deriveLiveShift({ activeShifts: [] }, '2026-10-09', now, tz)).toBeNull();
     expect(deriveLiveShift(undefined, '2026-10-09', now, tz)).toBeNull();
   });
 
   it('copes with a Shift that has no one assigned yet', () => {
     const r = deriveLiveShift(
-      { activeShift: { openedAt: opened, businessDate: '2026-10-09' } },
+      { activeShifts: [{ openedAt: opened, businessDate: '2026-10-09' }] },
       '2026-10-09',
       now,
       tz,

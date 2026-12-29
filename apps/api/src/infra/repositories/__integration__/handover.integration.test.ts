@@ -412,13 +412,13 @@ describe.skipIf(!CONNECTION)('POST /shifts/handovers against real Postgres', () 
       varianceAmount: number;
     }
     interface StatusAnswer {
-      activeShift: {
+      activeShifts: {
         staffAssignments: {
           userId: string;
           duId: string;
           attributed: { merchandiseCash: number; expectedExtra: number };
         }[];
-      };
+      }[];
     }
     const handOver = async (
       duId: string,
@@ -454,7 +454,7 @@ describe.skipIf(!CONNECTION)('POST /shifts/handovers against real Postgres', () 
     it('folds the product cash into DU-1 expected extra only, on the shift status', async () => {
       const res = await app.request(`/status?stationId=${STATION}`);
       expect(res.status).toBe(200);
-      const shift = ((await res.json()) as { data: StatusAnswer }).data.activeShift;
+      const shift = ((await res.json()) as { data: StatusAnswer }).data.activeShifts[0];
       const extra = (duId: string) =>
         shift.staffAssignments.find((a) => a.userId === TWO_DU_ATTENDANT && a.duId === duId)
           ?.attributed;
@@ -547,7 +547,7 @@ describe.skipIf(!CONNECTION)('POST /shifts/handovers against real Postgres', () 
       data: staged,
     });
     expect(await (await app.request(`/status?stationId=${STATION}`)).json()).toMatchObject({
-      data: { activeShift: { handovers: staged } },
+      data: { activeShifts: [{ handovers: staged }] },
     });
     expect(await (await app.request('/my-assignment')).json()).toMatchObject({
       data: {

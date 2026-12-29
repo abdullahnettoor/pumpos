@@ -36,6 +36,9 @@ const DEFAULT_SETUP = {
 };
 
 class ShiftRepo implements ShiftRepository {
+  async listOpenByStation() {
+    return this.row.status === 'OPEN' ? [this.row] : [];
+  }
   saved: Shift | null = null;
 
   constructor(
@@ -55,9 +58,6 @@ class ShiftRepo implements ShiftRepository {
 
   async save(shift: Shift) {
     this.saved = shift;
-  }
-  async findOpenByStation() {
-    return this.row.status === 'OPEN' ? this.row : null;
   }
   async addStaffAssignments() {}
   async addTerminalLinks() {}
@@ -143,6 +143,7 @@ function makeDeps(opts?: {
   const businessDays = new BusinessDayRepo(opts?.day ?? openDay, opts?.calls);
   const store = new InMemoryEventStore();
   const events = new InProcessEventDispatcher({ store });
+  const released: [string, string, string][] = [];
   const cancelState: CancelShiftStateReader = {
     async countActivity() {
       return { ...ZERO_COUNTS, ...opts?.counts };
@@ -156,17 +157,23 @@ function makeDeps(opts?: {
       shifts,
       businessDays,
       cancelState,
+      openShiftLocks: {
+        releaseForShift: async (organizationId: string, stationId: string, shiftId: string) => {
+          released.push([organizationId, stationId, shiftId]);
+        },
+      },
       events,
     }),
     shifts,
     businessDays,
     store,
+    released,
   };
 }
 
 describe('CancelShift', () => {
   it('cancels an empty OPEN shift, records audit fields, emits SHIFT_CANCELLED, and returns setupSnapshot', async () => {
-    const { deps, shifts, businessDays, store } = makeDeps();
+    const { deps, shifts, businessDays, store, released } = makeDeps();
 
     const result = await new CancelShift(deps).execute(
       { shiftId: 'shift-1', reason: '  Wrong template selected  ' },
@@ -174,6 +181,7 @@ describe('CancelShift', () => {
     );
 
     expect(result.success).toBe(true);
+    expect(released).toEqual([['org-1', 'station-1', 'shift-1']]);
     if (!result.success) return;
 
     expect(shifts.saved).toMatchObject({

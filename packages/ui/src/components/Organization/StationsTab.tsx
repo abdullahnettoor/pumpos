@@ -69,7 +69,7 @@ const StationCard: React.FC<{
     settings: station.settings,
     tanks: tanksQ.data,
     dispensers: dispensersQ.data,
-    openShift: statusQ.data ? (statusQ.data.shift ?? null) : undefined,
+    openShifts: statusQ.data?.activeShifts,
   });
   return (
     <Panel role="region" aria-label={station.name} data-testid="station-card">

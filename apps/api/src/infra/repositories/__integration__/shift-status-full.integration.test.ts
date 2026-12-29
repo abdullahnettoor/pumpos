@@ -356,7 +356,7 @@ describe.skipIf(!CONNECTION)('GET /shifts/status full mode against real Postgres
 
   it('serves the open business day and the enriched active shift', () => {
     expect(data.businessDay).toMatchObject({ id: DAY, status: 'OPEN', businessDate: '2026-03-10' });
-    expect(data.activeShift).toMatchObject({
+    expect(data.activeShifts[0]).toMatchObject({
       id: OPEN_SHIFT,
       templateName: 'Morning',
       businessDate: '2026-03-10',
@@ -364,14 +364,13 @@ describe.skipIf(!CONNECTION)('GET /shifts/status full mode against real Postgres
       scheduledEndTime: '14:00',
       openedByName: 'Meera',
     });
-    expect(data.shift.id).toBe(OPEN_SHIFT);
     // Two nozzles were read at open; one of their pumps has since gone out of
     // service, and its reading stays with the shift regardless.
-    expect(data.readings).toHaveLength(2);
+    expect(data.activeShifts[0].nozzleReadings).toHaveLength(2);
   });
 
   it('enriches nozzle readings with nozzle/product/tank/DU names', () => {
-    expect(data.activeShift.nozzleReadings[0]).toMatchObject({
+    expect(data.activeShifts[0].nozzleReadings[0]).toMatchObject({
       nozzleName: 'N1',
       productName: 'Petrol',
       productCode: 'MS',
@@ -385,8 +384,8 @@ describe.skipIf(!CONNECTION)('GET /shifts/status full mode against real Postgres
   });
 
   it('carries staff assignments with attribution and credit lines', () => {
-    expect(data.activeShift.staffAssignments).toHaveLength(1);
-    const sa = data.activeShift.staffAssignments[0];
+    expect(data.activeShifts[0].staffAssignments).toHaveLength(1);
+    const sa = data.activeShifts[0].staffAssignments[0];
     expect(sa).toMatchObject({
       userName: 'Arun',
       duName: 'DU-1',
@@ -408,7 +407,7 @@ describe.skipIf(!CONNECTION)('GET /shifts/status full mode against real Postgres
   });
 
   it('carries handovers with terminal entries and terminal links', () => {
-    const h = data.activeShift.handovers[0];
+    const h = data.activeShifts[0].handovers[0];
     expect(h).toMatchObject({
       attendantName: 'Arun',
       duName: 'DU-1',
@@ -416,7 +415,7 @@ describe.skipIf(!CONNECTION)('GET /shifts/status full mode against real Postgres
       creditTotal: 2000,
     });
     expect(h.terminalEntries[0]).toMatchObject({ cardAmount: '400.00', upiAmount: '100.00' });
-    expect(data.activeShift.terminalLinks[0]).toMatchObject({
+    expect(data.activeShifts[0].terminalLinks[0]).toMatchObject({
       terminalId: TERMINAL,
       label: 'POS 1',
       provider: 'HDFC',
@@ -426,7 +425,7 @@ describe.skipIf(!CONNECTION)('GET /shifts/status full mode against real Postgres
 
   it('computes the same drawer reconciliation the close path uses', () => {
     // Handover cash 5000 (attendant's merch cash is inside it); no outside sellers.
-    expect(data.activeShift.reconciliation).toMatchObject({
+    expect(data.activeShifts[0].reconciliation).toMatchObject({
       cashSales: 5000,
       handoverCash: 5000,
       merchCashOutsideHandover: 0,
@@ -435,7 +434,7 @@ describe.skipIf(!CONNECTION)('GET /shifts/status full mode against real Postgres
       // Σ floats + cash sales − drops; collections never reach the drawer.
       expectedDrawerCash: 5000,
     });
-    expect(data.activeShift.reconciliation).not.toHaveProperty('cashCollections');
+    expect(data.activeShifts[0].reconciliation).not.toHaveProperty('cashCollections');
   });
 
   it('serves the last closed shift with its stored summary and the recent list', () => {
@@ -448,8 +447,8 @@ describe.skipIf(!CONNECTION)('GET /shifts/status full mode against real Postgres
     expect(data.lastShiftSummary.snapshotData).toMatchObject({ templateName: 'Morning' });
     expect(data.recentClosedShifts).toHaveLength(1);
     expect(data.recentClosedShifts[0]).toMatchObject({ id: CLOSED_SHIFT, templateName: 'Morning' });
-    // An open shift exists, so reopen is not offered.
-    expect(data.canReopenLastShift).toBe(false);
+    // The open Shift uses none of the last closed Shift's resources.
+    expect(data.canReopenLastShift).toBe(true);
     expect(data.gracePeriodExpiresAt).not.toBeNull();
   });
 
@@ -484,7 +483,9 @@ describe.skipIf(!CONNECTION)('GET /shifts/status full mode against real Postgres
       // shift already running. Dropping these would strand an open shift:
       // a pump put out of service mid-shift would lose the closing reading
       // its own opening reading demands, and the shift could never close.
-      const onShift = data.activeShift.nozzleReadings.map((r: any) => r.nozzleName ?? r.nozzleId);
+      const onShift = data.activeShifts[0].nozzleReadings.map(
+        (r: any) => r.nozzleName ?? r.nozzleId,
+      );
       expect(onShift).toHaveLength(2);
     });
   });

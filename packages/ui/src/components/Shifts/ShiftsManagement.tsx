@@ -1,6 +1,6 @@
 import React, { useCallback, useRef, useEffect, useMemo, useState } from 'react';
-import { useNavIntent, clearNavIntent } from '../../nav-intent/store.js';
-import { ROUTES, parseShiftCloseRoute } from '../../nav-intent/routes.js';
+import { useNavIntentEntry, clearNavIntent } from '../../nav-intent/store.js';
+import { ROUTES, parseShiftCloseRoute, shiftCloseRoute } from '../../nav-intent/routes.js';
 import type { RouteNavigate } from '../../nav-intent/useRoutePath.js';
 import { useQueryClient } from '@tanstack/react-query';
 import { formatShortDay } from '../../utils/format.js';
@@ -17,6 +17,7 @@ import { BusinessDayTab } from './BusinessDayTab.js';
 import { seedStaffAssignments } from './seedStaffAssignments.js';
 import { buildOpenShiftAssignments, clearDuFromSetup } from './openShiftAssignments.js';
 import { OpenShiftForm } from './OpenShiftForm.js';
+import { OpenShiftSwitcher } from './OpenShiftSwitcher.js';
 import { noRateRefusal } from './shiftRates.js';
 import { LiveShiftView } from './LiveShiftView.js';
 import { IdleShiftView } from './IdleShiftView.js';
@@ -50,7 +51,14 @@ import {
 } from '../../query/hooks.js';
 import type { PendingTankDipWorkflow } from '../../query/stockCountMutation.js';
 import { openQuickEntry, useQuickEntry, type QuickEntryType } from '../../quick-entry/store.js';
-import { businessDateSettings, can, canAny, Station } from '@pump/shared';
+import {
+  businessDateSettings,
+  can,
+  canAny,
+  dispenserLabel,
+  type BusyShiftResources,
+  Station,
+} from '@pump/shared';
 import { principalFor } from '../../access/effectivePrincipal.js';
 import type { OpenShiftFormValues } from '@pump/shared';
 import { useStationBusinessDate } from '../../hooks/useStationBusinessDate.js';
@@ -154,7 +162,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   // Idle Live shift: today so far, from the Business Day's DSR (the Dashboard
   // and Business days read the same cached preview).
   const todayQ = useDailyDssrPreview(stationId, currentBusinessDate, {
-    enabled: !!stationId && !!statusQ.data && !statusQ.data.activeShift && canWorkLiveShift,
+    enabled: !!stationId && statusQ.data?.activeShifts.length === 0 && canWorkLiveShift,
   });
   const todayFigures = useMemo(() => dayFigures(todayQ.data?.snapshotData), [todayQ.data]);
   const invalidateOperational = useInvalidateOperational();
@@ -163,7 +171,13 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   const qc = useQueryClient();
   const toast = useToast();
   const data = statusQ.data ?? null;
+  const activeShifts: any[] = data?.activeShifts ?? [];
+  const busyResources: BusyShiftResources | undefined = data?.busyResources;
+  const idleDispensers = (
+    (data?.dispensers ?? []) as Array<{ id: string; code?: string; name?: string }>
+  ).filter((du) => !busyResources?.duIds[du.id]);
   const [viewingShiftSummary, setViewingShiftSummary] = useState(false);
+  const [selectedShiftId, setSelectedShiftId] = useState<string | null>(null);
 
   // Shift Tab Sub-Navigation
   const [selectedSubTab, setSelectedSubTab] = useState<'today' | 'business-day' | 'history'>(
@@ -173,7 +187,11 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   // Deep link from the top-bar business-day pill. Derived rather than synced by
   // an effect; this consumer had no re-fire guard at all and relied purely on
   // the parent nulling the prop in time.
-  const intent = useNavIntent();
+  const { intent, token: intentToken } = useNavIntentEntry();
+  const intentLiveShiftId = intent?.openLiveShiftId ?? null;
+  const requestedShiftId = closeRoute?.shiftId ?? intentLiveShiftId ?? selectedShiftId;
+  const activeShift =
+    activeShifts.find((shift) => shift.id === requestedShiftId) ?? activeShifts[0] ?? null;
   const intentBusinessDay = intent?.openBusinessDayDate ?? null;
   // Deep link to one closed shift's summary (dashboard "Last closed shift" card).
   const intentShiftSummaryId = intent?.openShiftSummaryId ?? null;
@@ -183,7 +201,9 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
       ? 'business-day'
       : intentShiftSummaryId
         ? 'history'
-        : selectedSubTab;
+        : intentLiveShiftId
+          ? 'today'
+          : selectedSubTab;
   const requestedBusinessDayDate = intentBusinessDay ?? selectedBusinessDayDate;
   const setShiftSubTab = (tab: 'today' | 'business-day' | 'history') => {
     clearNavIntent();
@@ -225,19 +245,23 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   const [prefillFromCancel, setPrefillFromCancel] = useState(false);
   const [editSetupOpen, setEditSetupOpen] = useState(false);
   const [cancelShiftOpen, setCancelShiftOpen] = useState(false);
+  const [openFormVisible, setOpenFormVisible] = useState(false);
   const [dateSyncStationId, setDateSyncStationId] = useState(stationId);
   const [dateSyncBusinessDate, setDateSyncBusinessDate] = useState(currentBusinessDate);
   if (stationId !== dateSyncStationId) {
     setDateSyncStationId(stationId);
+    setSelectedShiftId(null);
     setDateSyncBusinessDate(currentBusinessDate);
     setPreserveNextShiftDate(false);
     setPrefillFromCancel(false);
     setEditSetupOpen(false);
     setCancelShiftOpen(false);
+    setOpenFormVisible(false);
     setBusinessDate(currentBusinessDate);
   } else if (currentBusinessDate !== dateSyncBusinessDate) {
     setDateSyncBusinessDate(currentBusinessDate);
-    if (!data?.activeShift && !preserveNextShiftDate) setBusinessDate(currentBusinessDate);
+    if ((openFormVisible || !activeShift) && !preserveNextShiftDate)
+      setBusinessDate(currentBusinessDate);
   }
   const [staffAssignments, setStaffAssignments] = useState<
     { userId: string; duId: string; openingFloat: number }[]
@@ -252,8 +276,6 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
     { nozzleId: string; openingReading: number }[]
   >([]);
   const [isOpening, setIsOpening] = useState(false);
-  // Idle Live shift: the open-shift form shows once the operator asks for it.
-  const [openFormVisible, setOpenFormVisible] = useState(false);
   // One Idempotency-Key session for the open-shift form's lifetime: a retry
   // after a lost answer reuses the key even if the form was edited, so the
   // server refuses it as an edited retry rather than opening a second shift.
@@ -272,6 +294,24 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   // Handover Drawer states
   const [handoverDrawerOpen, setHandoverDrawerOpen] = useState(false);
   const [selectedHandoverAssignment, setSelectedHandoverAssignment] = useState<any>(null);
+  const selectShift = (id: string) => {
+    setSelectedShiftId(id);
+    setSelectedSubTab('today');
+    setOpenFormVisible(false);
+    setPrefillFromCancel(false);
+    setViewingShiftSummary(false);
+    setHandoverDrawerOpen(false);
+    setEditSetupOpen(false);
+    setCancelShiftOpen(false);
+  };
+  const [takenShiftIntent, setTakenShiftIntent] = useState<number | null>(null);
+  if (intentLiveShiftId && data && takenShiftIntent !== intentToken) {
+    setTakenShiftIntent(intentToken);
+    selectShift(intentLiveShiftId);
+  }
+  useEffect(() => {
+    if (intentLiveShiftId && takenShiftIntent === intentToken) clearNavIntent();
+  }, [intentLiveShiftId, intentToken, takenShiftIntent]);
   const handleOpenHandoverDrawer = async (assignment: any) => {
     setSelectedHandoverAssignment(assignment);
     setHandoverDrawerOpen(true);
@@ -292,7 +332,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   // Live shift totals derive from a cached query so any operational mutation
   // (quick entry via the global host, handovers, etc.) refreshes them via
   // invalidateOperational — no manual reload wiring.
-  const shiftTxQ = useShiftTransactions(data?.activeShift?.id ?? null);
+  const shiftTxQ = useShiftTransactions(activeShift?.id ?? null);
   const shiftTotals = useMemo(() => computeShiftTotals(shiftTxQ.data), [shiftTxQ.data]);
   const beforeHandovers = useMemo<PreHandoverTotals>(
     () => ({
@@ -315,6 +355,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
     timeZone: stationSettings.timezone,
     currentBusinessDate,
     statusQ,
+    activeShift,
     closeRoute,
     goRoute,
     creditSales: shiftTotals.creditSales,
@@ -329,7 +370,10 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
     // ("not part of <shift>") rather than taking the shift's name as its title.
     openQuickEntry(type, {
       origin: 'shifts',
-      shiftName: data?.activeShift?.templateName ?? null,
+      shiftName: activeShift?.templateName ?? null,
+      ...(type === 'merchandise-sale' && activeShift
+        ? { defaults: { targetShiftId: activeShift.id } }
+        : {}),
     });
   };
 
@@ -372,7 +416,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
 
   // Keyboard shortcuts (E/C/V/P) — active only on Today tab with an open shift and no other overlay focused.
   useEffect(() => {
-    if (!data?.activeShift?.id) return;
+    if (!activeShift?.id) return;
     if (shiftSubTab !== 'today') return;
     if (viewingShiftSummary || requestedHistoryShiftId) return;
     if (onCloseRoute || qe.open || handoverDrawerOpen) return;
@@ -403,7 +447,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, [
-    data?.activeShift?.id,
+    activeShift?.id,
     shiftSubTab,
     viewingShiftSummary,
     requestedHistoryShiftId,
@@ -418,24 +462,29 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   if (statusData && selectedStation && statusData !== initializedStatusData) {
     setInitializedStatusData(statusData);
 
-    if (statusData.activeShift?.businessDate) {
-      setBusinessDate(statusData.activeShift.businessDate);
+    const refreshedShift =
+      statusData.activeShifts.find((shift: { id: string }) => shift.id === activeShift?.id) ??
+      statusData.activeShifts[0];
+    if (refreshedShift?.businessDate && !openFormVisible) {
+      setBusinessDate(refreshedShift.businessDate);
       setPreserveNextShiftDate(false);
     }
 
-    if (!prefillFromCancel) {
+    if (!prefillFromCancel && !openFormVisible) {
       if (statusData.templates && statusData.templates.length > 0) {
         setSelectedTemplateId((prev: string) => prev || statusData.templates[0].id);
       }
-      setStaffAssignments(seedStaffAssignments(statusData.dispensers));
+      setStaffAssignments(seedStaffAssignments(idleDispensers));
       setSkippedDuIds(new Set());
       if (statusData.terminals) {
         setTerminalAssignments(
-          statusData.terminals.map((t: any) => ({ terminalId: t.id, duId: '' })),
+          statusData.terminals
+            .filter((t: { id: string }) => !busyResources?.terminalIds[t.id])
+            .map((t: { id: string }) => ({ terminalId: t.id, duId: '' })),
         );
       }
     }
-    if (statusData.nozzles) {
+    if (statusData.nozzles && !openFormVisible) {
       setInitialReadings(
         statusData.nozzles.map((nz: any) => ({
           nozzleId: nz.id,
@@ -456,18 +505,34 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
         stationId: selectedStation.id,
         shiftTemplateId: values.shiftTemplateId,
         businessDate: values.businessDate,
-        ...buildOpenShiftAssignments(staffAssignments, terminalAssignments, skippedDuIds),
+        ...buildOpenShiftAssignments(
+          staffAssignments.filter(
+            (a) => !busyResources?.duIds[a.duId] && !busyResources?.attendantIds[a.userId],
+          ),
+          terminalAssignments.filter(
+            (t) => !busyResources?.terminalIds[t.terminalId] && !busyResources?.duIds[t.duId],
+          ),
+          new Set([...skippedDuIds].filter((id) => !busyResources?.duIds[id])),
+        ),
       };
 
       // If no last shift exists, send the manual override initial readings
       if (!data.lastShift) {
-        payload.initialReadings = initialReadings;
+        const idleNozzleIds = new Set(
+          (data.nozzles ?? [])
+            .filter(
+              (n: { duId: string }) => !busyResources?.duIds[n.duId] && !skippedDuIds.has(n.duId),
+            )
+            .map((n: { id: string }) => n.id),
+        );
+        payload.initialReadings = initialReadings.filter((r) => idleNozzleIds.has(r.nozzleId));
       }
 
       openShiftKeys.current ??= officeSubmitKeys.session(`shift:open:${selectedStation.id}`);
-      await sendKeyed(openShiftKeys.current, payload, (key) =>
+      const result = await sendKeyed(openShiftKeys.current, payload, (key) =>
         shiftService.openShift(payload, { idempotencyKey: key }),
       );
+      setSelectedShiftId(result.shift.id);
       // The open is saved: report it now; the workspace refreshes in the
       // background (caching rule 6) and the new shift shows when it lands.
       showOpenForm(false);
@@ -496,7 +561,11 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   };
 
   const handleStaffAssignmentChange = (duId: string, userId: string) => {
-    setStaffAssignments((prev) => prev.map((a) => (a.duId === duId ? { ...a, userId } : a)));
+    setStaffAssignments((prev) => {
+      const current = prev.find((assignment) => assignment.duId === duId);
+      if (!current) return [...prev, { duId, userId, openingFloat: 0 }];
+      return prev.map((a) => (a.duId === duId ? { ...a, userId } : a));
+    });
   };
 
   const handleOpeningFloatChange = (duId: string, openingFloat: number) => {
@@ -518,9 +587,14 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   };
 
   const handleTerminalAssignmentChange = (terminalId: string, duId: string) => {
-    setTerminalAssignments((prev) =>
-      prev.map((t) => (t.terminalId === terminalId ? { ...t, duId } : t)),
-    );
+    setTerminalAssignments((prev) => [
+      ...prev.filter((t) => t.terminalId !== terminalId),
+      { terminalId, duId },
+    ]);
+  };
+  const handleToggleTerminal = (terminalId: string, included: boolean) => {
+    if (included) handleTerminalAssignmentChange(terminalId, '');
+    else setTerminalAssignments((prev) => prev.filter((t) => t.terminalId !== terminalId));
   };
 
   const handleInitialReadingChange = (nozzleId: string, openingReading: number) => {
@@ -531,7 +605,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
 
   // Handovers in flight or refused, and whether the shift's money is still
   // to be confirmed by the refresh (#606).
-  const handoverWrites = useHandoverWrites(data?.activeShift?.id ?? null);
+  const handoverWrites = useHandoverWrites(activeShift?.id ?? null);
   const money = useShiftMoneyState(handoverWrites, stationId, statusQ);
   const retryMoney = () => runTask(statusQ.refetch(), 'Could not refresh the shift.');
   // The live board and the close page read the shift status (#606 review): a
@@ -556,7 +630,6 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   }
 
   // The status payload is untyped; LiveShiftView reads it through `LiveShift`.
-  const activeShift = data?.activeShift ?? null;
   const lastShift = data?.lastShift ?? null;
   const lastShiftSummary = data?.lastShiftSummary ?? null;
   const isZeroState = activeShift?.isZeroState === true;
@@ -772,7 +845,14 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
       return (
         <>
           <CloseShiftPage
+            key={activeShift.id}
             shift={activeShift}
+            activeShifts={activeShifts}
+            onSwitchShift={(id) => {
+              selectShift(id);
+              flow.setConfirmWarningsChecked(false);
+              goRoute(shiftCloseRoute(id, 'cash'), { replace: true });
+            }}
             currentBusinessDate={currentBusinessDate}
             timeZone={stationSettings.timezone}
             step={view.step}
@@ -868,24 +948,26 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
     );
   }
 
-  const primary = activeShift
-    ? mayClose
-      ? {
-          label: shiftScreenState === 'closing' ? 'Continue close' : 'Close shift',
-          icon: 'lock' as const,
-          onClick: startClose,
-        }
-      : null
-    : data && can(principalFor(userRole), 'shifts.open') && !openFormVisible
-      ? {
-          label: 'Open shift',
-          icon: 'play' as const,
-          onClick: () => {
-            setShiftSubTab('today');
-            showOpenForm(true);
-          },
-        }
-      : null;
+  const primary = openFormVisible
+    ? null
+    : activeShift
+      ? mayClose
+        ? {
+            label: shiftScreenState === 'closing' ? 'Continue close' : 'Close shift',
+            icon: 'lock' as const,
+            onClick: startClose,
+          }
+        : null
+      : data && can(principal, 'shifts.open')
+        ? {
+            label: 'Open shift',
+            icon: 'play' as const,
+            onClick: () => {
+              setShiftSubTab('today');
+              showOpenForm(true);
+            },
+          }
+        : null;
 
   const tabs: TabItem[] = (
     [
@@ -964,7 +1046,33 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
               placeholderHeight={420}
               enabled
             >
-              {activeShift ? (
+              {!openFormVisible && !awaitingOpenedShift && (
+                <OpenShiftSwitcher
+                  shifts={activeShifts}
+                  selectedId={activeShift?.id ?? null}
+                  idleDispenserLabels={
+                    busyResources
+                      ? idleDispensers.map(
+                          (du) =>
+                            dispenserLabel({ duCode: du.code, duName: du.name }) ?? 'Dispenser',
+                        )
+                      : []
+                  }
+                  onSelect={(id) => {
+                    clearNavIntent();
+                    selectShift(id);
+                  }}
+                  onOpen={
+                    can(principal, 'shifts.open')
+                      ? () => {
+                          setBusinessDate(currentBusinessDate);
+                          showOpenForm(true);
+                        }
+                      : undefined
+                  }
+                />
+              )}
+              {activeShift && !openFormVisible && !awaitingOpenedShift ? (
                 <LiveShiftView
                   shift={activeShift}
                   stationId={stationId}
@@ -1003,8 +1111,10 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
                     staff={data.staff}
                     nozzles={data.nozzles}
                     terminals={data.terminals}
+                    busyResources={busyResources}
                     terminalAssignments={terminalAssignments}
                     onTerminalAssignmentChange={handleTerminalAssignmentChange}
+                    onToggleTerminal={handleToggleTerminal}
                     selectedTemplateId={selectedTemplateId}
                     businessDate={businessDate}
                     currentBusinessDate={currentBusinessDate}
@@ -1052,6 +1162,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
           dispensers={data?.dispensers ?? []}
           staff={data?.staff ?? []}
           terminals={data?.terminals ?? []}
+          busyResources={busyResources}
           lastShift={lastShift}
           lastShiftSummary={lastShiftSummary}
         />

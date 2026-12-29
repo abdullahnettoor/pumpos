@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { cn } from '../../pump-ds/lib/cn.js';
 import { useFieldArray } from 'react-hook-form';
 import { merchandiseSaleEntryFormSchema, type MerchandiseSaleEntryFormValues } from '@pump/shared';
@@ -20,7 +20,7 @@ export interface MerchandiseSaleEntryFormProps {
   customers: any[];
   /** Shift attendants (operators) for attribution. When provided, an attendant
    * selector is shown and the chosen attendant is credited with the sale. */
-  attendants?: { userId: string; userName: string }[];
+  attendants?: { userId: string; userName: string; shiftId?: string }[];
   /** On-hand quantity keyed by productId, used to surface oversell warnings. */
   stockByProduct?: Record<string, number>;
   defaultValues?: Partial<MerchandiseSaleEntryFormValues>;
@@ -115,6 +115,14 @@ const MerchandiseSaleEntryFormBody: React.FC<MerchandiseSaleEntryFormProps> = ({
 
   const paymentMethod = watch('paymentMethod');
   const customerId = watch('customerId');
+  const targetShiftId = watch('targetShiftId');
+  const selectedSeller = watch('attendantId');
+  const sellers = attendants?.filter((a) => !a.shiftId || a.shiftId === targetShiftId) ?? [];
+  const attendantId =
+    sellers.find((a) => a.userId === selectedSeller)?.userId ?? sellers[0]?.userId ?? '';
+  useEffect(() => {
+    if (selectedSeller !== attendantId) setValue('attendantId', attendantId);
+  }, [attendantId, selectedSeller, setValue]);
   const isCredit = paymentMethod === 'Credit';
   const watchedLines = watch('lines') || [];
 
@@ -135,7 +143,7 @@ const MerchandiseSaleEntryFormBody: React.FC<MerchandiseSaleEntryFormProps> = ({
   const hasTax = taxValue > 0;
 
   return (
-    <Form onSubmit={handleSubmit((values) => onSubmit(values))} className="flex flex-col gap-3">
+    <Form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-3">
       {error && (
         <div className="rounded-input bg-danger-bg px-3 py-2.5 text-[12px] font-medium text-danger-fg">
           {error}
@@ -143,8 +151,13 @@ const MerchandiseSaleEntryFormBody: React.FC<MerchandiseSaleEntryFormProps> = ({
       )}
 
       {hasMultipleShiftOptions && (
-        <Field label="Target shift">
-          <Select disabled={submitting} {...register('targetShiftId')}>
+        <Field label="Target shift" htmlFor="product-sale-shift">
+          <Select
+            id="product-sale-shift"
+            inputSize="sm"
+            disabled={submitting}
+            {...register('targetShiftId')}
+          >
             {shiftOptions.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.label}
@@ -154,10 +167,15 @@ const MerchandiseSaleEntryFormBody: React.FC<MerchandiseSaleEntryFormProps> = ({
         </Field>
       )}
 
-      {attendants && attendants.length > 0 && (
-        <Field label="Sold by">
-          <Select disabled={submitting} {...register('attendantId')}>
-            {attendants.map((a) => (
+      {sellers.length > 0 && (
+        <Field label="Sold by" htmlFor="product-sale-seller">
+          <Select
+            id="product-sale-seller"
+            value={attendantId}
+            disabled={submitting}
+            onChange={(event) => setValue('attendantId', event.target.value, { shouldDirty: true })}
+          >
+            {sellers.map((a) => (
               <option key={a.userId} value={a.userId}>
                 {a.userName}
               </option>

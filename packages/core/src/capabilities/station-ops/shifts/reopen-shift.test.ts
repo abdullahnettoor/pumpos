@@ -12,12 +12,16 @@ import type {
   BusinessDayRepository,
 } from '../business-days/index.js';
 import { ReopenShift } from './reopen-shift.js';
-import type { Shift, ShiftRepository, ShiftSummaryWriter } from './ports.js';
+import type { OpenShiftLock, Shift, ShiftRepository, ShiftSummaryWriter } from './ports.js';
 import type { ShiftWriteGateReader, ShiftWriteLockTarget } from './resolve-shift-write.js';
 import { withRepositoryShiftWriteGate } from './__tests__/repository-shift-write-gate.js';
 
 class ShiftRepo implements ShiftRepository {
+  async listOpenByStation() {
+    return this.openShift ? [this.openShift] : [];
+  }
   saved: Shift | null = null;
+  hasNewerShiftForDus = async () => false;
 
   constructor(
     readonly row: Shift,
@@ -37,9 +41,6 @@ class ShiftRepo implements ShiftRepository {
 
   async save(shift: Shift) {
     this.saved = shift;
-  }
-  async findOpenByStation() {
-    return this.openShift;
   }
   async addStaffAssignments() {}
   async addTerminalLinks() {}
@@ -133,6 +134,16 @@ function dependencies(
       shifts,
       businessDays,
       summaries,
+      setup: {
+        loadSetupSnapshot: async () => ({
+          staffAssignments: [{ duId: 'du-1', userId: 'user-1', openingFloat: 0 }],
+          terminalLinks: [{ terminalId: 'pos-1', duId: null }],
+        }),
+      },
+      openShiftLocks: {
+        listByStation: async (): Promise<OpenShiftLock[]> => [],
+        acquire: async () => {},
+      },
       stockVariances: {
         async existsForShift() {
           return hasTankDip;
@@ -184,7 +195,7 @@ describe('ReopenShift', () => {
     }
   });
 
-  it('rejects reopening while another Shift is open at the Station', async () => {
+  it('allows reopening while another Shift is open on disjoint resources', async () => {
     const otherOpenShift: Shift = {
       ...shift,
       id: 'shift-2',
@@ -194,6 +205,54 @@ describe('ReopenShift', () => {
       closingCash: null,
     };
     const { deps } = dependencies(new ShiftRepo(shift, otherOpenShift));
+    deps.openShiftLocks.listByStation = async () => [
+      {
+        resourceType: 'DU',
+        resourceId: 'du-2',
+        resourceName: 'DU2',
+        shiftId: otherOpenShift.id,
+        shiftLabel: '20260912-2',
+      },
+    ];
+
+    const result = await new ReopenShift(withRepositoryShiftWriteGate(deps)).execute(
+      { shiftId: shift.id },
+      context,
+    );
+
+    expect(result.success).toBe(true);
+  });
+
+  it.each([
+    ['DU', 'du-1'],
+    ['ATTENDANT', 'user-1'],
+    ['TERMINAL', 'pos-1'],
+  ] as const)(
+    'rejects reopening when another Shift owns its %s',
+    async (resourceType, resourceId) => {
+      const { deps, summaries } = dependencies();
+      deps.openShiftLocks.listByStation = async () => [
+        {
+          resourceType,
+          resourceId,
+          resourceName: resourceId,
+          shiftId: 'shift-2',
+          shiftLabel: '20260912-2',
+        },
+      ];
+      const result = await new ReopenShift(withRepositoryShiftWriteGate(deps)).execute(
+        { shiftId: shift.id },
+        context,
+      );
+      expect(result).toMatchObject({ success: false, error: { code: 'INVARIANT_VIOLATION' } });
+      expect(summaries.deleted).toBe(false);
+      expect(deps.shifts.saved).toBeNull();
+    },
+  );
+
+  it('rejects reopening when a newer Shift has already used the Dispenser', async () => {
+    const { deps } = dependencies();
+    deps.shifts.hasNewerShiftForDus = async () => true;
 
     const result = await new ReopenShift(withRepositoryShiftWriteGate(deps)).execute(
       { shiftId: shift.id },
@@ -201,7 +260,7 @@ describe('ReopenShift', () => {
     );
 
     expect(result.success).toBe(false);
-    if (!result.success) expect(result.error.message).toContain('another shift is currently open');
+    if (!result.success) expect(result.error.message).toContain('a newer shift');
   });
 
   it('rejects reopening when the Shift has an attributed Tank Dip', async () => {

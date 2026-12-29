@@ -60,6 +60,9 @@ class CustomerRepo implements CustomerRepository {
   }
 }
 class ShiftRepo implements ShiftRepository {
+  async listOpenByStation() {
+    return [];
+  }
   constructor(readonly rows: Shift[]) {}
   async findById(id: string) {
     return this.rows.find((r) => r.id === id) ?? null;
@@ -68,9 +71,6 @@ class ShiftRepo implements ShiftRepository {
     return this.findById(id);
   }
   async save() {}
-  async findOpenByStation() {
-    return null;
-  }
   async addStaffAssignments() {}
   async addTerminalLinks() {}
 }
@@ -173,6 +173,11 @@ function deps(
   return {
     sales: over.sales ?? new SaleRepo(),
     references: { exists: async () => true },
+    shiftAssignments: {
+      listByShift: async () => [{ duId: 'du-1', userId: 'att-9' }],
+      isCounterSeller: async (_organizationId: string, _stationId: string, userId: string) =>
+        userId === 'counter-seller',
+    },
     stock: over.stock ?? new StockRepo(),
     ledger: over.ledger ?? new LedgerRepo(),
     customers: over.customers ?? new CustomerRepo([customer()]),
@@ -185,6 +190,63 @@ function deps(
 }
 
 describe('CreateSale', () => {
+  it.each([
+    { duId: 'du-on-another-shift' },
+    { attendantId: 'attendant-on-another-shift' },
+    { attendantId: 'unassigned-attendant' },
+  ])('rejects attribution outside the target shift: %j', async (attribution) => {
+    const d = deps();
+    const input = {
+      ...attribution,
+      shiftId: 'sh-1',
+      paymentMethod: 'Cash' as const,
+      lines: [{ productId: 'oil-1', quantity: 1, unitPrice: 100 }],
+    };
+    const result = await new CreateSale(withRepositoryShiftWriteGate(d)).execute(input, ctx());
+    expect(result).toMatchObject({ success: false, error: { code: 'VALIDATION_ERROR' } });
+    expect(d.stock.movements).toHaveLength(0);
+  });
+
+  it.each(['att-9', 'att-elsewhere'])(
+    'checks the acting Attendant %s against the target Shift',
+    async (actorId) => {
+      const d = deps();
+      const result = await new CreateSale(withRepositoryShiftWriteGate(d)).execute(
+        {
+          shiftId: 'sh-1',
+          paymentMethod: 'Cash',
+          lines: [{ productId: 'oil-1', quantity: 1, unitPrice: 100 }],
+        },
+        {
+          ...ctx(),
+          actorId,
+          actorSnapshot: { kind: 'tenant_user', displayName: 'Attendant', role: 'Attendant' },
+        },
+      );
+      expect(result).toMatchObject(
+        actorId === 'att-9'
+          ? { success: true, data: { sale: { attendantId: actorId } } }
+          : { success: false, error: { code: 'VALIDATION_ERROR' } },
+      );
+    },
+  );
+
+  it('attributes non-Dispenser merchandise to a counter seller', async () => {
+    const result = await new CreateSale(withRepositoryShiftWriteGate(deps())).execute(
+      {
+        shiftId: 'sh-1',
+        paymentMethod: 'Cash',
+        attendantId: 'counter-seller',
+        lines: [{ productId: 'oil-1', quantity: 1, unitPrice: 100 }],
+      },
+      ctx(),
+    );
+    expect(result).toMatchObject({
+      success: true,
+      data: { sale: { attendantId: 'counter-seller' } },
+    });
+  });
+
   it('a cash merchandise sale decrements item stock and emits RETAIL_SALE_CREATED', async () => {
     const d = deps();
     const result = await new CreateSale(withRepositoryShiftWriteGate(d)).execute(
@@ -250,6 +312,7 @@ describe('CreateSale', () => {
         shiftId: 'sh-1',
         paymentMethod: 'Cash',
         attendantId: 'att-9',
+        duId: 'du-1',
         lines: [{ productId: 'oil-1', quantity: 1, unitPrice: 100 }],
       },
       ctx(),

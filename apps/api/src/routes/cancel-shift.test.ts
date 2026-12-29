@@ -106,6 +106,7 @@ function makeCancelDb(opts: CancelFakeOptions = {}) {
   let txExecIdx = 0;
 
   const tx: any = {
+    delete: () => ({ where: async () => [] }),
     execute: async () => {
       txExecIdx += 1;
       // 1: advisory lock, 2: lockForWrite, 3: countActivity, 4: loadSetupSnapshot
@@ -301,7 +302,7 @@ describe('CANCELLED shift exclusions in SQL helpers', () => {
     expect(compiled.sql).toContain("seq.status <> 'CANCELLED'");
   });
 
-  it('joins shifts, filters organizationId, and excludes CANCELLED shifts in lastClosingByNozzleIds', async () => {
+  it('requires a CLOSED or LOCKED shift in lastClosingByNozzleIds', async () => {
     let compiled: { sql: string; params: unknown[] } = { sql: '', params: [] };
     const db: any = {
       select: () =>
@@ -312,8 +313,7 @@ describe('CANCELLED shift exclusions in SQL helpers', () => {
     const repo = new DrizzleNozzleReadingRepository(db);
     await repo.lastClosingByNozzleIds(['nz-1'], 'org-1');
     expect(compiled.sql).toContain('"shifts"."organization_id" =');
-    expect(compiled.sql).toContain('"shifts"."status" <>');
-    expect(compiled.params).toContain('org-1');
-    expect(compiled.params).toContain('CANCELLED');
+    expect(compiled.sql).toContain('"shifts"."status" in (');
+    expect(compiled.params).toEqual(['nz-1', 'org-1', 'CLOSED', 'LOCKED']);
   });
 });

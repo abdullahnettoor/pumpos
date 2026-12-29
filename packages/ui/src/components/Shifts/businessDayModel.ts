@@ -81,18 +81,17 @@ export interface DayShifts {
 }
 
 /**
- * The shifts of the day: the DSR's closed shifts, plus the open shift (first)
- * when it belongs to this day and the DSR does not list it yet.
+ * The shifts of the day: open Shifts first, followed by the DSR's closed Shifts.
  */
 export function dayShifts(input: {
   snap: Snap | null | undefined;
   businessDate: string;
-  openShift?: {
+  openShifts?: readonly {
     id: string;
     templateName?: string | null;
     businessDate?: string | null;
     shiftSequence?: number | null;
-  } | null;
+  }[];
 }): DayShifts {
   const snap = input.snap ?? {};
   const date = String(snap.businessDate ?? input.businessDate);
@@ -109,9 +108,10 @@ export function dayShifts(input: {
     expectedDrawerCash: s.closedAt ? num(s.expectedDrawerCash) : null,
     variance: s.closedAt ? num(s.cashVariance) : null,
   }));
-  const open = input.openShift;
-  if (open && !rows.some((r) => r.shiftId === open.id)) {
-    rows.unshift({
+  const listed = new Set(rows.map((r) => r.shiftId));
+  const openRows: DayShiftRow[] = (input.openShifts ?? [])
+    .filter((shift) => !listed.has(shift.id))
+    .map((open) => ({
       shiftId: open.id,
       template: open.templateName || 'Custom',
       label: shiftDisplayLabel({
@@ -123,7 +123,9 @@ export function dayShifts(input: {
       netVolume: null,
       expectedDrawerCash: null,
       variance: null,
-    });
-  }
-  return { rows, openCount: rows.filter((r) => !r.closedAt).length };
+    }));
+  return {
+    rows: [...openRows, ...rows],
+    openCount: openRows.length + rows.filter((r) => !r.closedAt).length,
+  };
 }

@@ -79,12 +79,9 @@ class ShiftRepo implements ShiftRepository {
     return this.findById(id);
   }
   async save() {}
-  async findOpenByStation(orgId: string, stationId: string) {
-    return (
-      this.rows.find(
-        (row) =>
-          row.organizationId === orgId && row.stationId === stationId && row.status === 'OPEN',
-      ) ?? null
+  async listOpenByStation(orgId: string, stationId: string) {
+    return this.rows.filter(
+      (row) => row.organizationId === orgId && row.stationId === stationId && row.status === 'OPEN',
     );
   }
   async addStaffAssignments() {}

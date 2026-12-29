@@ -117,6 +117,7 @@ import {
   DrizzleShiftRepository,
   DrizzleBusinessDayRepository,
   DrizzleShiftWriteGateReader,
+  DrizzleShiftAssignmentReader,
 } from '../infra/repositories/station-ops-repositories.js';
 import {
   DrizzleCustomerLedgerReader,
@@ -1444,6 +1445,7 @@ transactionsRouter.post(
       const result = await runInTransaction(c.var.db, async (tx, events) => {
         const r = await new RecordCreditSale({
           references: new DrizzleTenantReferenceReader(tx),
+          shiftAssignments: new DrizzleShiftAssignmentReader(tx),
           ledger: new DrizzleCustomerLedgerRepository(tx),
           customers: new DrizzleCustomerRepository(tx),
           shifts: new DrizzleShiftRepository(tx),
@@ -1463,6 +1465,7 @@ transactionsRouter.post(
       const result = await runInTransaction(c.var.db, async (tx, events) => {
         const r = await new RecordOmcCardSale({
           references: new DrizzleTenantReferenceReader(tx),
+          shiftAssignments: new DrizzleShiftAssignmentReader(tx),
           ledger: new DrizzleCustomerLedgerRepository(tx),
           customers: new DrizzleCustomerRepository(tx),
           shifts: new DrizzleShiftRepository(tx),
@@ -1737,6 +1740,7 @@ transactionsRouter.post('/sales', writePolicyGuard('POST /transactions/sales'), 
 
     const saleUseCase = new CreateSale({
       references: new DrizzleTenantReferenceReader(tx),
+      shiftAssignments: new DrizzleShiftAssignmentReader(tx),
       sales: new DrizzleSaleRepository(tx),
       stock: new DrizzleStockMovementRepository(tx),
       ledger: new DrizzleCustomerLedgerRepository(tx),
@@ -1800,7 +1804,12 @@ transactionsRouter.post('/sales', writePolicyGuard('POST /transactions/sales'), 
     }
 
     return saleUseCase.execute(
-      { ...body, customerId, buyerDetails, supplierStateCode },
+      {
+        ...body,
+        customerId,
+        buyerDetails,
+        supplierStateCode,
+      },
       buildContext(user, {
         // The resolved station, so the core's own station clause engages
         // instead of no-opping on an absent context station (#243).
@@ -2769,6 +2778,7 @@ transactionsRouter.post(
     const result = await runInTransaction(db, (tx, events) =>
       new RecordMerchandiseHandover({
         references: new DrizzleTenantReferenceReader(tx),
+        shiftAssignments: new DrizzleShiftAssignmentReader(tx),
         sales: new DrizzleSaleRepository(tx),
         handovers: new DrizzleMerchandiseHandoverRepository(tx),
         stock: new DrizzleStockMovementRepository(tx),

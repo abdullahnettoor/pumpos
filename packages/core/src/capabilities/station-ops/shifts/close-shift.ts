@@ -24,6 +24,7 @@ import type {
   ShiftSummaryWriter,
   StockMovementInput,
   StockMovementWriter,
+  OpenShiftLockRepository,
 } from './ports.js';
 import {
   CASH_VARIANCE_MODEL_TWO_LEVEL,
@@ -103,6 +104,7 @@ export interface CloseShiftDeps {
   /** One consolidated read for shift + readings + nozzles + totals + credit sales (#229). */
   context: CloseShiftContextReader;
   shifts: ShiftRepository;
+  openShiftLocks: Pick<OpenShiftLockRepository, 'releaseForShift'>;
   nozzleReadings: NozzleReadingRepository;
   stockMovements: StockMovementWriter;
   summaries: ShiftSummaryWriter;
@@ -152,14 +154,6 @@ export class CloseShift implements UseCase<CloseShiftCommand, CloseShiftResult> 
         invariantViolation('Shift is not open', { shiftId: shift.id, status: shift.status }),
       );
 
-    const pending = context.totals.drawers.filter((d) => d.cashHandedOver === null);
-    if (pending.length > 0)
-      return err(
-        invariantViolation('Every drawer must be handed over before closing the shift', {
-          shiftId: shift.id,
-          pendingDrawers: pending.map((d) => ({ attendantId: d.attendantId, duId: d.duId })),
-        }),
-      );
     const unknownDrop = (cmd.closeCashDrops ?? []).find(
       (d) =>
         drawerKey(d) !== '' && !context.totals.drawers.some((dr) => drawerKey(dr) === drawerKey(d)),
@@ -167,6 +161,15 @@ export class CloseShift implements UseCase<CloseShiftCommand, CloseShiftResult> 
     if (unknownDrop)
       return err(
         validationError('Cash drop names a drawer not on this shift', { drop: unknownDrop }),
+      );
+
+    const pending = context.totals.drawers.filter((d) => d.cashHandedOver === null);
+    if (pending.length > 0)
+      return err(
+        invariantViolation('Every drawer must be handed over before closing the shift', {
+          shiftId: shift.id,
+          pendingDrawers: pending.map((d) => ({ attendantId: d.attendantId, duId: d.duId })),
+        }),
       );
 
     const dbReadings = context.readings;
@@ -409,6 +412,7 @@ export class CloseShift implements UseCase<CloseShiftCommand, CloseShiftResult> 
       : baseSnapshot;
     await this.deps.summaries.save(shift.id, snapshot);
     await this.deps.shifts.save(closed);
+    await this.deps.openShiftLocks.releaseForShift(ctx.organizationId, shift.stationId, shift.id);
 
     await this.deps.events.publish([
       eventFromContext(ctx, {

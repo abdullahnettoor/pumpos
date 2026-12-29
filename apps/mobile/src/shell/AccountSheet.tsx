@@ -10,6 +10,7 @@ import { SectionLabel } from '../ui/SectionLabel.js';
 import { BuildingIcon, CheckIcon, SignOutIcon } from '../ui/icons.js';
 import { useNav } from './nav.js';
 import { activeMembers, onShiftNames } from '../lib/team/members.js';
+import { readOpenShifts } from '../lib/home/live.js';
 
 interface Props {
   open: boolean;
@@ -35,7 +36,9 @@ const TeamSummary: React.FC<{ stationId: string | null; onOpen: () => void }> = 
   const usersQ = useUsers();
   const statusQ = useShiftStatus(stationId);
   const members = activeMembers<{ id: string; fullName?: string; status?: string }>(usersQ.data);
-  const onShift = onShiftNames(statusQ.data?.activeShift?.staffAssignments);
+  const onShift = onShiftNames(
+    readOpenShifts(statusQ.data).flatMap((shift) => shift.staffAssignments ?? []),
+  );
   const shown = members.slice(0, AVATARS_SHOWN);
   const extra = members.length - shown.length;
   const count = `${members.length} member${members.length === 1 ? '' : 's'}`;

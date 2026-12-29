@@ -41,12 +41,51 @@ export interface TerminalLinkInput {
   duId?: string | null;
 }
 
+export interface ShiftAssignmentReader {
+  listByShift(
+    organizationId: string,
+    stationId: string,
+    shiftId: string,
+  ): Promise<{ duId: string; userId: string }[]>;
+  /** Office/counter users who are not assigned to a Drawer on any open Shift at this Station. */
+  isCounterSeller(organizationId: string, stationId: string, userId: string): Promise<boolean>;
+}
+
 export interface ShiftRepository extends Repository<Shift> {
   /** Discovery read before Station -> Business Day -> Shift locks are acquired. */
   findByIdWithoutLock(id: string): Promise<Shift | null>;
-  findOpenByStation(organizationId: string, stationId: string): Promise<Shift | null>;
+  /** All open shifts, ordered by openedAt then id, ascending. */
+  listOpenByStation(organizationId: string, stationId: string): Promise<Shift[]>;
   addStaffAssignments(shiftId: string, assignments: StaffAssignmentInput[]): Promise<void>;
   addTerminalLinks(shiftId: string, links: TerminalLinkInput[]): Promise<void>;
+}
+
+export interface LockResource {
+  resourceType: 'DU' | 'ATTENDANT' | 'TERMINAL';
+  resourceId: string;
+}
+
+export interface OpenShiftLock extends LockResource {
+  shiftId: string;
+  shiftLabel: string;
+  resourceName: string;
+}
+
+export interface OpenShiftLockRepository {
+  listByStation(organizationId: string, stationId: string): Promise<OpenShiftLock[]>;
+  acquire(
+    shiftId: string,
+    organizationId: string,
+    stationId: string,
+    resources: LockResource[],
+  ): Promise<void>;
+  replaceForShift(
+    shiftId: string,
+    organizationId: string,
+    stationId: string,
+    resources: LockResource[],
+  ): Promise<void>;
+  releaseForShift(organizationId: string, stationId: string, shiftId: string): Promise<void>;
 }
 
 export interface NozzleReading {
@@ -69,7 +108,7 @@ export interface NozzleClosingUpdate {
 }
 
 export interface NozzleReadingRepository {
-  /** Latest closing reading per nozzle across all prior shifts. */
+  /** Latest closing reading per nozzle across closed and locked shifts. */
   lastClosingByNozzleIds(
     nozzleIds: string[],
     organizationId?: string,
@@ -379,13 +418,7 @@ export interface CancelledShiftSetupSnapshot {
   }[];
 }
 
-/** Reads zero-state activity counts and setup snapshot for cancelling an empty Shift. */
-export interface CancelShiftStateReader {
-  countActivity(
-    organizationId: string,
-    stationId: string,
-    shiftId: string,
-  ): Promise<ShiftActivityCounts>;
+export interface ShiftSetupReader {
   loadSetupSnapshot(
     organizationId: string,
     shiftId: string,
@@ -393,4 +426,13 @@ export interface CancelShiftStateReader {
     staffAssignments: CancelledShiftSetupSnapshot['staffAssignments'];
     terminalLinks: CancelledShiftSetupSnapshot['terminalLinks'];
   }>;
+}
+
+/** Reads zero-state activity counts and setup snapshot for cancelling an empty Shift. */
+export interface CancelShiftStateReader extends ShiftSetupReader {
+  countActivity(
+    organizationId: string,
+    stationId: string,
+    shiftId: string,
+  ): Promise<ShiftActivityCounts>;
 }

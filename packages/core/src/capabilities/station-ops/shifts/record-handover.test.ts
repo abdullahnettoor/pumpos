@@ -22,6 +22,9 @@ import type {
 import { withRepositoryShiftWriteGate } from './__tests__/repository-shift-write-gate.js';
 
 class ShiftRepo implements ShiftRepository {
+  async listOpenByStation() {
+    return [];
+  }
   constructor(
     readonly row: Shift | null = shift(),
     private readonly calls: string[] = [],
@@ -35,9 +38,6 @@ class ShiftRepo implements ShiftRepository {
     return this.row?.id === id ? this.row : null;
   }
   async save() {}
-  async findOpenByStation() {
-    return this.row;
-  }
   async addStaffAssignments() {}
   async addTerminalLinks() {}
 }

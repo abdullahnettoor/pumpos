@@ -17,7 +17,7 @@ import type { Role, Station } from '@pump/shared';
 import { useMobileAlerts } from '../../lib/alerts.js';
 import { deriveMoney, deriveTanks, deriveTiles } from '../../lib/home/figures.js';
 import { businessDateLabel } from '../../lib/dates.js';
-import { deriveLiveShift } from '../../lib/home/live.js';
+import { deriveLiveShift, readOpenShifts } from '../../lib/home/live.js';
 import {
   deriveComparison,
   deriveSales,
@@ -65,16 +65,25 @@ export function useHomeData(station: Station, role: Role | null = null) {
     const snap = readSnapshot(preview);
     const sales = deriveSales(snap);
     const live = deriveLiveShift(status, today, now, timeZone);
-    // Only a Shift of today's Business Day has fuel still to be counted into the headline.
-    const openShiftInDay = !!live?.inCurrentDay;
+    const openShifts = readOpenShifts(status);
+    // Fuel is still to be counted if any Shift belongs to the Current Business Date.
+    const openShiftsInDay = openShifts.filter(
+      (shift) => !shift.businessDate || shift.businessDate === today,
+    );
+    const [firstInDay] = openShiftsInDay;
+    const openFuelLabel =
+      openShiftsInDay.length > 1
+        ? 'Open shifts'
+        : firstInDay && String(firstInDay.templateName || 'Shift');
     const trend = deriveTrend(range);
     return {
       today,
       dateLabel: businessDateLabel(today),
       live,
-      openShiftInDay,
+      openShiftCount: openShifts.length,
+      openFuelLabel: openFuelLabel ?? null,
       sales,
-      split: deriveSplitBar(sales.closedShifts, openShiftInDay),
+      split: deriveSplitBar(sales.closedShifts, openShiftsInDay.length > 0),
       comparison: previous ? deriveComparison(sales, readSnapshot(previous), previousDate) : null,
       trend: trend.length >= 2 ? trend : [],
       tiles: deriveTiles(snap),

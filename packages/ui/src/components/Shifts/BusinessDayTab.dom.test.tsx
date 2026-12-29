@@ -48,7 +48,7 @@ type Seed = {
     flagged: string[];
     unloading: string[];
   };
-  activeShift?: unknown;
+  activeShifts?: unknown[];
   openBusinessDays?: { businessDate: string; id?: string }[];
   recentBusinessDays?: Record<string, unknown>[];
 };
@@ -64,7 +64,7 @@ const renderTab = (props: Record<string, unknown> = {}, seed: Seed = {}) => {
       flagged: [],
       unloading: [],
     },
-    activeShift = null,
+    activeShifts = [],
     openBusinessDays = [{ businessDate: TODAY, id: businessDayId }],
     recentBusinessDays = openBusinessDays.map((d) => ({
       ...d,
@@ -93,7 +93,7 @@ const renderTab = (props: Record<string, unknown> = {}, seed: Seed = {}) => {
     snapshotData,
     generatedAt: '2026-03-01T12:00:00.000Z',
   });
-  client.setQueryData(queryKeys.shiftStatus(STATION.id, true), { activeShift });
+  client.setQueryData(queryKeys.shiftStatus(STATION.id, true), { activeShifts });
   client.setQueryData(queryKeys.customers(true), []);
   client.setQueryData(
     queryKeys.decantationDayCloseWarnings(STATION.id, businessDayId),
@@ -173,7 +173,12 @@ describe('BusinessDayTab', () => {
       // being collected.
       renderTab(
         {},
-        { activeShift: { id: 'shift-1', businessDayId: 'bd-1', templateName: 'Morning' } },
+        {
+          activeShifts: [
+            { id: 'shift-9', businessDayId: 'bd-other', templateName: 'Night' },
+            { id: 'shift-1', businessDayId: 'bd-1', templateName: 'Morning' },
+          ],
+        },
       );
       await waitFor(() => expect(closeDayButton()).not.toBeNull());
       expect(closeDayButton()!.disabled).toBe(true);
@@ -183,7 +188,7 @@ describe('BusinessDayTab', () => {
     it('allows it when the open shift belongs to a different day', async () => {
       renderTab(
         {},
-        { activeShift: { id: 'shift-9', businessDayId: 'bd-other', templateName: 'Night' } },
+        { activeShifts: [{ id: 'shift-9', businessDayId: 'bd-other', templateName: 'Night' }] },
       );
       await waitFor(() => expect(closeDayButton()).not.toBeNull());
       expect(closeDayButton()!.disabled).toBe(false);
@@ -478,7 +483,7 @@ describe('BusinessDayTab', () => {
       snapshotData: { businessDayId: 'bd-closed' },
       generatedAt: '2026-02-25T02:00:00.000Z',
     });
-    client.setQueryData(queryKeys.shiftStatus(STATION.id, true), { activeShift: null });
+    client.setQueryData(queryKeys.shiftStatus(STATION.id, true), { activeShifts: [] });
     client.setQueryData(queryKeys.customers(true), []);
 
     renderWithProviders(

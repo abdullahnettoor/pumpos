@@ -16,6 +16,7 @@ import {
 } from '../../../query/useStationAlerts.js';
 import { DashboardCard } from '../frame/DashboardCard.js';
 import { useCardEnabled, useDashboard } from '../frame/DashboardContext.js';
+import type { NavIntent } from '../../AppShell.js';
 
 /** Staff's Your shift (replaces Money). Owns its file; keep the export name. */
 export const YourShiftCard: React.FC = () => {
@@ -27,14 +28,13 @@ export const YourShiftCard: React.FC = () => {
   const templatesQ = useShiftTemplates({ enabled });
   const densityQ = useDensityTodaySummary(station.id, businessDate, { enabled });
 
-  const activeShift = (shiftQ.data?.activeShift ?? null) as ShiftAlertInput['activeShift'];
   const alertInput = useMemo<ShiftAlertInput | null>(
     () =>
       enabled && shiftQ.data && summaryQ.data && templatesQ.data && densityQ.data
         ? {
             now: now.getTime(),
             timeZone,
-            activeShift,
+            activeShifts: shiftQ.data.activeShifts,
             nextShift: nextShiftToOpen({
               now,
               shifts: (summaryQ.data.today?.shifts ?? []).map((sh) => ({
@@ -57,7 +57,6 @@ export const YourShiftCard: React.FC = () => {
       now,
       timeZone,
       dayStartsAt,
-      activeShift,
     ],
   );
   const alerts = useStationAlerts(station.id, enabled, alertInput);
@@ -119,7 +118,7 @@ interface TodoAction {
   label: string;
   icon: LucideIcon;
   path: string;
-  intent?: { focusInventoryTab: 'density' };
+  intent?: NavIntent;
 }
 
 function todoAction(alert: StationAlert): TodoAction | null {
@@ -133,7 +132,12 @@ function todoAction(alert: StationAlert): TodoAction | null {
   }
   if (alert.category === 'stock' || !alert.actionLabel || !alert.actionPath) return null;
   const icon = alert.id === 'open-shift' ? Play : ClipboardCheck;
-  return { label: alert.actionLabel, icon, path: alert.actionPath };
+  return {
+    label: alert.actionLabel,
+    icon,
+    path: alert.actionPath,
+    intent: alert.actionShiftId ? { openLiveShiftId: alert.actionShiftId } : undefined,
+  };
 }
 
 /** Tile icon: what the to-do is about (not the action). */
@@ -150,7 +154,7 @@ function todoIcon(alert: StationAlert): React.ReactNode {
 /** One to-do: a tinted 28px icon tile, title and meta, and an optional 28px action. */
 const TodoRow: React.FC<{
   alert: StationAlert;
-  onNavigate: (path: string, intent?: { focusInventoryTab: 'density' }) => void;
+  onNavigate: (path: string, intent?: NavIntent) => void;
 }> = ({ alert, onNavigate }) => {
   const action = todoAction(alert);
   const toManager = alert.category === 'stock';

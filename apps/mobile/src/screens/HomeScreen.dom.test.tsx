@@ -160,16 +160,18 @@ const day = (businessDate: string, fuel: number) => ({
 });
 
 const openShift = (businessDate: string) => ({
-  activeShift: {
-    templateName: 'Shift 2',
-    openedAt: '2026-10-09T08:30:00.000Z',
-    businessDate,
-    staffAssignments: [
-      { userId: 'u1', duId: 'd1' },
-      { userId: 'u2', duId: 'd2' },
-      { userId: 'u3', duId: 'd3' },
-    ],
-  },
+  activeShifts: [
+    {
+      templateName: 'Shift 2',
+      openedAt: '2026-10-09T08:30:00.000Z',
+      businessDate,
+      staffAssignments: [
+        { userId: 'u1', duId: 'd1' },
+        { userId: 'u2', duId: 'd2' },
+        { userId: 'u3', duId: 'd3' },
+      ],
+    },
+  ],
 });
 
 const alert = (id: string, severity: string, title: string, action?: unknown) => ({
@@ -401,7 +403,7 @@ describe('Home: honest sales headline', () => {
   });
 
   it('drops the hatched segment and the label when no Shift is open', () => {
-    feed.status = { activeShift: null };
+    feed.status = { activeShifts: [] };
     const { container } = renderHome();
     expect(screen.queryByText(/counted at close/)).toBeNull();
     expect(screen.getByText('No open shift')).toBeTruthy();
@@ -415,6 +417,15 @@ describe('Home: honest sales headline', () => {
     renderHome();
     expect(screen.getByText('Shift 2 live')).toBeTruthy();
     expect(screen.queryByText(/counted at close/)).toBeNull();
+  });
+
+  it('counts an open Shift in the current day when an earlier Shift is also open', () => {
+    const earlier = openShift('2026-10-08').activeShifts[0];
+    const current = { ...openShift('2026-10-09').activeShifts[0], templateName: 'Relief Shift' };
+    feed.status = { activeShifts: [earlier, current] };
+    renderHome();
+    expect(screen.getByText('2 open shifts')).toBeTruthy();
+    expect(screen.getByText('Relief Shift fuel · counted at close')).toBeTruthy();
   });
 
   it('labels the products group Live and the fuel group with its closed Shifts', () => {
@@ -673,7 +684,7 @@ describe('Home: Business Date', () => {
 
   it('shows an empty day, not an error, before anything has happened', () => {
     feed.preview = {};
-    feed.status = { activeShift: null };
+    feed.status = { activeShifts: [] };
     renderHome();
     expect(
       within(screen.getByText('Sales so far today').parentElement!).getByText('₹0'),

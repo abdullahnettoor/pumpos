@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { dispenserLabel } from '@pump/shared';
+import { dispenserLabel, type BusyShiftOwner, type BusyShiftResources } from '@pump/shared';
 import { Drawer } from '../Drawer.js';
 import { Banner } from '../primitives/Banner.js';
 import { Field, NumberInput, Select, Textarea } from '../primitives/Field.js';
@@ -76,6 +76,7 @@ export interface EditShiftSetupDrawerProps {
   dispensers: DispenserOption[];
   staff: StaffOption[];
   terminals: TerminalOption[];
+  busyResources?: BusyShiftResources;
   lastShift?: any;
   lastShiftSummary?: any;
   onSaved?: () => void;
@@ -89,7 +90,7 @@ function terminalLabel(term: TerminalOption): string {
 }
 
 export const EditShiftSetupDrawer: React.FC<EditShiftSetupDrawerProps> = (props) =>
-  props.isOpen ? <EditShiftSetupDrawerBody {...props} /> : null;
+  props.isOpen ? <EditShiftSetupDrawerBody key={props.shift.id} {...props} /> : null;
 
 const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
   onClose,
@@ -98,6 +99,7 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
   dispensers,
   staff,
   terminals,
+  busyResources,
   lastShift,
   lastShiftSummary,
   onSaved,
@@ -107,6 +109,8 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
   const saveSetup = useKeyedSave(`shifts:setup:${shift.id}`);
   const isZeroState = shift.isZeroState === true;
   const formId = `edit-shift-setup-${shift.id}`;
+  const otherShiftLabel = (owner?: BusyShiftOwner) =>
+    owner && owner.shiftId !== shift.id ? owner.shiftLabel : null;
 
   const currentAssignments = useMemo<ActiveShiftAssignmentRow[]>(
     () => shift.staffAssignments ?? [],
@@ -149,17 +153,7 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
   });
 
   const [terminalLinks, setTerminalLinks] = useState<Array<{ terminalId: string; duId: string }>>(
-    () => {
-      const byTerm = new Map(currentTerminalLinks.map((l) => [l.terminalId, l.duId ?? '']));
-      const allTermIds = new Set([
-        ...terminals.map((t) => t.id),
-        ...currentTerminalLinks.map((l) => l.terminalId),
-      ]);
-      return [...allTermIds].map((terminalId) => ({
-        terminalId,
-        duId: byTerm.get(terminalId) ?? '',
-      }));
-    },
+    () => currentTerminalLinks.map(({ terminalId, duId }) => ({ terminalId, duId: duId ?? '' })),
   );
 
   const [reason, setReason] = useState('');
@@ -255,8 +249,11 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
     setError(null);
   };
 
-  const handleTerminalChange = (terminalId: string, duId: string) => {
-    setTerminalLinks((prev) => prev.map((t) => (t.terminalId === terminalId ? { ...t, duId } : t)));
+  const handleTerminalChange = (terminalId: string, duId: string | null) => {
+    setTerminalLinks((prev) => {
+      const otherLinks = prev.filter((link) => link.terminalId !== terminalId);
+      return duId === null ? otherLinks : [...otherLinks, { terminalId, duId }];
+    });
     setError(null);
   };
 
@@ -312,9 +309,9 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
         userId: a.userId,
         openingFloat: a.openingFloat,
       })),
-      terminalLinks: terminalLinks.map((t) => ({
-        terminalId: t.terminalId,
-        duId: t.duId || null,
+      terminalLinks: terminalLinks.map(({ terminalId, duId }) => ({
+        terminalId,
+        duId: duId || null,
       })),
       ...(pendingReassignments.length > 0 ? { reattributeRecords: true } : {}),
     };
@@ -394,7 +391,8 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
           const wasActive = currentAssignments.some((a) => a.duId === du.id);
           const activityBlock = activeActivityReasonByDu.get(du.id) ?? null;
           const isLastActive = isRunning && activeDus.length <= 1;
-          const toggleDisabled = isRunning && (activityBlock !== null || isLastActive);
+          const ownerLabel = otherShiftLabel(busyResources?.duIds[du.id]);
+          const toggleDisabled = isRunning ? activityBlock !== null || isLastActive : !!ownerLabel;
           const toggleNote = activityBlock
             ? activityBlock
             : isLastActive
@@ -427,13 +425,20 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
               }
             >
               {toggleNote && <p className="mb-2.5 mt-0 text-[12px] text-ink-muted">{toggleNote}</p>}
+              {ownerLabel && (
+                <Chip size="sm" tone="neutral" variant="soft">
+                  In Shift {ownerLabel}
+                </Chip>
+              )}
 
               {!isRunning ? (
-                <p className="m-0 text-[12px] text-ink-muted">
-                  {wasActive
-                    ? 'Off this shift — untouched nozzle readings will be removed when saved.'
-                    : 'Off this shift — toggle on to assign an attendant and seed opening readings.'}
-                </p>
+                !ownerLabel && (
+                  <p className="m-0 text-[12px] text-ink-muted">
+                    {wasActive
+                      ? 'Off this shift — untouched nozzle readings will be removed when saved.'
+                      : 'Off this shift — toggle on to assign an attendant and seed opening readings.'}
+                  </p>
+                )
               ) : (
                 <>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -444,12 +449,16 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
                         onChange={(e) => handleStaffChange(du.id, e.target.value)}
                       >
                         <option value="">— Unassigned —</option>
-                        {staff.map((u) => (
-                          <option key={u.id} value={u.id}>
-                            {u.fullName}
-                            {u.role ? ` (${u.role})` : ''}
-                          </option>
-                        ))}
+                        {staff.map((u) => {
+                          const owner = otherShiftLabel(busyResources?.attendantIds[u.id]);
+                          return (
+                            <option key={u.id} value={u.id} disabled={!!owner}>
+                              {u.fullName}
+                              {u.role ? ` (${u.role})` : ''}
+                              {owner && ` — In Shift ${owner}`}
+                            </option>
+                          );
+                        })}
                       </Select>
                     </Field>
                     <Field label="Opening float (₹)" htmlFor={`setup-float-${du.id}`}>
@@ -529,6 +538,7 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
                           </option>
                           {attachable.map((term) => {
                             const heldBy = duNameOf(terminalDuOf(term.id));
+                            const owner = otherShiftLabel(busyResources?.terminalIds[term.id]);
                             const moveBlocked = isTerminalMoveBlocked(
                               term.id,
                               currentDuOf(term.id),
@@ -536,9 +546,17 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
                               blockedTerminals,
                             );
                             return (
-                              <option key={term.id} value={term.id} disabled={moveBlocked}>
+                              <option
+                                key={term.id}
+                                value={term.id}
+                                disabled={!!owner || moveBlocked}
+                              >
                                 {terminalLabel(term)}
-                                {heldBy ? ` — on ${heldBy}` : ' — shared'}
+                                {owner
+                                  ? ` — In Shift ${owner}`
+                                  : heldBy
+                                    ? ` — on ${heldBy}`
+                                    : ' — shared'}
                                 {moveBlocked ? ' (clear handover entries first)' : ''}
                               </option>
                             );
@@ -560,11 +578,34 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
               assign it exclusively.
             </p>
             <div className="flex flex-wrap gap-1.5">
-              {sharedTerminals.map((term) => (
-                <Chip key={term.id} size="sm" tone="neutral" variant="soft">
-                  {terminalLabel(term)}
-                </Chip>
-              ))}
+              {sharedTerminals.map((term) => {
+                const owner = otherShiftLabel(busyResources?.terminalIds[term.id]);
+                const included = terminalLinks.some((link) => link.terminalId === term.id);
+                const hasHandoverEntries = blockedTerminals.has(term.id);
+                return (
+                  <div key={term.id} className="flex items-center gap-1.5">
+                    <Switch
+                      id={`setup-use-terminal-${term.id}`}
+                      checked={included}
+                      disabled={!!owner || hasHandoverEntries}
+                      label={`Use ${terminalLabel(term)}`}
+                      onChange={(event) =>
+                        handleTerminalChange(term.id, event.target.checked ? '' : null)
+                      }
+                    />
+                    {owner && (
+                      <Chip size="sm" tone="neutral" variant="soft">
+                        In Shift {owner}
+                      </Chip>
+                    )}
+                    {hasHandoverEntries && (
+                      <Chip size="sm" tone="neutral" variant="soft">
+                        Has saved handover entries
+                      </Chip>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </Panel>
         )}

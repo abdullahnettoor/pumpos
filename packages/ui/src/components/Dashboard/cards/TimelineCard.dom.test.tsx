@@ -73,7 +73,7 @@ beforeEach(() => {
     setItem: (k: string, v: string) => void store.set(k, v),
   });
   hooks.useShiftTemplates.mockReturnValue(ok(TEMPLATES));
-  hooks.useShiftStatus.mockReturnValue(ok({ activeShift: null }));
+  hooks.useShiftStatus.mockReturnValue(ok({ activeShifts: [] }));
   hooks.useDayActivity.mockReturnValue(ok({ items: [] }));
   hooks.useDashboardSummary.mockReturnValue(ok({ today: { shifts: [shift({})] } }));
 });
@@ -89,6 +89,20 @@ describe('TimelineCard', () => {
     mount();
     expect(screen.getByTestId('timeline-bar-running')).toBeTruthy();
     expect(screen.getByTestId('timeline-now')).toBeTruthy();
+  });
+
+  it('gives overlapping open Shifts separate space on the timeline', () => {
+    const first = shift({});
+    const second = shift({ id: 's2', shiftSequence: 2, openedAt: '2026-10-12T01:30:00Z' });
+    hooks.useDashboardSummary.mockReturnValue(
+      ok({ activeShifts: [first, second], today: { shifts: [first, second] } }),
+    );
+    hooks.useShiftStatus.mockReturnValue(ok({ activeShifts: [first, second] }));
+    mount();
+    const [bar1, bar2] = screen.getAllByTestId('timeline-bar-running');
+    expect(bar1.textContent).toContain('Shift 1');
+    expect(bar2.textContent).toContain('Shift 2');
+    expect(bar1.parentElement).not.toBe(bar2.parentElement);
   });
 
   it('is hidden before the first shift', () => {
@@ -194,13 +208,15 @@ describe('TimelineCard', () => {
     vi.setSystemTime(NOW); // 3 pm, past the 2 pm scheduled end
     hooks.useShiftStatus.mockReturnValue(
       ok({
-        activeShift: {
-          id: 's1',
-          openedAt: '2026-10-12T00:30:00Z',
-          scheduledEndTime: '14:00',
-          staffAssignments: [{ id: 'a1', userId: 'u1', duId: 'd1' }],
-          handovers: [],
-        },
+        activeShifts: [
+          {
+            id: 's1',
+            openedAt: '2026-10-12T00:30:00Z',
+            scheduledEndTime: '14:00',
+            staffAssignments: [{ id: 'a1', userId: 'u1', duId: 'd1' }],
+            handovers: [],
+          },
+        ],
       }),
     );
     mount();
@@ -233,13 +249,15 @@ describe('TimelineCard', () => {
       );
       hooks.useShiftStatus.mockReturnValue(
         ok({
-          activeShift: {
-            id: 's1',
-            openedAt: '2026-10-11T16:30:00Z',
-            scheduledEndTime: '06:00',
-            staffAssignments: [{ id: 'a1', userId: 'u1', duId: 'd1' }],
-            handovers: [],
-          },
+          activeShifts: [
+            {
+              id: 's1',
+              openedAt: '2026-10-11T16:30:00Z',
+              scheduledEndTime: '06:00',
+              staffAssignments: [{ id: 'a1', userId: 'u1', duId: 'd1' }],
+              handovers: [],
+            },
+          ],
         }),
       );
       mount('Owner', dayStart, '2026-10-11');
@@ -444,15 +462,15 @@ describe('TimelineCard', () => {
     it('05:30: running carry-over bar, no 14 Oct shift, no ghost while it runs', () => {
       at('2026-10-14T00:00:00Z');
       hooks.useDashboardSummary.mockReturnValue(
-        ok({ today: { shifts: [] }, activeShift: carryShift, lastShift: null }),
+        ok({ today: { shifts: [] }, activeShifts: [carryShift], lastShift: null }),
       );
-      hooks.useShiftStatus.mockReturnValue(ok({ activeShift: carryShift }));
+      hooks.useShiftStatus.mockReturnValue(ok({ activeShifts: [carryShift] }));
       mount('Owner', '05:00', '2026-10-14');
       expect(screen.getByTestId('timeline-bar-running').textContent).toContain(
         'Shift 3 · from 13 Oct · live',
       );
       expect(screen.getByTestId('timeline-carry-marker')).toBeTruthy();
-      // One open shift per station: today's first window can't be opened yet.
+      // The running carry-over is the timeline context; don't show a ghost window beside it.
       expect(screen.queryByTestId('timeline-bar-ghost')).toBeNull();
     });
     it('07:00: carry-over closed 06:05, Shift 1 opened 06:10', () => {
@@ -466,7 +484,7 @@ describe('TimelineCard', () => {
       hooks.useDashboardSummary.mockReturnValue(
         ok({
           today: { shifts: [today] },
-          activeShift: { ...today, shiftSequence: 1 },
+          activeShifts: [{ ...today, shiftSequence: 1 }],
           lastShift: {
             ...carryShift,
             status: 'CLOSED',
@@ -474,7 +492,7 @@ describe('TimelineCard', () => {
           },
         }),
       );
-      hooks.useShiftStatus.mockReturnValue(ok({ activeShift: { ...today, shiftSequence: 1 } }));
+      hooks.useShiftStatus.mockReturnValue(ok({ activeShifts: [{ ...today, shiftSequence: 1 }] }));
       mount('Owner', '05:00', '2026-10-14');
       expect(screen.getByTestId('timeline-bar-closed').textContent).toContain(
         'Shift 3 · from 13 Oct',

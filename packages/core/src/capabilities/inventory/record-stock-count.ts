@@ -178,7 +178,7 @@ export class RecordStockCount implements UseCase<RecordStockCountCommand, Record
     // sales post. The record and events carry the flag so consumers can warn.
     const openShiftAtRecording =
       !!cmd.tankId &&
-      !!(await this.deps.shifts.findOpenByStation(ctx.organizationId, cmd.stationId));
+      (await this.deps.shifts.listOpenByStation(ctx.organizationId, cmd.stationId)).length > 0;
 
     const date =
       cmd.businessDate ??

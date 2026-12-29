@@ -225,32 +225,34 @@ describe('close readings and warnings, in the old wizard’s words', () => {
 });
 
 describe('the close lifecycle follows the cloud (#534 review)', () => {
-  it('drops every draft of the station but the open shift’s', () => {
+  it('keeps drafts for both open Shifts and prunes the closed one', () => {
     const store = memory();
     const d = { ...EMPTY_CLOSE_DRAFT, closingCash: 1 };
     saveCloseDraft('st-1', 'sh-1', d, store);
     saveCloseDraft('st-1', 'sh-2', d, store);
+    saveCloseDraft('st-1', 'sh-3', d, store);
     saveCloseDraft('st-2', 'sh-9', d, store);
-    pruneCloseDrafts('st-1', 'sh-2', store);
+    pruneCloseDrafts('st-1', ['sh-2', 'sh-3'], store);
     expect([...store.m.keys()].sort()).toEqual([
       closeDraftKey('st-1', 'sh-2'),
+      closeDraftKey('st-1', 'sh-3'),
       closeDraftKey('st-2', 'sh-9'),
     ]);
-    pruneCloseDrafts('st-1', null, store);
+    pruneCloseDrafts('st-1', [], store);
     expect([...store.m.keys()]).toEqual([closeDraftKey('st-2', 'sh-9')]);
   });
 
   it('shows an outcome only while the status does not contradict it', () => {
-    const closed = { activeShift: null, lastShift: { id: 'sh-1' } };
+    const closed = { activeShifts: [], lastShift: { id: 'sh-1' } };
     expect(outcomeStanding('sh-1', 0, null, 0)).toBe('wait');
     expect(outcomeStanding('sh-1', 0, closed, 100)).toBe('show');
     // Open again, or another shift closed since: dropped.
-    expect(outcomeStanding('sh-1', 0, { activeShift: { id: 'sh-1' } }, 100)).toBe('drop');
-    expect(outcomeStanding('sh-1', 0, { activeShift: null, lastShift: { id: 'sh-2' } }, 100)).toBe(
+    expect(outcomeStanding('sh-1', 0, { activeShifts: [{ id: 'sh-1' }] }, 100)).toBe('drop');
+    expect(outcomeStanding('sh-1', 0, { activeShifts: [], lastShift: { id: 'sh-2' } }, 100)).toBe(
       'drop',
     );
     // Learnt from the close answer after the status was read: the status is older.
-    expect(outcomeStanding('sh-1', 200, { activeShift: { id: 'sh-1' } }, 100)).toBe('show');
+    expect(outcomeStanding('sh-1', 200, { activeShifts: [{ id: 'sh-1' }] }, 100)).toBe('show');
   });
 
   it('reads a stored outcome only when every field the closed state reads is there', () => {

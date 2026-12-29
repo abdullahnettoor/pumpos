@@ -18,9 +18,11 @@ import type {
 } from '../../../kernel/index.js';
 import {
   resolveFinancialAnchor,
+  type ShiftAssignmentReader,
   type ShiftRepository,
   type ShiftWriteDeps,
 } from '../../station-ops/shifts/index.js';
+import { validateShiftAttribution } from '../../station-ops/shifts/validate-shift-attribution.js';
 import type { CustomerRepository } from '../customers/index.js';
 import type { CustomerLedgerEntry, CustomerLedgerRepository } from '../collections/index.js';
 
@@ -50,8 +52,8 @@ const schema = z.object({
   productId: z.string().nullish(),
   quantity: z.coerce.number().positive().nullish(),
   unitPrice: z.coerce.number().nonnegative().nullish(),
-  attendantId: z.string().nullish(),
-  duId: z.string().nullish(),
+  attendantId: z.string().min(1).nullish(),
+  duId: z.string().min(1).nullish(),
   notes: z.string().max(500).optional(),
   transactionDate: z
     .string()
@@ -61,24 +63,28 @@ const schema = z.object({
 
 export interface RecordCreditSaleDeps extends ShiftWriteDeps {
   references: TenantReferenceReader;
+  shiftAssignments: ShiftAssignmentReader;
   ledger: CustomerLedgerRepository;
   customers: CustomerRepository;
   events: EventPublisher;
+}
+
+interface SaleAnchorCommand {
+  shiftId?: string;
+  stationId?: string;
+  transactionDate?: string;
+  customerId?: string | null;
+  productId?: string | null;
+  vehicleId?: string | null;
+  attendantId?: string | null;
+  duId?: string | null;
 }
 
 /** Read-only preflight: resolveFinancialAnchor may lazily INSERT a Business Day. */
 async function validateSaleReferences(
   deps: Pick<RecordCreditSaleDeps, 'references' | 'shiftWriteGate'>,
   ctx: ExecutionContext,
-  cmd: {
-    shiftId?: string;
-    stationId?: string;
-    customerId?: string | null;
-    productId?: string | null;
-    vehicleId?: string | null;
-    attendantId?: string | null;
-    duId?: string | null;
-  },
+  cmd: SaleAnchorCommand,
 ): Promise<Result<void>> {
   let stationId = cmd.stationId ?? ctx.stationId ?? undefined;
   if (cmd.shiftId) {
@@ -110,6 +116,34 @@ async function validateSaleReferences(
   return ok(undefined);
 }
 
+async function resolveSaleAnchor(
+  deps: RecordCreditSaleDeps,
+  ctx: ExecutionContext,
+  cmd: SaleAnchorCommand,
+) {
+  if (!cmd.shiftId && !cmd.stationId)
+    return err(validationError('Either shiftId or stationId is required'));
+  const references = await validateSaleReferences(deps, ctx, cmd);
+  if (!references.success) return references;
+  const anchor = await resolveFinancialAnchor(deps, ctx, cmd, {});
+  if (!anchor.success) return anchor;
+  const { shiftId, stationId } = anchor.data;
+  if (shiftId) {
+    // The acting user can record on behalf of the office without naming an Attendant.
+    const attribution = await validateShiftAttribution(
+      deps.shiftAssignments,
+      { id: shiftId, organizationId: ctx.organizationId, stationId },
+      {
+        duId: cmd.duId,
+        attendantId:
+          cmd.attendantId ?? (ctx.actorSnapshot?.role === 'Attendant' ? ctx.actorId : undefined),
+      },
+    );
+    if (!attribution.success) return attribution;
+  }
+  return anchor;
+}
+
 /**
  * Record a credit sale as a customer receivable (a debit on the customer ledger).
  * A credit sale never adds to the cash drawer, so it never affects drawer
@@ -138,11 +172,7 @@ export class RecordCreditSale implements UseCase<RecordCreditSaleCommand, Custom
     if (!customer || customer.organizationId !== ctx.organizationId)
       return err(notFoundError('Customer', cmd.customerId));
 
-    if (!cmd.shiftId && !cmd.stationId)
-      return err(validationError('Either shiftId or stationId is required'));
-    const references = await validateSaleReferences(this.deps, ctx, cmd);
-    if (!references.success) return references;
-    const anchor = await resolveFinancialAnchor(this.deps, ctx, cmd, {});
+    const anchor = await resolveSaleAnchor(this.deps, ctx, cmd);
     if (!anchor.success) return anchor;
     const { businessDayId, shiftId, stationId } = anchor.data;
 
@@ -293,8 +323,8 @@ const omcSchema = z.object({
   productId: z.string().nullish(),
   quantity: z.coerce.number().positive().nullish(),
   unitPrice: z.coerce.number().nonnegative().nullish(),
-  attendantId: z.string().nullish(),
-  duId: z.string().nullish(),
+  attendantId: z.string().min(1).nullish(),
+  duId: z.string().min(1).nullish(),
   notes: z.string().max(500).optional(),
   transactionDate: z
     .string()
@@ -302,12 +332,7 @@ const omcSchema = z.object({
     .optional(),
 });
 
-export interface RecordOmcCardSaleDeps extends ShiftWriteDeps {
-  references: TenantReferenceReader;
-  ledger: CustomerLedgerRepository;
-  customers: CustomerRepository;
-  events: EventPublisher;
-}
+export type RecordOmcCardSaleDeps = RecordCreditSaleDeps;
 
 /**
  * Record an OMC fleet-card fuel sale. Unlike a credit sale, this is NOT a
@@ -340,11 +365,7 @@ export class RecordOmcCardSale implements UseCase<RecordOmcCardSaleCommand, Cust
       customerId = customer.id;
     }
 
-    if (!cmd.shiftId && !cmd.stationId)
-      return err(validationError('Either shiftId or stationId is required'));
-    const references = await validateSaleReferences(this.deps, ctx, cmd);
-    if (!references.success) return references;
-    const anchor = await resolveFinancialAnchor(this.deps, ctx, cmd, {});
+    const anchor = await resolveSaleAnchor(this.deps, ctx, cmd);
     if (!anchor.success) return anchor;
     const { businessDayId, shiftId, stationId } = anchor.data;
 

@@ -20,6 +20,7 @@ import {
   DrizzleShiftSummaryWriter,
   DrizzleStockMovementWriter,
 } from '../station-ops-repositories.js';
+import { DrizzleOpenShiftLockRepository } from '../open-shift-lock-repository.js';
 
 /**
  * The consolidated close-shift path against a real Postgres (#229).
@@ -479,6 +480,7 @@ describe.skipIf(!CONNECTION)('CloseShift consolidated path against real Postgres
   async function close() {
     return runInTransaction(db, async (tx, events) => {
       const r = await new CloseShift({
+        openShiftLocks: new DrizzleOpenShiftLockRepository(tx),
         context: new DrizzleCloseShiftContextReader(tx),
         shifts: new DrizzleShiftRepository(tx),
         nozzleReadings: new DrizzleNozzleReadingRepository(tx),
@@ -678,6 +680,7 @@ describe.skipIf(!CONNECTION)('CloseShift consolidated path against real Postgres
 
     const closed = await runInTransaction(db, async (tx, events) =>
       new CloseShift({
+        openShiftLocks: new DrizzleOpenShiftLockRepository(tx),
         context: new DrizzleCloseShiftContextReader(tx),
         shifts: new DrizzleShiftRepository(tx),
         nozzleReadings: new DrizzleNozzleReadingRepository(tx),

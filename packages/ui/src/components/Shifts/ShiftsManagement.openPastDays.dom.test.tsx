@@ -35,7 +35,7 @@ const STATION = { id: 'st-1', name: 'Test RO', settings: {} } as never;
 const mount = () => {
   const client = createTestQueryClient();
   client.setQueryData(queryKeys.shiftStatus(STATION_ID, false), {
-    activeShift: null,
+    activeShifts: [],
     lastShift: null,
     lastShiftSummary: null,
     templates: [],

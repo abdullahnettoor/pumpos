@@ -1,5 +1,9 @@
 import React, { useState } from 'react';
-import { historicalShiftMessage, type ShiftCloseCashSummaryLines } from '@pump/shared';
+import {
+  historicalShiftMessage,
+  type OpenShiftIdentity,
+  type ShiftCloseCashSummaryLines,
+} from '@pump/shared';
 import {
   Button,
   DataSection,
@@ -10,9 +14,11 @@ import {
 } from '../../pump-ds/index.js';
 import { cn } from '../../pump-ds/lib/cn.js';
 import { PageFrame } from '../page-frame/index.js';
+import { Field, Select } from '../primitives/Field.js';
 import { useKeyedSave, type KeyedSave } from '../../office-records/useKeyedSave.js';
 import { ROUTES, SHIFT_CLOSE_STEPS, type ShiftCloseStep } from '../../nav-intent/routes.js';
 import { formatClockInZone, formatMoney, formatShortDay } from '../../utils/format.js';
+import { formatOpenShiftOptionLabel } from '../../utils/formatOpenShiftOptionLabel.js';
 import {
   CashCountStep,
   CloseNote,
@@ -43,6 +49,8 @@ export interface CloseShiftPageProps {
     openedAt: string;
     openedByName?: string | null;
   };
+  activeShifts?: OpenShiftIdentity[];
+  onSwitchShift?: (id: string) => void;
   currentBusinessDate: string;
   timeZone?: string;
   step: CloseStep;
@@ -183,6 +191,24 @@ export const CloseShiftPage: React.FC<CloseShiftPageProps> = (props) => {
         </ol>
 
         {historical && <CloseNote tone="warning">{historical}</CloseNote>}
+
+        {step === 'cash' && (props.activeShifts?.length ?? 0) > 1 && props.onSwitchShift && (
+          <Field label="Target shift" htmlFor="close-target-shift" className="self-start">
+            <Select
+              id="close-target-shift"
+              inputSize="sm"
+              value={shift.id}
+              disabled={isClosing}
+              onChange={(event) => props.onSwitchShift?.(event.target.value)}
+            >
+              {props.activeShifts?.map((openShift) => (
+                <option key={openShift.id} value={openShift.id}>
+                  {formatOpenShiftOptionLabel(openShift)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
 
         <DataSection
           title="close figures"

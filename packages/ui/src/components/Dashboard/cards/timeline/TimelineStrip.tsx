@@ -205,48 +205,68 @@ export const TimelineStrip: React.FC<TimelineStripProps> = ({
 }) => {
   const nowPct = axisPct(now, timeline);
   const chipOf = new Map(chips.map((c) => [c.id, c]));
+  const lanes: Bar[][] = [[]];
+  for (const bar of bars) {
+    const end = bar.leftPct + bar.widthPct;
+    const lane = lanes.find((row) =>
+      row.every((other) => end <= other.leftPct || bar.leftPct >= other.leftPct + other.widthPct),
+    );
+    if (lane) lane.push(bar);
+    else lanes.push([bar]);
+  }
   return (
-    <div className="relative mt-1 h-[70px] select-none" data-testid="timeline-strip">
-      <div className="absolute inset-x-0 top-[26px] h-6 rounded-input bg-surface-alt" />
-      {bars.map((b) => {
-        const chip = chipOf.get(b.id);
-        return (
-          <div
-            key={b.id}
-            data-testid={`timeline-bar-${b.kind}`}
-            title={b.times ? `${b.text} · ${b.times}` : b.text}
-            className={`absolute top-[26px] flex h-6 items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-input px-2 text-[12px] ${
-              b.late ? 'border-warning-fg' : b.kind === 'running' ? 'border-brand' : ''
-            } ${BAR_CLASS[b.kind]} ${b.kind === 'running' ? HATCH_CLASS : ''}`}
-            style={{
-              left: `${b.leftPct}%`,
-              width: `${b.widthPct}%`,
-              // The live shift is hatched up to now; the rest of its window stays open.
-              ...(b.kind === 'running'
-                ? {
-                    backgroundSize: `${(b.progress ?? 1) * 100}% 100%`,
-                  }
-                : {}),
-            }}
-          >
-            {b.carry && (
-              <span aria-hidden="true" data-testid="timeline-carry-marker" className="shrink-0">
-                ‹
-              </span>
-            )}
-            <span className="min-w-[5.5rem] truncate">{b.text}</span>
-            {b.varianceText && <span className="shrink-0 opacity-75">· {b.varianceText}</span>}
-            {chip && (
-              <span
-                data-testid="timeline-opening-chip"
-                className={`ml-auto flex h-[18px] min-w-0 items-center truncate rounded-full border bg-surface px-1.5 text-[12px] font-semibold ${CHIP_TONE[chip.tone]}`}
-              >
-                {b.widthPct < SHORT_BAR_PCT ? chip.shortText : chip.text}
-              </span>
-            )}
+    <div className="relative mt-1 select-none pt-[26px] pb-5" data-testid="timeline-strip">
+      <div className="flex flex-col gap-1">
+        {lanes.map((lane, index) => (
+          <div key={index} className="relative h-6 rounded-input bg-surface-alt">
+            {lane.map((b) => {
+              const chip = chipOf.get(b.id);
+              return (
+                <div
+                  key={b.id}
+                  data-testid={`timeline-bar-${b.kind}`}
+                  title={b.times ? `${b.text} · ${b.times}` : b.text}
+                  className={`absolute top-0 flex h-6 items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-input px-2 text-[12px] ${
+                    b.late ? 'border-warning-fg' : b.kind === 'running' ? 'border-brand' : ''
+                  } ${BAR_CLASS[b.kind]} ${b.kind === 'running' ? HATCH_CLASS : ''}`}
+                  style={{
+                    left: `${b.leftPct}%`,
+                    width: `${b.widthPct}%`,
+                    // The live shift is hatched up to now; the rest of its window stays open.
+                    ...(b.kind === 'running'
+                      ? {
+                          backgroundSize: `${(b.progress ?? 1) * 100}% 100%`,
+                        }
+                      : {}),
+                  }}
+                >
+                  {b.carry && (
+                    <span
+                      aria-hidden="true"
+                      data-testid="timeline-carry-marker"
+                      className="shrink-0"
+                    >
+                      ‹
+                    </span>
+                  )}
+                  <span className="min-w-[5.5rem] truncate">{b.text}</span>
+                  {b.varianceText && (
+                    <span className="shrink-0 opacity-75">· {b.varianceText}</span>
+                  )}
+                  {chip && (
+                    <span
+                      data-testid="timeline-opening-chip"
+                      className={`ml-auto flex h-[18px] min-w-0 items-center truncate rounded-full border bg-surface px-1.5 text-[12px] font-semibold ${CHIP_TONE[chip.tone]}`}
+                    >
+                      {b.widthPct < SHORT_BAR_PCT ? chip.shortText : chip.text}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
-        );
-      })}
+        ))}
+      </div>
       <div className="absolute inset-x-0 top-0 h-5">
         {pins.map((p) => (
           <PinButton
@@ -258,7 +278,7 @@ export const TimelineStrip: React.FC<TimelineStripProps> = ({
           />
         ))}
       </div>
-      <div className="absolute inset-x-0 top-[52px] h-4" aria-hidden="true">
+      <div className="absolute inset-x-0 bottom-0.5 h-4" aria-hidden="true">
         {hourTicks(segments, timeline, timeZone).map((t, i, all) => (
           <React.Fragment key={t.leftPct}>
             <span
@@ -281,12 +301,12 @@ export const TimelineStrip: React.FC<TimelineStripProps> = ({
       </div>
       <div
         data-testid="timeline-now"
-        className="pointer-events-none absolute top-[22px] z-10 h-[34px] w-0.5 -translate-x-1/2 bg-brand-danger"
+        className="pointer-events-none absolute top-[22px] bottom-3.5 z-10 w-0.5 -translate-x-1/2 bg-brand-danger"
         style={{ left: `${nowPct}%` }}
       />
       <TimelineNowPill
         data-testid="timeline-now-label"
-        className="pointer-events-none absolute top-[56px] z-10 -translate-x-1/2"
+        className="pointer-events-none absolute -bottom-0.5 z-10 -translate-x-1/2"
         style={{ left: `${Math.min(97, Math.max(3, nowPct))}%` }}
       >
         {clockLabel(now, timeZone)}

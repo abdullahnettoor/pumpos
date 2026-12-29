@@ -134,6 +134,7 @@ describe('deriveStationAlerts — shift to-dos', () => {
   // 2026-10-12 15:00 IST
   const NOW = Date.parse('2026-10-12T09:30:00.000Z');
   const shift = (over: Record<string, unknown> = {}) => ({
+    id: 'shift-1',
     openedAt: '2026-10-12T02:30:00.000Z', // 8:00 am IST
     scheduledEndTime: '14:00',
     staffAssignments: [
@@ -148,7 +149,9 @@ describe('deriveStationAlerts — shift to-dos', () => {
   it('asks for handovers to record while the shift is running', () => {
     const alerts = deriveStationAlerts([], [], {
       ...base,
-      activeShift: shift({ scheduledEndTime: '23:00', handovers: [{ userId: 'u1', duId: 'd1' }] }),
+      activeShifts: [
+        shift({ scheduledEndTime: '23:00', handovers: [{ userId: 'u1', duId: 'd1' }] }),
+      ],
     });
     expect(alerts).toEqual([
       expect.objectContaining({
@@ -164,15 +167,35 @@ describe('deriveStationAlerts — shift to-dos', () => {
   it('marks unrecorded handovers overdue past the scheduled end', () => {
     const [alert] = deriveStationAlerts([], [], {
       ...base,
-      activeShift: shift(),
+      activeShifts: [shift()],
     });
     expect(alert).toMatchObject({ severity: 'danger', title: '2 handovers overdue' });
+  });
+
+  it('links each concurrent Shift’s handover alert to that Shift', () => {
+    const alerts = deriveStationAlerts([], [], {
+      ...base,
+      activeShifts: [
+        shift({ id: 's1', businessDate: '2026-10-12', shiftSequence: 1, duCodes: ['DU1'] }),
+        shift({
+          id: 's2',
+          businessDate: '2026-10-12',
+          shiftSequence: 2,
+          duCodes: ['DU2'],
+          scheduledEndTime: '23:00',
+        }),
+      ],
+    });
+    expect(alerts).toMatchObject([
+      { severity: 'danger', actionShiftId: 's1', meta: 'Shift 20261012-1 · DU1' },
+      { severity: 'warning', actionShiftId: 's2', meta: 'Shift 20261012-2 · DU2' },
+    ]);
   });
 
   it('offers Open Shift N between shifts and when no shift has opened', () => {
     const [alert] = deriveStationAlerts([], [], {
       ...base,
-      activeShift: null,
+      activeShifts: [],
       nextShift: { sequence: 2 },
     });
     expect(alert).toMatchObject({
@@ -183,22 +206,20 @@ describe('deriveStationAlerts — shift to-dos', () => {
     });
     const [first] = deriveStationAlerts([], [], {
       ...base,
-      activeShift: null,
+      activeShifts: [],
       nextShift: { sequence: 1 },
     });
     expect(first.title).toBe('Open Shift 1');
   });
 
   it('offers nothing when there is no next shift', () => {
-    expect(deriveStationAlerts([], [], { ...base, activeShift: null, nextShift: null })).toEqual(
-      [],
-    );
+    expect(deriveStationAlerts([], [], { ...base, activeShifts: [], nextShift: null })).toEqual([]);
   });
 
   it('lists unrecorded morning density without a Record action', () => {
     const [alert] = deriveStationAlerts([], [], {
       ...base,
-      activeShift: null,
+      activeShifts: [],
       densityToday: {
         missingCount: 1,
         missingProducts: [{ productId: 'p1', productName: 'Petrol', productCode: 'PET' }],
@@ -219,7 +240,7 @@ describe('deriveStationAlerts — shift to-dos', () => {
       [],
       {
         ...base,
-        activeShift: shift({ scheduledEndTime: '23:00' }),
+        activeShifts: [shift({ scheduledEndTime: '23:00' })],
       },
     );
     expect(alerts.map((a) => a.id)).toEqual(['tank-t1', 'handovers']);

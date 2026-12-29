@@ -37,7 +37,7 @@ const { useShiftMoneyState, useHandoverWrites } =
 const Board: React.FC = () => {
   const statusQ = useShiftStatus('station-1');
   const mutation = useRecordHandoverMutation();
-  const shift = statusQ.data?.activeShift;
+  const shift = statusQ.data?.activeShifts[0];
   const writes = useHandoverWrites(shift?.id ?? null);
   const money = useShiftMoneyState(writes, 'station-1', statusQ);
   if (!shift) return null;
@@ -146,7 +146,7 @@ describe('handover save → shift board (#606)', () => {
 
       // Retry: the server now answers with the Drawer recorded.
       const confirmed = cachedStatus();
-      confirmed.activeShift.reconciliation.cashSales = 22864;
+      confirmed.activeShifts[0].reconciliation.cashSales = 22864;
       getShiftStatus.mockResolvedValueOnce(confirmed);
       within(note).getByRole('button', { name: 'Retry' }).click();
 
