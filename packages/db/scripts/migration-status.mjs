@@ -4,12 +4,15 @@
  * `packages/db/migrations/meta/_journal.json` and print applied vs. pending.
  *
  *   DIRECT_DATABASE_URL=... npm run db:status -w @pump/db
+ *   DIRECT_DATABASE_URL=... node scripts/migration-status.mjs --json
  */
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
+
+const jsonOutput = process.argv.includes('--json');
 
 const url = process.env.DIRECT_DATABASE_URL || process.env.DATABASE_URL;
 if (!url) {
@@ -41,7 +44,7 @@ try {
       FROM drizzle.__drizzle_migrations
       ORDER BY created_at ASC
     `;
-  } else {
+  } else if (!jsonOutput) {
     console.log('drizzle.__drizzle_migrations does not exist yet (fresh database).\n');
   }
 
@@ -70,34 +73,54 @@ try {
 
   const unknownApplied = appliedRows.filter((row) => !journalHashes.has(row.hash));
 
-  console.log(`Applied migrations (${applied.length}):`);
-  if (applied.length === 0) {
-    console.log('  (none)');
-  } else {
-    for (const entry of applied) {
-      const note = entry.hashMatched ? '' : '  [warning: hash not in DB — check baseline history]';
-      console.log(`  [x] ${entry.tag}${note}`);
-    }
-  }
-
-  console.log(`\nPending migrations (${pending.length}):`);
-  if (pending.length === 0) {
-    console.log('  (none)');
-  } else {
-    for (const entry of pending) {
-      console.log(`  [ ] ${entry.tag}`);
-    }
-  }
-
-  if (unknownApplied.length > 0) {
+  if (jsonOutput) {
     console.log(
-      `\nWarning: ${unknownApplied.length} row(s) in drizzle.__drizzle_migrations do not match any file in the current journal.`,
+      JSON.stringify({
+        freshDatabase: !tableName,
+        appliedCount: applied.length,
+        pendingCount: pending.length,
+        totalCount: entries.length,
+        unknownAppliedCount: unknownApplied.length,
+        applied: applied.map(({ tag, when, hashMatched }) => ({ tag, when, hashMatched })),
+        pending: pending.map(({ tag, when }) => ({
+          tag,
+          when,
+          file: `packages/db/migrations/${tag}.sql`,
+        })),
+      }),
+    );
+  } else {
+    console.log(`Applied migrations (${applied.length}):`);
+    if (applied.length === 0) {
+      console.log('  (none)');
+    } else {
+      for (const entry of applied) {
+        const note = entry.hashMatched
+          ? ''
+          : '  [warning: hash not in DB — check baseline history]';
+        console.log(`  [x] ${entry.tag}${note}`);
+      }
+    }
+
+    console.log(`\nPending migrations (${pending.length}):`);
+    if (pending.length === 0) {
+      console.log('  (none)');
+    } else {
+      for (const entry of pending) {
+        console.log(`  [ ] ${entry.tag}`);
+      }
+    }
+
+    if (unknownApplied.length > 0) {
+      console.log(
+        `\nWarning: ${unknownApplied.length} row(s) in drizzle.__drizzle_migrations do not match any file in the current journal.`,
+      );
+    }
+
+    console.log(
+      `\nSummary: ${applied.length} applied, ${pending.length} pending (${entries.length} total in journal).`,
     );
   }
-
-  console.log(
-    `\nSummary: ${applied.length} applied, ${pending.length} pending (${entries.length} total in journal).`,
-  );
 } finally {
   await sql.end();
 }
