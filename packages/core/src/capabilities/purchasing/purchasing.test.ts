@@ -110,6 +110,9 @@ class StationLegalReader implements PurchaseStationLegalReader {
   }
 }
 class ShiftRepo implements ShiftRepository {
+  async listOpenByStation() {
+    return [];
+  }
   constructor(readonly rows: Shift[]) {}
   async findById(id: string) {
     return this.rows.find((r) => r.id === id) ?? null;

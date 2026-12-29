@@ -189,17 +189,17 @@ export function saveCloseDraft(
  */
 export function pruneCloseDrafts(
   stationId: string,
-  openShiftId: string | null,
+  openShiftIds: readonly string[],
   storage: DraftStorage | null = sessionStore(),
 ): void {
   try {
     if (!storage?.key || storage.length == null) return;
     const prefix = closeDraftKey(stationId, '');
-    const keep = openShiftId ? closeDraftKey(stationId, openShiftId) : null;
+    const keep = new Set(openShiftIds.map((id) => closeDraftKey(stationId, id)));
     const stale: string[] = [];
     for (let i = 0; i < storage.length; i++) {
       const k = storage.key(i);
-      if (k && k.startsWith(prefix) && k !== keep) stale.push(k);
+      if (k && k.startsWith(prefix) && !keep.has(k)) stale.push(k);
     }
     stale.forEach((k) => storage.removeItem(k));
   } catch {
@@ -253,15 +253,27 @@ export function loadClosedResult(
  * or confirms it; `drop` once the shift is open again or another shift has
  * closed since.
  */
+export interface OpenShiftStatusIds {
+  activeShift?: { id: string } | null;
+  activeShifts?: readonly { id: string }[];
+}
+
+export function openShiftIds(status: OpenShiftStatusIds): string[] {
+  return (
+    status.activeShifts?.map((shift) => shift.id) ??
+    (status.activeShift ? [status.activeShift.id] : [])
+  );
+}
+
 export function outcomeStanding(
   shiftId: string,
   seenAt: number,
-  status: { activeShift?: { id: string } | null; lastShift?: { id: string } | null } | null,
+  status: (OpenShiftStatusIds & { lastShift?: { id: string } | null }) | null,
   statusUpdatedAt: number,
 ): 'show' | 'wait' | 'drop' {
   if (!status) return 'wait';
   if (seenAt >= statusUpdatedAt) return 'show';
-  if (status.activeShift?.id === shiftId) return 'drop';
+  if (openShiftIds(status).includes(shiftId)) return 'drop';
   if (status.lastShift && status.lastShift.id !== shiftId) return 'drop';
   return 'show';
 }

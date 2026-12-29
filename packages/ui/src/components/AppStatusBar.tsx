@@ -4,7 +4,7 @@ import type { NavIntent } from './AppShell.js';
 import { StatusBar, type SyncStatus, type BusinessDayOption } from '../pump-ds/index.js';
 import { useBusinessDayStatus } from '../query/hooks.js';
 import { useStationBusinessDate } from '../hooks/useStationBusinessDate.js';
-import { useOpenShiftLabel } from '../hooks/useOpenShiftLabel.js';
+import { useOpenShiftIndicator } from '../hooks/useOpenShiftLabel.js';
 import { formatBusinessDate } from '../utils/format.js';
 
 /**
@@ -91,7 +91,9 @@ export const AppStatusBar: React.FC<AppStatusBarProps> = ({
   }, [dayStatus]);
 
   // --- open shift ---
-  const openShiftLabel = useOpenShiftLabel(stationReady ? stationId : undefined);
+  const { label: openShiftLabel, activeShifts } = useOpenShiftIndicator(
+    stationReady ? stationId : undefined,
+  );
 
   return (
     <StatusBar
@@ -107,6 +109,8 @@ export const AppStatusBar: React.FC<AppStatusBarProps> = ({
       }
       onSelectBusinessDay={(date) => onNavigate('/shifts', { openBusinessDayDate: date })}
       openShiftLabel={openShiftLabel}
+      openShifts={activeShifts}
+      onSelectShift={(id) => onNavigate('/shifts', { openLiveShiftId: id })}
       appVersion={appVersion}
       updateAvailableVersion={updateAvailableVersion}
       updateLabel={updateLabel}

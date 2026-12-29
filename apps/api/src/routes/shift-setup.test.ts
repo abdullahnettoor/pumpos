@@ -604,25 +604,28 @@ describe('GET /shifts/status zero-state and per-DU activity', () => {
       [
         {
           business_day: { id: BD_ID, status: 'OPEN', businessDate: '2026-08-22' },
-          active_shift: {
-            id: SHIFT_ID,
-            organizationId: 'org-1',
-            stationId: STATION_ID,
-            businessDayId: BD_ID,
-            shiftTemplateId: 'tpl-1',
-            status: 'OPEN',
-            openedBy: USER1_ID,
-            openedAt: '2026-08-22T06:00:00.000Z',
-          },
+          active_shifts: [
+            {
+              id: SHIFT_ID,
+              organizationId: 'org-1',
+              stationId: STATION_ID,
+              businessDayId: BD_ID,
+              businessDate: '2026-08-22',
+              shiftTemplateId: 'tpl-1',
+              status: 'OPEN',
+              openedBy: USER1_ID,
+              openedAt: '2026-08-22T06:00:00.000Z',
+            },
+          ],
           last_shift: null,
           recent_closed: [],
         },
       ],
       [
         {
+          shift_id: SHIFT_ID,
           template: { id: 'tpl-1', name: 'Morning' },
           opened_user: { id: USER1_ID, fullName: 'Asha' },
-          business_date: '2026-08-22',
           nozzle_readings: [],
           attributed_sales: [],
           credit_lines: [],

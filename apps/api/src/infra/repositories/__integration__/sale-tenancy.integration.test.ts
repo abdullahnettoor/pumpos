@@ -45,6 +45,7 @@ import {
   DrizzleStaffDirectory,
   DrizzleFuelNameReader,
 } from '../station-ops-repositories.js';
+import { DrizzleOpenShiftLockRepository } from '../open-shift-lock-repository.js';
 import { DrizzleExpenseRepository, DrizzleIncomeRepository } from '../finance-repositories.js';
 import {
   DrizzleFinancialAccountRepository,
@@ -318,6 +319,7 @@ describe.skipIf(!CONNECTION)('Organization boundaries against real Postgres (#71
 
   function deps(tx: DbClient, events: Parameters<Parameters<typeof runInTransaction>[1]>[1]) {
     return {
+      openShiftLocks: new DrizzleOpenShiftLockRepository(tx),
       references: new DrizzleTenantReferenceReader(tx),
       products: new DrizzleProductRepository(tx),
       sales: new DrizzleSaleRepository(tx),

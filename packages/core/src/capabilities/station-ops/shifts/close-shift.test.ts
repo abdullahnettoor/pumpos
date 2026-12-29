@@ -7,7 +7,19 @@ import {
   BusinessEvents,
 } from '../../../kernel/index.js';
 import type { ExecutionContext } from '../../../kernel/index.js';
-import { CloseShift, computeShiftCloseCash } from './close-shift.js';
+import {
+  CloseShift as CloseShiftUseCase,
+  computeShiftCloseCash,
+  type CloseShiftDeps,
+} from './close-shift.js';
+
+class CloseShift extends CloseShiftUseCase {
+  constructor(
+    deps: Omit<CloseShiftDeps, 'openShiftLocks'> & Partial<Pick<CloseShiftDeps, 'openShiftLocks'>>,
+  ) {
+    super({ openShiftLocks: { releaseForShift: async () => {} }, ...deps });
+  }
+}
 import type {
   CloseShiftContext,
   CloseShiftContextReader,
@@ -43,6 +55,9 @@ class ContextReader implements CloseShiftContextReader {
 }
 
 class ShiftRepo implements ShiftRepository {
+  async listOpenByStation() {
+    return this.rows.filter((row) => row.status === 'OPEN');
+  }
   constructor(readonly rows: Shift[]) {}
   async findById(id: string) {
     return this.rows.find((r) => r.id === id) ?? null;
@@ -191,10 +206,14 @@ function workedExampleTotals(): ShiftReconciliationTotals {
   };
 }
 
-function closeWith(totals: ShiftReconciliationTotals) {
+function closeWith(
+  totals: ShiftReconciliationTotals,
+  openShiftLocks?: CloseShiftDeps['openShiftLocks'],
+) {
   const shifts = new ShiftRepo([openShiftRow()]);
   const readings = new ReadingRepo([reading()]);
   return new CloseShift({
+    ...(openShiftLocks ? { openShiftLocks } : {}),
     context: new ContextReader(shifts.rows, readings.rows, [nozzle()], totals),
     shifts,
     nozzleReadings: readings,
@@ -205,6 +224,16 @@ function closeWith(totals: ShiftReconciliationTotals) {
 }
 
 describe('two-level cash variance (#287)', () => {
+  it('releases the resource locks of the Shift that closed', async () => {
+    const released: string[] = [];
+    const result = await closeWith(workedExampleTotals(), {
+      releaseForShift: async (id) => {
+        released.push(id);
+      },
+    }).execute({ shiftId: 'sh-1', closingCash: 26700 }, makeContext());
+    expect(result.success).toBe(true);
+    expect(released).toEqual(['sh-1']);
+  });
   it('pins the worked example: attendant −200, office −100, ledger 34,800', async () => {
     const result = await closeWith(workedExampleTotals()).execute(
       { shiftId: 'sh-1', closingCash: 26700 },

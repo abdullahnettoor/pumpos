@@ -30,6 +30,9 @@ const shift: Shift = {
 };
 
 class ShiftRepo implements ShiftRepository {
+  async listOpenByStation() {
+    return [];
+  }
   saved: Shift | null = null;
   async findById() {
     return shift;

@@ -90,7 +90,7 @@ describe('GET /status?lite=true query-count regression', () => {
         [
           {
             business_day: { id: 'bd-1', status: 'OPEN', businessDate: '2026-03-15' },
-            active_shift: openShiftJson,
+            active_shifts: [openShiftJson],
             recent_closed: recentClosed,
           },
         ],
@@ -128,7 +128,7 @@ describe('GET /status?lite=true query-count regression', () => {
   it('handles no open shift with the same constant work', async () => {
     const { db, counter } = makeFakeDb(
       [[station]],
-      [[{ business_day: null, active_shift: null, recent_closed: recentClosed }]],
+      [[{ business_day: null, active_shifts: [], recent_closed: recentClosed }]],
     );
     const res = await makeApp(db).request('/status?stationId=st-1&lite=true');
     expect(res.status).toBe(200);

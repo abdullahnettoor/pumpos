@@ -34,8 +34,8 @@ const baseProps = (over: Record<string, unknown> = {}): any =>
     lastShift: null,
     stationId: STATION,
     templates: [{ id: 'tpl-1', name: 'Morning', startTime: '06:00', endTime: '14:00' }],
-    dispensers: [],
-    staff: [],
+    dispensers: [{ id: 'default-du', code: 'DU1' }],
+    staff: [{ id: 'default-user', fullName: 'Arun' }],
     nozzles: [],
     terminals: [],
     terminalAssignments: [],
@@ -43,7 +43,7 @@ const baseProps = (over: Record<string, unknown> = {}): any =>
     selectedTemplateId: 'tpl-1',
     businessDate: TODAY,
     currentBusinessDate: TODAY,
-    staffAssignments: [],
+    staffAssignments: [{ duId: 'default-du', userId: 'default-user', openingFloat: 0 }],
     onStaffAssignmentChange: vi.fn(),
     onOpeningFloatChange: vi.fn(),
     initialReadings: [],
@@ -102,7 +102,7 @@ describe('OpenShiftForm', () => {
       // The DSSR for that day is already sealed; a new shift would sit behind it.
       renderForm({}, { requestedState: 'CLOSED', openBusinessDays: [] });
       await waitFor(() => expect(openButton().disabled).toBe(true));
-      expect(screen.getByText(/closed/i)).toBeDefined();
+      expect(screen.getByText(/this Business Day is closed/i)).toBeDefined();
     });
 
     it('refuses to open while the lifecycle state is still unknown', () => {
@@ -643,9 +643,9 @@ describe('OpenShiftForm', () => {
       expect(blockingMessage()).toBeNull();
     });
 
-    it('does not block a station that runs no dispensers', () => {
+    it('blocks opening until at least one dispenser can run', () => {
       renderForm({ dispensers: [], staff: STAFF, staffAssignments: [] });
-      expect(openButton().disabled).toBe(false);
+      expect(openButton().disabled).toBe(true);
     });
 
     it('blocks for the business-day reason independently of the attendant one', () => {

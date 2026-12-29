@@ -71,6 +71,9 @@ class TankRepo implements TankRepository {
   }
 }
 class ShiftRepo implements ShiftRepository {
+  async listOpenByStation() {
+    return [];
+  }
   constructor(readonly rows: Shift[] = []) {}
   async findById(id: string) {
     return this.rows.find((row) => row.id === id) ?? null;

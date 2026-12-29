@@ -225,18 +225,20 @@ describe('close readings and warnings, in the old wizard’s words', () => {
 });
 
 describe('the close lifecycle follows the cloud (#534 review)', () => {
-  it('drops every draft of the station but the open shift’s', () => {
+  it('keeps drafts for both open Shifts and prunes the closed one', () => {
     const store = memory();
     const d = { ...EMPTY_CLOSE_DRAFT, closingCash: 1 };
     saveCloseDraft('st-1', 'sh-1', d, store);
     saveCloseDraft('st-1', 'sh-2', d, store);
+    saveCloseDraft('st-1', 'sh-3', d, store);
     saveCloseDraft('st-2', 'sh-9', d, store);
-    pruneCloseDrafts('st-1', 'sh-2', store);
+    pruneCloseDrafts('st-1', ['sh-2', 'sh-3'], store);
     expect([...store.m.keys()].sort()).toEqual([
       closeDraftKey('st-1', 'sh-2'),
+      closeDraftKey('st-1', 'sh-3'),
       closeDraftKey('st-2', 'sh-9'),
     ]);
-    pruneCloseDrafts('st-1', null, store);
+    pruneCloseDrafts('st-1', [], store);
     expect([...store.m.keys()]).toEqual([closeDraftKey('st-2', 'sh-9')]);
   });
 

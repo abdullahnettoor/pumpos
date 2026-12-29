@@ -34,6 +34,9 @@ function shift(status: Shift['status'] = 'OPEN', overrides: Partial<Shift> = {})
 }
 
 class ShiftRepo implements ShiftRepository {
+  async listOpenByStation() {
+    return [];
+  }
   constructor(
     private readonly row: Shift,
     private readonly calls: string[],

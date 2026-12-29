@@ -49,6 +49,19 @@ describe('useOpenShiftLabel', () => {
     expect(screen.getByTestId('label').textContent).toBe('NONE');
   });
 
+  it('shows the count when multiple Shifts are open', () => {
+    const first = {
+      businessDate: '2026-09-22',
+      shiftSequence: 1,
+      openedAt: '2026-09-22T06:00:00.000Z',
+    };
+    useShiftStatus.mockReturnValue({
+      data: { activeShift: first, activeShifts: [first, { ...first, shiftSequence: 2 }] },
+    });
+    render(<Probe />);
+    expect(screen.getByTestId('label').textContent).toBe('2 shifts open');
+  });
+
   it('renders nothing when the shift lacks a derivable label', () => {
     useShiftStatus.mockReturnValue({
       data: {

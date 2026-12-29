@@ -9,7 +9,11 @@ import { Switch } from '../primitives/Toggle.js';
 import { formatBusinessDate, inr } from '../../utils/format.js';
 import type { BusinessDayStatusItem } from '../../services/cloud.js';
 import { businessDateSettings, compareByDispenserThenNozzle, dispenserLabel } from '@pump/shared';
-import { createOpenShiftFormSchema, type OpenShiftFormValues } from '@pump/shared';
+import {
+  createOpenShiftFormSchema,
+  type OpenShiftFormValues,
+  type BusyShiftResources,
+} from '@pump/shared';
 import { ShiftBusinessDateContext } from './ShiftBusinessDateContext.js';
 import { useZodForm } from '../../forms/useZodForm.js';
 import { mutationKeys, useBusinessDayStatus } from '../../query/hooks.js';
@@ -43,8 +47,10 @@ interface OpenShiftFormProps {
   staff: any[];
   nozzles: any[];
   terminals: any[];
+  busyResources?: BusyShiftResources;
   terminalAssignments: { terminalId: string; duId: string }[];
   onTerminalAssignmentChange: (terminalId: string, duId: string) => void;
+  onToggleTerminal?: (terminalId: string, included: boolean) => void;
   selectedTemplateId: string;
   businessDate: string;
   currentBusinessDate: string;
@@ -128,6 +134,7 @@ const DispenserAssignmentCard: React.FC<{
   dispensers: DispenserOption[];
   staff: StaffOption[];
   terminals: TerminalOption[];
+  busyResources?: BusyShiftResources;
   assignedUserId: string;
   openingFloat: number;
   previousFloat?: number | null;
@@ -142,6 +149,7 @@ const DispenserAssignmentCard: React.FC<{
   dispensers,
   staff,
   terminals,
+  busyResources,
   assignedUserId,
   openingFloat,
   previousFloat = null,
@@ -156,8 +164,12 @@ const DispenserAssignmentCard: React.FC<{
   const label = `Dispenser ${dispenserLabel({ duCode: du.code, duName: du.name })}`;
   const duIdOf = (terminalId: string) =>
     terminalAssignments.find((t) => t.terminalId === terminalId)?.duId ?? '';
-  const mine = terminals.filter((term) => duIdOf(term.id) === du.id);
-  const attachable = terminals.filter((term) => duIdOf(term.id) !== du.id);
+  const mine = terminals.filter(
+    (term) => duIdOf(term.id) === du.id && !busyResources?.terminalIds[term.id],
+  );
+  const attachable = terminals.filter(
+    (term) => duIdOf(term.id) !== du.id || !!busyResources?.terminalIds[term.id],
+  );
   const nameOfDu = (duId: string) => {
     const other = dispensers.find((d) => d.id === duId);
     return other ? dispenserLabel({ duCode: other.code, duName: other.name }) : null;
@@ -197,9 +209,12 @@ const DispenserAssignmentCard: React.FC<{
             >
               <option value="">— Unassigned —</option>
               {staff?.map((u) => (
-                <option key={u.id} value={u.id}>
+                <option key={u.id} value={u.id} disabled={!!busyResources?.attendantIds[u.id]}>
                   {u.fullName}
                   {u.role ? ` (${u.role})` : ''}
+                  {busyResources?.attendantIds[u.id]
+                    ? ` — In Shift ${busyResources.attendantIds[u.id].shiftLabel}`
+                    : ''}
                 </option>
               ))}
             </Select>
@@ -265,11 +280,16 @@ const DispenserAssignmentCard: React.FC<{
                   {attachable.map((term) => {
                     // A POS already on another pump is offered, but never silently:
                     // moving it is one step, and the option says where it is now.
+                    const owner = busyResources?.terminalIds[term.id];
                     const heldBy = nameOfDu(duIdOf(term.id));
                     return (
-                      <option key={term.id} value={term.id}>
+                      <option key={term.id} value={term.id} disabled={!!owner}>
                         {terminalLabel(term)}
-                        {heldBy ? ` — on ${heldBy}` : ''}
+                        {owner
+                          ? ` — In Shift ${owner.shiftLabel}`
+                          : heldBy
+                            ? ` — on ${heldBy}`
+                            : ''}
                       </option>
                     );
                   })}
@@ -297,8 +317,10 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
   staff,
   nozzles,
   terminals,
+  busyResources,
   terminalAssignments,
   onTerminalAssignmentChange,
+  onToggleTerminal,
   selectedTemplateId,
   businessDate,
   currentBusinessDate,
@@ -328,11 +350,12 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
     // old flat panel was immune by construction — it listed every terminal
     // unconditionally — so the invariant has to be stated here instead.
     const knownDuIds = new Set((dispensers ?? []).map((du: any) => du.id));
-    return (terminals ?? []).filter((term: any) => {
+    return (terminals ?? []).filter((term: TerminalOption) => {
+      if (busyResources?.terminalIds[term.id]) return true;
       const duId = terminalAssignments.find((t) => t.terminalId === term.id)?.duId;
       return !duId || !knownDuIds.has(duId);
     });
-  }, [dispensers, terminals, terminalAssignments]);
+  }, [dispensers, terminals, terminalAssignments, busyResources]);
 
   /**
    * Running dispensers being offered with nobody on them.
@@ -342,18 +365,28 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
    * least one in-service dispenser must stay running.
    */
   const activeDispensers = useMemo(
-    () => (dispensers ?? []).filter((du: any) => !skippedDuIds?.has(du.id)),
-    [dispensers, skippedDuIds],
+    () =>
+      (dispensers ?? []).filter(
+        (du: DispenserOption) => !skippedDuIds?.has(du.id) && !busyResources?.duIds[du.id],
+      ),
+    [dispensers, skippedDuIds, busyResources],
   );
-  const allDispensersOff = (dispensers?.length ?? 0) > 0 && activeDispensers.length === 0;
+  const allDispensersOff = activeDispensers.length === 0;
+  const isPartialShift = activeDispensers.length < (dispensers?.length ?? 0);
   const unattendedDispensers = useMemo(
     () =>
-      activeDispensers.filter((du: any) => !staffAssignments.find((a) => a.duId === du.id)?.userId),
-    [activeDispensers, staffAssignments],
+      activeDispensers.filter((du: DispenserOption) => {
+        const userId = staffAssignments.find((a) => a.duId === du.id)?.userId;
+        return !userId || !!busyResources?.attendantIds[userId];
+      }),
+    [activeDispensers, staffAssignments, busyResources],
   );
   const activeNozzles = useMemo(
-    () => (nozzles ?? []).filter((n: any) => !skippedDuIds?.has(n.duId)),
-    [nozzles, skippedDuIds],
+    () =>
+      (nozzles ?? []).filter(
+        (n: any) => !skippedDuIds?.has(n.duId) && !busyResources?.duIds[n.duId],
+      ),
+    [nozzles, skippedDuIds, busyResources],
   );
   const [customDateMode, setCustomDateMode] = useState(false);
   // The date the business-day query follows: whatever the operator picked, else
@@ -625,28 +658,44 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
               — toggle a healthy pump off if it is closed for this shift.
             </p>
             <div className="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-3">
-              {dispensers.map((du: any) => (
-                <DispenserAssignmentCard
-                  key={du.id}
-                  du={du}
-                  dispensers={dispensers}
-                  staff={staff}
-                  terminals={terminals}
-                  assignedUserId={staffAssignments.find((a) => a.duId === du.id)?.userId ?? ''}
-                  openingFloat={staffAssignments.find((a) => a.duId === du.id)?.openingFloat ?? 0}
-                  previousFloat={previousShiftFloatForDu(du.id, {
-                    lastShift,
-                    lastShiftSummary,
-                    dispenserCount: dispensers.length,
-                  })}
-                  isRunning={!skippedDuIds?.has(du.id)}
-                  onToggleRunning={onToggleDuRunning}
-                  terminalAssignments={terminalAssignments}
-                  onStaffAssignmentChange={onStaffAssignmentChange}
-                  onOpeningFloatChange={onOpeningFloatChange}
-                  onTerminalAssignmentChange={onTerminalAssignmentChange}
-                />
-              ))}
+              {dispensers.map((du: DispenserOption) =>
+                busyResources?.duIds[du.id] ? (
+                  <Panel
+                    key={du.id}
+                    title={`Dispenser ${dispenserLabel({ duCode: du.code, duName: du.name })}`}
+                  >
+                    <Chip size="sm" tone="neutral" variant="soft">
+                      In Shift {busyResources.duIds[du.id].shiftLabel}
+                    </Chip>
+                  </Panel>
+                ) : (
+                  <DispenserAssignmentCard
+                    key={du.id}
+                    du={du}
+                    dispensers={dispensers}
+                    staff={staff}
+                    terminals={terminals}
+                    busyResources={busyResources}
+                    assignedUserId={
+                      unattendedDispensers.includes(du)
+                        ? ''
+                        : (staffAssignments.find((a) => a.duId === du.id)?.userId ?? '')
+                    }
+                    openingFloat={staffAssignments.find((a) => a.duId === du.id)?.openingFloat ?? 0}
+                    previousFloat={previousShiftFloatForDu(du.id, {
+                      lastShift,
+                      lastShiftSummary,
+                      dispenserCount: dispensers.length,
+                    })}
+                    isRunning={!skippedDuIds?.has(du.id)}
+                    onToggleRunning={onToggleDuRunning}
+                    terminalAssignments={terminalAssignments}
+                    onStaffAssignmentChange={onStaffAssignmentChange}
+                    onOpeningFloatChange={onOpeningFloatChange}
+                    onTerminalAssignmentChange={onTerminalAssignmentChange}
+                  />
+                ),
+              )}
             </div>
           </section>
         )}
@@ -658,11 +707,27 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
               dispenser above if only that pump uses it.
             </p>
             <div className="flex flex-wrap gap-1.5">
-              {sharedTerminals.map((term: any) => (
-                <Chip key={term.id} size="sm" tone="neutral" variant="soft">
-                  {terminalLabel(term)}
-                </Chip>
-              ))}
+              {sharedTerminals.map((term: TerminalOption) => {
+                const owner = busyResources?.terminalIds[term.id];
+                const included = terminalAssignments.some((t) => t.terminalId === term.id);
+                if (!owner && onToggleTerminal && (isPartialShift || !included)) {
+                  return (
+                    <Switch
+                      key={term.id}
+                      id={`use-terminal-${term.id}`}
+                      checked={included}
+                      label={`Use ${terminalLabel(term)}`}
+                      onChange={(event) => onToggleTerminal(term.id, event.target.checked)}
+                    />
+                  );
+                }
+                return (
+                  <Chip key={term.id} size="sm" tone="neutral" variant="soft">
+                    {terminalLabel(term)}
+                    {owner ? ` — In Shift ${owner.shiftLabel}` : ''}
+                  </Chip>
+                );
+              })}
             </div>
           </Panel>
         )}

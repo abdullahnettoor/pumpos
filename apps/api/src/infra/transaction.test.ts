@@ -178,6 +178,9 @@ function transactionalDb(committed: HandoverState) {
 }
 
 class ShiftRepo implements ShiftRepository {
+  async listOpenByStation() {
+    return [shift];
+  }
   async findById() {
     return shift;
   }

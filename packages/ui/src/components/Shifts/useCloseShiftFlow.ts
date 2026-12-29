@@ -37,6 +37,7 @@ import {
   loadClosedResult,
   nextTemplateAfter,
   outcomeStanding,
+  openShiftIds,
   parseCloseOutcome,
   pruneCloseDrafts,
   readingErrors,
@@ -86,8 +87,9 @@ export interface CloseShiftFlowInput {
   stationId: string | null;
   timeZone?: string;
   currentBusinessDate: string;
-  /** The full shift-status query: the cloud's word on which shift is open. */
+  /** The full shift-status query: the cloud's word on which shifts are open. */
   statusQ: Pick<UseQueryResult<any>, 'data' | 'dataUpdatedAt'>;
+  activeShift: any;
   /** The close address, when the page is on it. */
   closeRoute: { shiftId: string; step: ShiftCloseStep } | null;
   goRoute: RouteNavigate;
@@ -105,7 +107,7 @@ export interface CloseShiftFlowInput {
  * close, the outcome and its tank dips, and the lifecycle rules that keep all
  * of it in step with the cloud:
  *
- * - once the status names the open shift, drafts kept for any other shift
+ * - once the status names the open shifts, drafts kept for non-open shifts
  *   are dropped, so a close made elsewhere or a reopen starts clean;
  * - an outcome is shown only while the status does not contradict it: the
  *   shift open again, or another shift closed since, drops it (and its
@@ -117,6 +119,7 @@ export function useCloseShiftFlow(input: CloseShiftFlowInput) {
     timeZone,
     currentBusinessDate,
     statusQ,
+    activeShift,
     closeRoute,
     goRoute,
     creditSales,
@@ -128,7 +131,6 @@ export function useCloseShiftFlow(input: CloseShiftFlowInput) {
   const confirm = useConfirm();
   const refresh = useRefreshTask();
   const data = statusQ.data ?? null;
-  const activeShift = data?.activeShift ?? null;
   const activeShiftId: string | null = activeShift?.id ?? null;
 
   // ── The draft: per station and shift, kept in this tab's session ─────────
@@ -155,11 +157,11 @@ export function useCloseShiftFlow(input: CloseShiftFlowInput) {
       saveCloseDraft(stationId, activeShiftId, draftState.draft);
     }
   }, [stationId, activeShiftId, draftOwner, draftState]);
-  // The cloud says which shift is open: drafts for any other are stale.
-  const statusKnown = !!data;
+  // Switching between open shifts keeps both drafts. Only prune shifts that
+  // are no longer open according to the cloud.
   useEffect(() => {
-    if (stationId && statusKnown) pruneCloseDrafts(stationId, activeShiftId);
-  }, [stationId, statusKnown, activeShiftId]);
+    if (stationId && data) pruneCloseDrafts(stationId, openShiftIds(data));
+  }, [stationId, data]);
 
   const [confirmWarningsChecked, setConfirmWarningsChecked] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
@@ -208,7 +210,7 @@ export function useCloseShiftFlow(input: CloseShiftFlowInput) {
   // A close whose answer was lost before a reload: settled once the status shows it closed.
   useEffect(() => {
     if (!stationId || !data || !uncertain) return;
-    if (data.activeShift?.id === uncertain.lastClosedShiftId) return;
+    if (openShiftIds(data).includes(uncertain.lastClosedShiftId)) return;
     const confirmed = { ...uncertain, closeStatus: 'closed' as const };
     let cancelled = false;
     queueMicrotask(() => {
@@ -429,7 +431,7 @@ export function useCloseShiftFlow(input: CloseShiftFlowInput) {
     } catch (err: any) {
       if (stationId && isAmbiguousMutationError(err)) {
         const status = await shiftService.getShiftStatus(stationId).catch(() => null);
-        if (status && status.activeShift?.id !== activeShift.id) {
+        if (status && !openShiftIds(status).includes(activeShift.id)) {
           const workflow = parseCloseOutcome(loadPendingTankDipWorkflow(stationId));
           if (workflow) {
             const confirmed = { ...workflow, closeStatus: 'closed' as const };

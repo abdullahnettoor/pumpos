@@ -17,6 +17,10 @@ import type { ShiftWriteGateReader, ShiftWriteLockTarget } from './resolve-shift
 import { withRepositoryShiftWriteGate } from './__tests__/repository-shift-write-gate.js';
 
 class ShiftRepo implements ShiftRepository {
+  async listOpenByStation() {
+    const open = await this.findOpenByStation();
+    return open ? [open] : [];
+  }
   saved: Shift | null = null;
 
   constructor(

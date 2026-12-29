@@ -40,6 +40,7 @@ import {
   DrizzleFuelNameReader,
   DrizzleStockMovementWriter,
 } from '../../infra/repositories/station-ops-repositories.js';
+import { DrizzleOpenShiftLockRepository } from '../../infra/repositories/open-shift-lock-repository.js';
 import {
   DrizzleDispenserRepository,
   DrizzleFuelPriceRepository,
@@ -325,6 +326,7 @@ export async function seedDemoHistory(
   const openShift = async (date: string, templateId: string, at: Date) =>
     must(
       await new OpenShift({
+        openShiftLocks: new DrizzleOpenShiftLockRepository(tx),
         references: new DrizzleTenantReferenceReader(tx),
         shifts,
         businessDays,
@@ -492,6 +494,7 @@ export async function seedDemoHistory(
   const closeShift = async (shiftId: string, at: Date, closingCash: number) => {
     const closed = must(
       await new CloseShift({
+        openShiftLocks: new DrizzleOpenShiftLockRepository(tx),
         context: new DrizzleCloseShiftContextReader(tx),
         shifts,
         nozzleReadings: readings,

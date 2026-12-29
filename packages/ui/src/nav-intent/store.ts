@@ -41,6 +41,8 @@ export interface NavIntent {
   openDssrDate?: string;
   /** Open a specific Business Day in the Shifts workspace. */
   openBusinessDayDate?: string;
+  /** Select a specific open Shift in Shifts → Live shift. */
+  openLiveShiftId?: string;
   /**
    * Open Shifts → Business Day with the list filtered to still-open past
    * Business Days (dashboard open-days notice).

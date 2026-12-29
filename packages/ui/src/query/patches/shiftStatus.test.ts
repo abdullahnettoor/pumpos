@@ -3,6 +3,7 @@ import type { RecordHandoverResult } from '../../services/cloud.js';
 import { cachedStatus, ravisHandover } from './shiftStatus.fixtures.js';
 import {
   withAcceptedHandover,
+  withCancelledActiveShift,
   withCustomerSale,
   withoutCustomerSale,
   withUpdatedOpenShiftSetup,
@@ -11,6 +12,16 @@ import {
 } from './shiftStatus.js';
 
 describe('withAcceptedHandover', () => {
+  it('updates the live board for a later open Shift without changing the oldest one', () => {
+    const later = cachedStatus().activeShift;
+    const first = { ...later, id: 'older-shift' };
+    const status = { activeShift: first, activeShifts: [first, later] };
+    const updated = withAcceptedHandover(status, ravisHandover);
+    expect(updated.activeShift).toBe(first);
+    expect(updated.activeShifts[1].handovers).toEqual(
+      expect.arrayContaining([expect.objectContaining({ userId: 'u-ravi' })]),
+    );
+  });
   it('replaces staged expenses with the accepted lines and read-format totals', () => {
     const expenses = [
       {
@@ -145,6 +156,33 @@ describe('withAcceptedHandover', () => {
     expect(withAcceptedHandover(before, other)).toBe(before);
     const idle: ShiftStatusSlice = { activeShift: null };
     expect(withAcceptedHandover(idle, ravisHandover)).toBe(idle);
+  });
+});
+
+describe('withCancelledActiveShift', () => {
+  it('removes just the cancelled Shift and its locks, and advances the legacy alias', () => {
+    const first = { id: 'older-shift' };
+    const second = { id: 'later-shift' };
+    const busy = { shiftId: first.id, shiftLabel: '20260912-1' };
+    const remaining = { shiftId: second.id, shiftLabel: '20260912-2' };
+    const status = {
+      activeShift: first,
+      activeShifts: [first, second],
+      busyResources: {
+        duIds: { du1: busy, du2: remaining },
+        attendantIds: { u1: busy },
+        terminalIds: { t1: busy },
+      },
+    };
+    expect(withCancelledActiveShift(status, first.id)).toEqual({
+      activeShift: second,
+      activeShifts: [second],
+      busyResources: {
+        duIds: { du2: remaining },
+        attendantIds: {},
+        terminalIds: {},
+      },
+    });
   });
 });
 

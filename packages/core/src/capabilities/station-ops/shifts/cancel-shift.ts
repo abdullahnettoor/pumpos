@@ -11,7 +11,12 @@ import {
   validationError,
 } from '../../../kernel/index.js';
 import type { EventPublisher, ExecutionContext, Result, UseCase } from '../../../kernel/index.js';
-import type { CancelShiftStateReader, Shift, CancelledShiftSetupSnapshot } from './ports.js';
+import type {
+  CancelShiftStateReader,
+  Shift,
+  CancelledShiftSetupSnapshot,
+  OpenShiftLockRepository,
+} from './ports.js';
 import {
   lockShiftWriteParents,
   lockedShiftOf,
@@ -24,6 +29,7 @@ export interface CancelShiftCommand {
 }
 
 export interface CancelShiftDeps extends ShiftWriteDeps {
+  openShiftLocks: Pick<OpenShiftLockRepository, 'releaseForShift'>;
   cancelState: CancelShiftStateReader;
   events: EventPublisher;
 }
@@ -36,7 +42,7 @@ export interface CancelShiftResult {
 /**
  * Cancel an OPEN shift that is still in zero state (no operational activity
  * recorded yet). Marks status = 'CANCELLED' with audit metadata, releases the
- * open-shift partial unique index so a corrected shift can be opened right
+ * resource locks so a corrected shift can be opened right
  * away, keeps the parent Business Day row intact, and returns the shift's setup
  * snapshot to power "Cancel & Re-open" pre-fill in the UI.
  */
@@ -140,6 +146,7 @@ export class CancelShift implements UseCase<CancelShiftCommand, CancelShiftResul
       updatedAt: nowIso,
     };
     await this.deps.shifts.save(cancelled);
+    await this.deps.openShiftLocks.releaseForShift(shift.id);
 
     await this.deps.events.publish([
       eventFromContext(ctx, {

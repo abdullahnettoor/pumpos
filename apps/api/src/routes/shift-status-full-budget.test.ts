@@ -79,7 +79,7 @@ const openShift = {
 
 const DAY_SHIFTS_ROW = {
   business_day: { id: 'bd-1', status: 'OPEN', businessDate: '2026-03-15' },
-  active_shift: openShift,
+  active_shifts: [{ ...openShift, businessDate: '2026-03-15' }],
   last_shift: {
     shift: { ...openShift, id: 'sh-last', status: 'CLOSED', closedAt: '2026-03-15T05:00:00.000Z' },
     templateName: 'Night',
@@ -91,9 +91,9 @@ const DAY_SHIFTS_ROW = {
 };
 
 const DETAIL_ROW = {
+  shift_id: 'sh-open',
   template: { id: 'tpl-1', name: 'Morning', startTime: '06:00', endTime: '14:00' },
   opened_user: { id: 'user-1', fullName: 'Owner' },
-  business_date: '2026-03-15',
   nozzle_readings: [],
   attributed_sales: [],
   credit_lines: [],
@@ -141,7 +141,7 @@ describe('GET /shifts/status full-mode statement budget (#230)', () => {
   it('skips the detail statement when no shift is open', async () => {
     const { db, counter } = makeFakeDb(
       [[station]],
-      [[{ ...DAY_SHIFTS_ROW, active_shift: null }], [REF_ROW]],
+      [[{ ...DAY_SHIFTS_ROW, active_shifts: [] }], [REF_ROW]],
     );
     const res = await makeApp(db).request('/status?stationId=st-1');
     expect(res.status).toBe(200);

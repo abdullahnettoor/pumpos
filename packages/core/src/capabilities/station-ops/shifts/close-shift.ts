@@ -24,6 +24,7 @@ import type {
   ShiftSummaryWriter,
   StockMovementInput,
   StockMovementWriter,
+  OpenShiftLockRepository,
 } from './ports.js';
 import {
   CASH_VARIANCE_MODEL_TWO_LEVEL,
@@ -103,6 +104,7 @@ export interface CloseShiftDeps {
   /** One consolidated read for shift + readings + nozzles + totals + credit sales (#229). */
   context: CloseShiftContextReader;
   shifts: ShiftRepository;
+  openShiftLocks: Pick<OpenShiftLockRepository, 'releaseForShift'>;
   nozzleReadings: NozzleReadingRepository;
   stockMovements: StockMovementWriter;
   summaries: ShiftSummaryWriter;
@@ -409,6 +411,7 @@ export class CloseShift implements UseCase<CloseShiftCommand, CloseShiftResult> 
       : baseSnapshot;
     await this.deps.summaries.save(shift.id, snapshot);
     await this.deps.shifts.save(closed);
+    await this.deps.openShiftLocks.releaseForShift(shift.id);
 
     await this.deps.events.publish([
       eventFromContext(ctx, {

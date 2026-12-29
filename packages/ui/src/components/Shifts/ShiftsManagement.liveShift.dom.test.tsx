@@ -95,7 +95,7 @@ const activeShift = {
   reconciliation: { openingFloat: 2000, cashSales: 3000, handoverCashDrops: 0, drawers: [] },
 };
 
-const seed = (shift: unknown, lastShiftId = 'sh-0') => {
+const seed = (shift: unknown, lastShiftId = 'sh-0', overrides: Record<string, unknown> = {}) => {
   const client = createTestQueryClient();
   client.setQueryData(queryKeys.shiftStatus('st-1', false), {
     activeShift: shift,
@@ -115,9 +115,10 @@ const seed = (shift: unknown, lastShiftId = 'sh-0') => {
       { id: 't2', name: 'Evening', startTime: '14:00', endTime: '22:00' },
     ],
     nozzles: [],
-    staff: [],
-    dispensers: [],
+    staff: [{ id: 'u1', fullName: 'Ravi' }],
+    dispensers: [{ id: 'du1', code: 'DU1' }],
     terminals: [],
+    ...overrides,
   });
   client.setQueryData(queryKeys.shiftTransactions('sh-1'), {});
   client.setQueryData(queryKeys.inventoryStatus('st-1'), []);
@@ -262,14 +263,132 @@ describe('Live shift with no shift open', () => {
   });
 });
 
+describe('concurrent Shifts', () => {
+  const first = { ...activeShift, shiftSequence: 1, duCodes: ['DU1'] };
+  const second = {
+    ...activeShift,
+    id: 'sh-2',
+    shiftSequence: 2,
+    duCodes: ['DU2'],
+    nozzleReadings: [reading('n2', 'du2', 200, 200)],
+    staffAssignments: [activeShift.staffAssignments[1]],
+    handovers: [],
+  };
+  const owner = { shiftId: first.id, shiftLabel: '20261014-1' };
+  const dispensers = [
+    { id: 'du1', code: 'DU1' },
+    { id: 'du2', code: 'DU2' },
+  ];
+  const renderPage = (overrides: Record<string, unknown>) =>
+    renderWithProviders(
+      <ShiftsManagement
+        selectedStation={STATION}
+        userRole="Manager"
+        userName="Anita"
+        onNavigate={vi.fn()}
+      />,
+      { queryClient: seed(first, 'sh-0', overrides) },
+    );
+
+  it('keeps the existing live view when one Shift is using every dispenser', () => {
+    renderPage({
+      activeShifts: [first],
+      dispensers: dispensers.slice(0, 1),
+      busyResources: { duIds: { du1: owner }, attendantIds: { u1: owner }, terminalIds: {} },
+    });
+    expect(screen.getByTestId('live-shift-bar')).toBeDefined();
+    expect(screen.queryByRole('group', { name: 'Open shifts' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /idle — Open shift/ })).toBeNull();
+  });
+
+  it('switches the live board and close route to the selected Shift', () => {
+    renderPage({
+      activeShifts: [first, second],
+      dispensers,
+      busyResources: {
+        duIds: { du1: owner, du2: { shiftId: second.id, shiftLabel: '20261014-2' } },
+        attendantIds: {},
+        terminalIds: {},
+      },
+    });
+    const switcher = within(screen.getByRole('group', { name: 'Open shifts' }));
+    const next = switcher.getByRole('button', { name: '20261014-2 · DU2' });
+    fireEvent.click(next);
+    expect(next.getAttribute('aria-pressed')).toBe('true');
+    const readings = within(screen.getByRole('table', { name: 'Nozzle readings' }));
+    expect(readings.getByText('DU2 · Suresh')).toBeDefined();
+    expect(readings.queryByText('DU1 · Ravi')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Close shift' }));
+    expect(screen.queryByText('This shift is not open')).toBeNull();
+  });
+
+  it('opens the form with only idle DUs running and excludes busy resources from the request', async () => {
+    openShift.mockResolvedValueOnce({ shift: { id: 'sh-2' } });
+    getShiftStatus.mockReturnValue(new Promise(() => {}));
+    renderPage({
+      activeShifts: [first],
+      dispensers,
+      staff: [
+        { id: 'u1', fullName: 'Ravi' },
+        { id: 'u2', fullName: 'Suresh' },
+      ],
+      terminals: [
+        { id: 'pos1', label: 'Shared POS' },
+        { id: 'pos2', label: 'Idle POS' },
+      ],
+      busyResources: {
+        duIds: { du1: owner },
+        attendantIds: { u1: owner },
+        terminalIds: { pos1: owner },
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'DU2 idle — Open shift' }));
+    expect(screen.getByText('In Shift 20261014-1')).toBeDefined();
+    const attendant = screen.getByLabelText('Attendant');
+    expect(
+      (
+        within(attendant).getByRole('option', {
+          name: 'Ravi — In Shift 20261014-1',
+        }) as HTMLOptionElement
+      ).disabled,
+    ).toBe(true);
+    expect(
+      (
+        screen.getByRole('option', {
+          name: 'Shared POS — In Shift 20261014-1',
+        }) as HTMLOptionElement
+      ).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole('switch', { name: 'Running this shift' }) as HTMLInputElement).checked,
+    ).toBe(true);
+    fireEvent.change(attendant, { target: { value: 'u2' } });
+    fireEvent.click(screen.getByRole('button', { name: /Start shift operations/ }));
+    await waitFor(() =>
+      expect(openShift).toHaveBeenCalledWith(
+        expect.objectContaining({
+          staffAssignments: [{ duId: 'du2', userId: 'u2', openingFloat: 0 }],
+          terminalLinks: [{ terminalId: 'pos2', duId: null }],
+        }),
+        expect.anything(),
+      ),
+    );
+  });
+});
+
+function assignIdleDispenser() {
+  fireEvent.change(screen.getByLabelText('Attendant'), { target: { value: 'u1' } });
+}
+
 describe('opening a shift (#533 review)', () => {
   it('sends an Idempotency-Key, and a retry after a lost answer reuses it', async () => {
     openShift
       .mockRejectedValueOnce(Object.assign(new Error('Network down'), { status: undefined }))
-      .mockResolvedValueOnce({ id: 'sh-new' });
+      .mockResolvedValueOnce({ shift: { id: 'sh-new' } });
     getShiftStatus.mockResolvedValue({ activeShift: null, templates: [] });
     mount('Manager', null);
     fireEvent.click(screen.getByRole('button', { name: /Open shift/ }));
+    assignIdleDispenser();
     const start = () => screen.getByRole('button', { name: /Start shift operations/ });
     await waitFor(() => expect((start() as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(start());
@@ -286,10 +405,11 @@ describe('opening a shift (#533 review)', () => {
   it('keeps the key for the form’s lifetime, so an edited retry is refused, not opened twice', async () => {
     openShift
       .mockRejectedValueOnce(Object.assign(new Error('Network down'), { status: undefined }))
-      .mockResolvedValueOnce({ id: 'sh-new' });
+      .mockResolvedValueOnce({ shift: { id: 'sh-new' } });
     getShiftStatus.mockResolvedValue({ activeShift: null, templates: [] });
     mount('Manager', null);
     fireEvent.click(screen.getByRole('button', { name: /Open shift/ }));
+    assignIdleDispenser();
     const start = () => screen.getByRole('button', { name: /Start shift operations/ });
     await waitFor(() => expect((start() as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(start());
@@ -308,11 +428,12 @@ describe('opening a shift (#533 review)', () => {
   });
 
   it('reports the open at once and refreshes in the background', async () => {
-    openShift.mockResolvedValueOnce({ id: 'sh-new' });
+    openShift.mockResolvedValueOnce({ shift: { id: 'sh-new' } });
     // The refresh never answers: the screen must not wait on it.
     getShiftStatus.mockReturnValue(new Promise(() => {}));
     mount('Manager', null);
     fireEvent.click(screen.getByRole('button', { name: /Open shift/ }));
+    assignIdleDispenser();
     const start = () => screen.getByRole('button', { name: /Start shift operations/ });
     await waitFor(() => expect((start() as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(start());
@@ -334,6 +455,7 @@ describe('opening a shift (#533 review)', () => {
     );
     mount('Manager', null);
     fireEvent.click(screen.getByRole('button', { name: /Open shift/ }));
+    assignIdleDispenser();
     const start = () => screen.getByRole('button', { name: /Start shift operations/ });
     await waitFor(() => expect((start() as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(start());
@@ -347,7 +469,7 @@ describe('opening a shift (#533 review)', () => {
   });
 
   it('follows the new Business Day at Day Start while the page stays open', async () => {
-    openShift.mockResolvedValueOnce({ id: 'sh-new' });
+    openShift.mockResolvedValueOnce({ shift: { id: 'sh-new' } });
     getShiftStatus.mockReturnValue(new Promise(() => {}));
     const client = seed(null);
     client.setQueryData(queryKeys.businessDayStatus('st-1', '2026-10-15'), {
@@ -365,6 +487,7 @@ describe('opening a shift (#533 review)', () => {
     );
     const view = renderWithProviders(page(), { queryClient: client });
     fireEvent.click(screen.getByRole('button', { name: /Open shift/ }));
+    assignIdleDispenser();
 
     // Day Start passes: the station's current Business Day moves on.
     stationDay.current = '2026-10-15';

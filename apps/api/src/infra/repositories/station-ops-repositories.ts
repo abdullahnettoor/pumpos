@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, gte, inArray, desc, ne, or, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, gte, inArray, desc, or, sql } from 'drizzle-orm';
 import { schema, type DbClient, type DbExecutor } from '@pump/db';
 import { readShiftActivityCounts } from './shift-activity-sql.js';
 import type {
@@ -506,8 +506,23 @@ export class DrizzleShiftRepository implements ShiftRepository {
           eq(schema.shifts.status, 'OPEN'),
         ),
       )
+      .orderBy(schema.shifts.openedAt, schema.shifts.id)
       .limit(1);
     return r ? toShiftEntity(r) : null;
+  }
+  async listOpenByStation(organizationId: string, stationId: string): Promise<Shift[]> {
+    const rows = await this.db
+      .select(shiftColumns)
+      .from(schema.shifts)
+      .where(
+        and(
+          eq(schema.shifts.organizationId, organizationId),
+          eq(schema.shifts.stationId, stationId),
+          eq(schema.shifts.status, 'OPEN'),
+        ),
+      )
+      .orderBy(schema.shifts.openedAt, schema.shifts.id);
+    return rows.map(toShiftEntity);
   }
   async addStaffAssignments(shiftId: string, assignments: StaffAssignmentInput[]): Promise<void> {
     if (assignments.length === 0) return;
@@ -561,10 +576,10 @@ export class DrizzleNozzleReadingRepository implements NozzleReadingRepository {
         and(
           inArray(schema.nozzleReadings.nozzleId, nozzleIds),
           organizationId ? eq(schema.shifts.organizationId, organizationId) : undefined,
-          ne(schema.shifts.status, 'CANCELLED'),
+          inArray(schema.shifts.status, ['CLOSED', 'LOCKED']),
         ),
       )
-      .orderBy(desc(schema.nozzleReadings.createdAt));
+      .orderBy(desc(schema.shifts.openedAt), desc(schema.shifts.id));
     for (const r of rows) {
       if (!m.has(r.nozzleId)) m.set(r.nozzleId, Number(r.closingReading));
     }
