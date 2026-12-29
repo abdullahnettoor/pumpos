@@ -74,6 +74,7 @@ describe('GET /dashboard-summary', () => {
               businessDate: '2026-03-15',
               shiftSequence: 1,
               dayStatus: 'OPEN',
+              canReacquireResources: true,
               hasSummary: true,
               totalVolumeSold: '740.5',
               closingCash: '9000',

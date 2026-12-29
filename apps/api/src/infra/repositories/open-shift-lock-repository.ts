@@ -54,4 +54,15 @@ export class DrizzleOpenShiftLockRepository implements OpenShiftLockRepository {
     // tenancy-allow: lifecycle use cases authorize and lock the parent shift before releasing its resources.
     await this.db.delete(schema.openShiftLocks).where(eq(schema.openShiftLocks.shiftId, shiftId));
   }
+
+  async replaceForShift(
+    shiftId: string,
+    organizationId: string,
+    stationId: string,
+    resources: LockResource[],
+  ): Promise<void> {
+    // Both statements run inside the caller's station-locked setup transaction.
+    await this.releaseForShift(shiftId);
+    await this.acquire(shiftId, organizationId, stationId, resources);
+  }
 }

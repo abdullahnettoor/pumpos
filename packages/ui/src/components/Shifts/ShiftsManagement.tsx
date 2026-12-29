@@ -1149,6 +1149,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
           dispensers={data?.dispensers ?? []}
           staff={data?.staff ?? []}
           terminals={data?.terminals ?? []}
+          busyResources={busyResources}
           lastShift={lastShift}
           lastShiftSummary={lastShiftSummary}
         />

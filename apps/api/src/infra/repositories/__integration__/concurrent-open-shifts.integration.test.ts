@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { Hono } from 'hono';
+import { inArray, sql } from 'drizzle-orm';
 import { schema } from '@pump/db';
 import { shiftsRouter } from '../../../routes/shifts.js';
 
@@ -12,6 +13,7 @@ const CONNECTION = process.env.TEST_DATABASE_URL;
 const TEST_SCHEMA = 'concurrent_open_shifts_it';
 const orgId = randomUUID();
 const stationId = randomUUID();
+const fixtureStation = randomUUID();
 const manager = randomUUID();
 const [arun, bela, chitra] = Array.from({ length: 3 }, () => randomUUID());
 const ds = Array.from({ length: 4 }, () => ({ id: randomUUID(), nozzleId: randomUUID() }));
@@ -151,7 +153,7 @@ describe.skipIf(!CONNECTION)('concurrent Shifts over HTTP against Postgres', () 
         id: manager,
         organizationId: orgId,
         role: 'Manager',
-        assignedStationIds: [stationId],
+        assignedStationIds: [stationId, fixtureStation],
       });
       await next();
     });
@@ -172,7 +174,13 @@ describe.skipIf(!CONNECTION)('concurrent Shifts over HTTP against Postgres', () 
       body: JSON.stringify(payload),
     });
   const assign = (userId: string, ...duIndexes: number[]) =>
-    duIndexes.map((i) => ({ userId, duId: ds[i].id }));
+    duIndexes.map((i) => ({ userId, duId: ds[i].id, openingFloat: 0 }));
+  const edit = (shiftId: string, payload: object) =>
+    app.request(`/${shiftId}/setup`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
   const open = (
     staffAssignments: ReturnType<typeof assign>,
     skippedDuIds: string[] = [],
@@ -243,6 +251,38 @@ describe.skipIf(!CONNECTION)('concurrent Shifts over HTTP against Postgres', () 
       });
     }
 
+    const beforeConflicts = (await status(true)).busyResources;
+    for (const payload of [
+      { staffAssignments: assign(arun, 0, 1, 2) },
+      { staffAssignments: assign(bela, 0, 1) },
+      { terminalLinks: links },
+    ]) {
+      const response = await edit(payload.terminalLinks ? shift2.id : shift1.id, payload);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ error: { code: 'CONFLICT' } });
+    }
+    expect((await status(true)).busyResources).toEqual(beforeConflicts);
+    await accepted(await edit(shift1.id, { staffAssignments: assign(chitra, 0) }));
+    let locks = (await status(true)).busyResources;
+    expect(locks.duIds[ds[1].id]).toBeUndefined();
+    expect(locks.attendantIds[arun]).toBeUndefined();
+    expect(locks.attendantIds[chitra].shiftId).toBe(shift1.id);
+    expect(locks.terminalIds[sharedTerminal].shiftId).toBe(shift1.id);
+    await accepted(await edit(shift1.id, { terminalLinks: links.slice(1) }));
+    locks = (await status(true)).busyResources;
+    expect(locks.terminalIds[sharedTerminal]).toBeUndefined();
+    expect(locks.duIds[ds[0].id].shiftId).toBe(shift1.id);
+    expect(locks.attendantIds[chitra].shiftId).toBe(shift1.id);
+    const [reclaim, claim] = await Promise.all([
+      edit(shift1.id, { terminalLinks: links }),
+      edit(shift2.id, { terminalLinks: [{ terminalId: sharedTerminal }] }),
+    ]);
+    expect([reclaim.status, claim.status].sort()).toEqual([200, 409]);
+    if (claim.ok) await accepted(await edit(shift2.id, { terminalLinks: [] }));
+    await accepted(
+      await edit(shift1.id, { staffAssignments: assign(arun, 0, 1), terminalLinks: links }),
+    );
+
     const handover = (shiftId: string, userId: string, index: number, closingReading: number) =>
       post('/handovers', {
         shiftId,
@@ -255,6 +295,52 @@ describe.skipIf(!CONNECTION)('concurrent Shifts over HTTP against Postgres', () 
     await handover(shift1.id, arun, 1, 150);
     await handover(shift2.id, bela, 2, 160);
     await accepted(await post('/close', { shiftId: shift1.id, payload: { closingCash: 8500 } }));
+    const reopen = () => post('/reopen', { shiftId: shift1.id });
+    const expectBusyReopen = async (resourceType: 'DU' | 'ATTENDANT' | 'TERMINAL') => {
+      expect((await status()).canReopenLastShift).toBe(false);
+      expect(await (await reopen()).json()).toMatchObject({
+        error: {
+          code: 'INVARIANT_VIOLATION',
+          message: expect.stringContaining('another open shift'),
+          details: {
+            conflicts: expect.arrayContaining([expect.objectContaining({ resourceType })]),
+          },
+        },
+      });
+    };
+    await accepted(
+      await edit(shift2.id, {
+        terminalLinks: [{ terminalId: sharedTerminal }],
+        reason: 'Reserve the idle POS',
+      }),
+    );
+    await expectBusyReopen('TERMINAL');
+    await accepted(await edit(shift2.id, { terminalLinks: [], reason: 'Release the shared POS' }));
+    await accepted(
+      await edit(shift2.id, {
+        staffAssignments: [...assign(bela, 2), ...assign(arun, 3)],
+        reason: 'Cover DU4',
+      }),
+    );
+    await expectBusyReopen('ATTENDANT');
+    await accepted(
+      await edit(shift2.id, {
+        staffAssignments: assign(bela, 2, 3),
+        reason: 'Restore DU4 coverage',
+      }),
+    );
+    expect((await status()).canReopenLastShift).toBe(true);
+    expect(
+      (await accepted(await app.request(`/dashboard-summary?stationId=${stationId}`)))
+        .canReopenLastShift,
+    ).toBe(true);
+    await accepted(await reopen());
+    expect((await status()).busyResources).toMatchObject({
+      duIds: { [ds[0].id]: { shiftId: shift1.id }, [ds[2].id]: { shiftId: shift2.id } },
+      attendantIds: { [arun]: { shiftId: shift1.id } },
+      terminalIds: { [sharedTerminal]: { shiftId: shift1.id } },
+    });
+    await accepted(await post('/close', { shiftId: shift1.id, payload: { closingCash: 8500 } }));
 
     const overlap = await open(assign(bela, 0, 1));
     expect(overlap.status).toBe(409);
@@ -263,6 +349,7 @@ describe.skipIf(!CONNECTION)('concurrent Shifts over HTTP against Postgres', () 
     });
     const shift3 = (await accepted(await open(assign(arun, 0, 1), [], links))).shift;
     const afterClose = await status();
+    await expectBusyReopen('DU');
     expect(afterClose.activeShifts.map((s: { id: string }) => s.id)).toEqual([
       shift2.id,
       shift3.id,
@@ -281,11 +368,78 @@ describe.skipIf(!CONNECTION)('concurrent Shifts over HTTP against Postgres', () 
     expect(afterCancel.busyResources.duIds[ds[0].id]).toBeUndefined();
     expect(afterCancel.busyResources.attendantIds[arun]).toBeUndefined();
     expect(afterCancel.busyResources.terminalIds).toEqual({});
+    expect((await status()).canReopenLastShift).toBe(true);
     const raced = await Promise.all([
       open(assign(arun, 0, 1), [], links),
       open(assign(chitra, 0, 1)),
     ]);
     expect(raced.map((response) => response.status).sort()).toEqual([200, 409]);
     expect((await status()).activeShifts).toHaveLength(2);
+  });
+
+  it('refuses reopening after a newer closed Shift used the DU, even at the same openedAt', async () => {
+    const db = drizzle(connection, { schema });
+    const day = randomUUID();
+    const du = randomUUID();
+    const earlier = '00000000-0000-4000-8000-000000000001';
+    const later = '00000000-0000-4000-8000-000000000002';
+    const openedAt = new Date('2026-09-10T09:00:00Z');
+    await db
+      .insert(schema.stations)
+      .values({ id: fixtureStation, organizationId: orgId, name: 'Tie-break station', code: 'TB' });
+    await db.insert(schema.dispenserUnits).values({
+      id: du,
+      stationId: fixtureStation,
+      organizationId: orgId,
+      name: 'DU1',
+      code: 'DU1',
+    });
+    await db.insert(schema.businessDays).values({
+      id: day,
+      stationId: fixtureStation,
+      organizationId: orgId,
+      businessDate: '2026-09-10',
+      openedBy: manager,
+    });
+    await db.insert(schema.shifts).values(
+      [earlier, later].map((id, i) => ({
+        id,
+        organizationId: orgId,
+        stationId: fixtureStation,
+        businessDayId: day,
+        shiftTemplateId: templateId,
+        status: 'CLOSED',
+        openedBy: manager,
+        openedAt,
+        closedBy: manager,
+        // The target sorts first in status by closed_at, but opened before the other Shift.
+        closedAt: new Date(i === 0 ? '2026-09-10T11:00:00Z' : '2026-09-10T10:00:00Z'),
+      })),
+    );
+    await db
+      .insert(schema.shiftStaffAssignments)
+      .values([earlier, later].map((shiftId) => ({ shiftId, duId: du, userId: arun })));
+
+    const data = await accepted(await app.request(`/status?stationId=${fixtureStation}`));
+    expect(data.lastShift.id).toBe(earlier);
+    expect(data.activeShifts).toEqual([]);
+    expect(data.canReopenLastShift).toBe(false);
+    const response = await post('/reopen', { shiftId: earlier });
+    expect(await response.json()).toMatchObject({
+      error: {
+        code: 'INVARIANT_VIOLATION',
+        message: expect.stringContaining('a newer shift has already used'),
+      },
+    });
+
+    // Imported records may have finer than millisecond precision. The lower ID
+    // must not look newer when the API's openedAt value has been rounded down.
+    await db
+      .update(schema.shifts)
+      .set({ openedAt: sql`timestamp '2026-09-10 09:00:00.123456'` })
+      .where(inArray(schema.shifts.id, [earlier, later]));
+    expect(await accepted(await post('/reopen', { shiftId: later }))).toMatchObject({
+      status: 'OPEN',
+    });
   });
 });

@@ -521,8 +521,8 @@ describe('PATCH /shifts/:id/setup', () => {
     expect(body.data.staffAssignments).toEqual([
       { duId: DU1_ID, userId: USER1_ID, openingFloat: 2000 },
     ]);
-    // 1 delete for untouched nozzle_readings + 1 delete for removed shift_staff_assignments row.
-    expect(getDeleteCount()).toBe(2);
+    // Untouched nozzle readings, removed staff assignments, and replaced locks.
+    expect(getDeleteCount()).toBe(3);
   });
 
   it('activates a skipped DU mid-shift and seeds its nozzle readings from last closing (#848)', async () => {

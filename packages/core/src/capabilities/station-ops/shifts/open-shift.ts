@@ -105,7 +105,7 @@ export interface FuelNameReader {
 export interface OpenShiftDeps {
   references: TenantReferenceReader;
   shifts: ShiftRepository;
-  openShiftLocks: OpenShiftLockRepository;
+  openShiftLocks: Pick<OpenShiftLockRepository, 'listByStation' | 'acquire'>;
   businessDays: BusinessDayWriteRepository;
   nozzles: NozzleRepository;
   nozzleReadings: NozzleReadingRepository;

@@ -49,6 +49,7 @@ import {
   type CreditSaleLineRow,
 } from './shift-recon-sql.js';
 import { assignableStaffWhere } from './assignable-staff.js';
+import { newerShiftForDusSql } from './shift-reopen-sql.js';
 
 export class DrizzleBusinessDayStatusReader implements BusinessDayStatusReader {
   constructor(private readonly db: DbClient) {}
@@ -427,6 +428,34 @@ export class DrizzleShiftWriteGateReader implements ShiftWriteGateReader {
 
 export class DrizzleShiftRepository implements ShiftRepository {
   constructor(private readonly db: DbExecutor) {}
+  async hasNewerShiftForDus(
+    organizationId: string,
+    stationId: string,
+    duIds: string[],
+    openedAt: string,
+    shiftId: string,
+  ): Promise<boolean> {
+    if (duIds.length === 0) return false;
+    // Compare the stored instant when present. The write gate's public ISO
+    // timestamp has millisecond precision even for older imported rows.
+    const storedOpenedAt = sql`(
+      SELECT target.opened_at FROM shifts target WHERE target.id = ${shiftId}
+        AND target.organization_id = ${organizationId} AND target.station_id = ${stationId}
+    )`;
+    const [row] = await this.db.execute<{ found: boolean }>(sql`
+      SELECT ${newerShiftForDusSql({
+        organizationId: sql`${organizationId}`,
+        stationId: sql`${stationId}`,
+        openedAt: sql`COALESCE(${storedOpenedAt}, ${openedAt}::timestamp)`,
+        shiftId: sql`${shiftId}::uuid`,
+        duIds: sql.join(
+          duIds.map((id) => sql`${id}::uuid`),
+          sql`, `,
+        ),
+      })} AS found
+    `);
+    return row?.found ?? false;
+  }
   async hasOpenShift(businessDayId: string): Promise<boolean> {
     // tenancy-allow: ShiftRepository.hasOpenShift port takes businessDayId only (out of scope for #718)
     const [row] = await this.db

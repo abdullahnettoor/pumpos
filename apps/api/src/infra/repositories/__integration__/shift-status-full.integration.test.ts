@@ -448,8 +448,8 @@ describe.skipIf(!CONNECTION)('GET /shifts/status full mode against real Postgres
     expect(data.lastShiftSummary.snapshotData).toMatchObject({ templateName: 'Morning' });
     expect(data.recentClosedShifts).toHaveLength(1);
     expect(data.recentClosedShifts[0]).toMatchObject({ id: CLOSED_SHIFT, templateName: 'Morning' });
-    // An open shift exists, so reopen is not offered.
-    expect(data.canReopenLastShift).toBe(false);
+    // The open Shift uses none of the last closed Shift's resources.
+    expect(data.canReopenLastShift).toBe(true);
     expect(data.gracePeriodExpiresAt).not.toBeNull();
   });
 

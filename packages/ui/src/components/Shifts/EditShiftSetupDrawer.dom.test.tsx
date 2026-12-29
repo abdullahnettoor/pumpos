@@ -80,8 +80,12 @@ const defaultShift = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-const mount = (shift: ReturnType<typeof defaultShift>, onClose = vi.fn()) => {
+const mount = (
+  shift: ReturnType<typeof defaultShift>,
+  busyResources?: React.ComponentProps<typeof EditShiftSetupDrawer>['busyResources'],
+) => {
   const client = createTestQueryClient();
+  const onClose = vi.fn();
   return {
     onClose,
     ...renderWithProviders(
@@ -93,6 +97,7 @@ const mount = (shift: ReturnType<typeof defaultShift>, onClose = vi.fn()) => {
         dispensers={DISPENSERS}
         staff={STAFF}
         terminals={TERMINALS}
+        busyResources={busyResources}
       />,
       { queryClient: client },
     ),
@@ -124,6 +129,40 @@ afterEach(() => {
 });
 
 describe('EditShiftSetupDrawer', () => {
+  it('disables resources owned by another open Shift and omits its POS from setup saves', async () => {
+    const mine = { shiftId: 'shift-1', shiftLabel: '20260912-1' };
+    const other = { shiftId: 'shift-2', shiftLabel: '20260912-2' };
+    const ownSetup = defaultShift();
+    mount(
+      defaultShift({
+        isZeroState: true,
+        handovers: [],
+        staffAssignments: ownSetup.staffAssignments.slice(0, 1),
+        terminalLinks: ownSetup.terminalLinks.slice(0, 1),
+      }),
+      {
+        duIds: { 'du-1': mine, 'du-2': other },
+        attendantIds: { 'u-1': mine, 'u-2': other },
+        terminalIds: { 't-1': mine, 't-2': other },
+      },
+    );
+
+    expect(document.getElementById('setup-running-du-2')).toHaveProperty('disabled', true);
+    expect(screen.getByRole('option', { name: /Ravi K.*In Shift 20260912-2/ })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    expect(screen.getByRole('option', { name: /Abu Huraira/ })).toHaveProperty('disabled', false);
+    expect(screen.getByRole('option', { name: /POS B.*In Shift 20260912-2/ })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Save setup' }));
+    await waitFor(() => expect(updateShiftSetup).toHaveBeenCalledTimes(1));
+    expect(updateShiftSetup.mock.calls[0][1].terminalLinks).toEqual([
+      { terminalId: 't-1', duId: 'du-1' },
+    ]);
+  });
   it('allows submitting without a reason in zero state', async () => {
     const { onClose } = mount(
       defaultShift({

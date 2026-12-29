@@ -23,7 +23,6 @@ import type { FuelPrice, FuelPriceRepository } from '../../station-setup/pricing
 const emptyLocks: OpenShiftDeps['openShiftLocks'] = {
   listByStation: async () => [],
   acquire: async () => {},
-  releaseForShift: async () => {},
 };
 const oneDrawer = {
   stationId: 'st-1',
@@ -617,7 +616,6 @@ describe('OpenShift', () => {
           },
         ],
         acquire: async () => {},
-        releaseForShift: async () => {},
       },
       businessDays: new BdRepo(),
       nozzles: new NozzleRepo([]),

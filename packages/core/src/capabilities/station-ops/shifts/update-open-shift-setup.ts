@@ -32,10 +32,12 @@ import {
   isShiftInZeroState,
   type NozzleReading,
   type NozzleReadingRepository,
+  type OpenShiftLockRepository,
   type ShiftActivityCounts,
 } from './ports.js';
 import { prepareSeededNozzleReadings } from './seed-nozzle-readings.js';
 import { resolveShiftBusinessDayWrite, type ShiftWriteGateReader } from './resolve-shift-write.js';
+import { findShiftResourceConflicts, shiftResourceLocks } from './shift-resource-locks.js';
 
 export interface ShiftSetupAssignmentRow {
   id: string;
@@ -177,6 +179,7 @@ export interface UpdateOpenShiftSetupDeps {
   references: TenantReferenceReader;
   shiftWriteGate: ShiftWriteGateReader;
   setup: OpenShiftSetupRepository;
+  openShiftLocks: Pick<OpenShiftLockRepository, 'listByStation' | 'replaceForShift'>;
   dispensers: InServiceDispenserReader;
   staff: StaffDirectory;
   events: EventPublisher;
@@ -303,6 +306,23 @@ export class UpdateOpenShiftSetup implements UseCase<
         shift.stationId,
       );
       if (terminalErr) return err(terminalErr);
+    }
+
+    const nextResources = shiftResourceLocks(
+      cmd.staffAssignments ?? snapshot.staffAssignments,
+      nextTerminalLinks ?? snapshot.terminalLinks,
+    );
+    const existingLocks = await this.deps.openShiftLocks.listByStation(
+      ctx.organizationId,
+      shift.stationId,
+    );
+    const otherLocks = existingLocks.filter((lock) => lock.shiftId !== shift.id);
+    const conflicts = findShiftResourceConflicts(nextResources, otherLocks);
+    if (conflicts.length > 0) {
+      const names = conflicts.map((lock) => `${lock.resourceName} (Shift ${lock.shiftLabel})`);
+      return err(
+        conflictError(`Already in use by another open shift: ${names.join(', ')}`, { conflicts }),
+      );
     }
 
     // 3. Detect activated / deactivated DUs (#848) and attendant reassignments.
@@ -582,6 +602,12 @@ export class UpdateOpenShiftSetup implements UseCase<
     if (nextTerminalLinks !== undefined) {
       await this.deps.setup.replaceTerminalLinks(ctx.organizationId, shift.id, nextTerminalLinks);
     }
+    await this.deps.openShiftLocks.replaceForShift(
+      shift.id,
+      ctx.organizationId,
+      shift.stationId,
+      nextResources,
+    );
 
     const changeParts: string[] = [];
     if (

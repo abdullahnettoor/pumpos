@@ -70,6 +70,12 @@ export interface OpenShiftLockRepository {
     stationId: string,
     resources: LockResource[],
   ): Promise<void>;
+  replaceForShift(
+    shiftId: string,
+    organizationId: string,
+    stationId: string,
+    resources: LockResource[],
+  ): Promise<void>;
   releaseForShift(shiftId: string): Promise<void>;
 }
 
@@ -403,13 +409,7 @@ export interface CancelledShiftSetupSnapshot {
   }[];
 }
 
-/** Reads zero-state activity counts and setup snapshot for cancelling an empty Shift. */
-export interface CancelShiftStateReader {
-  countActivity(
-    organizationId: string,
-    stationId: string,
-    shiftId: string,
-  ): Promise<ShiftActivityCounts>;
+export interface ShiftSetupReader {
   loadSetupSnapshot(
     organizationId: string,
     shiftId: string,
@@ -417,4 +417,13 @@ export interface CancelShiftStateReader {
     staffAssignments: CancelledShiftSetupSnapshot['staffAssignments'];
     terminalLinks: CancelledShiftSetupSnapshot['terminalLinks'];
   }>;
+}
+
+/** Reads zero-state activity counts and setup snapshot for cancelling an empty Shift. */
+export interface CancelShiftStateReader extends ShiftSetupReader {
+  countActivity(
+    organizationId: string,
+    stationId: string,
+    shiftId: string,
+  ): Promise<ShiftActivityCounts>;
 }

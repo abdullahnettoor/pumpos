@@ -51,6 +51,7 @@ import { lockStationInventory, runInTransaction } from '../infra/transaction.js'
 import { rowJson, rowJsonNullable, tsIso } from '../infra/sql-json.js';
 import { shiftSequenceSql } from '../infra/shift-sequence-sql.js';
 import { DrizzleOpenShiftLockRepository } from '../infra/repositories/open-shift-lock-repository.js';
+import { shiftCanReacquireResourcesSql } from '../infra/repositories/shift-reopen-sql.js';
 import { isUuid } from '../infra/is-uuid.js';
 import { netNozzleVolume } from '../infra/shift-summary-sql.js';
 import {
@@ -296,6 +297,7 @@ shiftsRouter.get('/dashboard-summary', async (c) => {
         bd.business_date AS "businessDate",
         ${shiftSequenceSql('s')} AS "shiftSequence",
         bd.status AS "dayStatus",
+        (${shiftCanReacquireResourcesSql}) AS "canReacquireResources",
         (ss.shift_id IS NOT NULL) AS "hasSummary",
         COALESCE((ss.snapshot_data ->> 'totalVolumeSold')::numeric,
                  (ss.snapshot_data ->> 'totalVolume')::numeric, 0) AS "totalVolumeSold",
@@ -378,7 +380,7 @@ shiftsRouter.get('/dashboard-summary', async (c) => {
       lastRaw.status === 'CLOSED' &&
       lastRaw.dayStatus === 'OPEN' &&
       can(user, 'shifts.reopen') &&
-      !openRaw
+      lastRaw.canReacquireResources
     )
       canReopenLastShift = true;
     lastShift = {
@@ -600,6 +602,7 @@ shiftsRouter.get('/status', async (c) => {
             'businessDate', (SELECT bd.business_date FROM business_days bd WHERE bd.id = s.business_day_id)),
           'templateName', t.name,
           'closedByName', u.full_name,
+          'canReacquireResources', (${shiftCanReacquireResourcesSql}),
           'summary', (SELECT ${rowJson(schema.shiftSummaries, 'ss')} FROM shift_summaries ss
             WHERE ss.shift_id = s.id LIMIT 1),
           'parentDayStatus', (SELECT pd.status FROM business_days pd
@@ -1094,7 +1097,7 @@ shiftsRouter.get('/status', async (c) => {
       currentStatus === 'CLOSED' &&
       lastShiftRow.parentDayStatus === 'OPEN' &&
       can(user, 'shifts.reopen') &&
-      !dbActiveShift
+      lastShiftRow.canReacquireResources
     )
       canReopenLastShift = true;
     lastShift = {
@@ -1766,6 +1769,7 @@ shiftsRouter.patch(
         references: new DrizzleTenantReferenceReader(tx),
         shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
         setup: new DrizzleOpenShiftSetupRepository(tx),
+        openShiftLocks: new DrizzleOpenShiftLockRepository(tx),
         dispensers: new DrizzleDispenserRepository(tx),
         staff: new DrizzleStaffDirectory(tx),
         nozzles: new DrizzleNozzleRepository(tx),
@@ -1979,6 +1983,8 @@ shiftsRouter.post(
       );
       const r = await new ReopenShift({
         shifts: new DrizzleShiftRepository(tx),
+        setup: new DrizzleCancelShiftStateReader(tx),
+        openShiftLocks: new DrizzleOpenShiftLockRepository(tx),
         businessDays,
         shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
         summaries: new DrizzleShiftSummaryWriter(tx),

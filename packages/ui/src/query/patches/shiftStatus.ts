@@ -1,5 +1,5 @@
 import type { RecordHandoverResult, UpdateOpenShiftSetupResult } from '../../services/cloud.js';
-import type { BusyShiftResources } from '@pump/shared';
+import { shiftDisplayLabel, type BusyShiftResources } from '@pump/shared';
 
 /**
  * Patches for the full shift-status payload (`queryKeys.shiftStatus(stationId,
@@ -23,6 +23,8 @@ export interface ShiftStatusSlice {
 
 export interface ActiveShiftSlice {
   id: string;
+  businessDate?: string | null;
+  shiftSequence?: number | null;
   nozzleReadings?: Row[];
   staffAssignments?: Row[];
   handovers?: Row[];
@@ -349,13 +351,54 @@ export function withUpdatedOpenShiftSetup<T extends ShiftStatusSlice>(
         }
       : recon;
 
-  return withOpenShift(status, {
-    ...shift,
-    staffAssignments,
-    handovers,
-    terminalLinks,
-    reconciliation,
+  return withUpdatedShiftSetupResources(
+    withOpenShift(status, {
+      ...shift,
+      staffAssignments,
+      handovers,
+      terminalLinks,
+      reconciliation,
+    }),
+    result,
+  );
+}
+
+const withoutShiftOwner = (owners: BusyShiftResources['duIds'], shiftId: string) =>
+  Object.fromEntries(Object.entries(owners).filter(([, owner]) => owner.shiftId !== shiftId));
+
+/** Replace the edited Shift's claims from the accepted setup, including in lite status. */
+export function withUpdatedShiftSetupResources<T extends ShiftStatusSlice>(
+  status: T,
+  result: UpdateOpenShiftSetupResult,
+): T {
+  const { busyResources } = status;
+  const shift = openShift(status, result.shiftId);
+  if (!busyResources || !shift) return status;
+  const owner = {
+    shiftId: shift.id,
+    shiftLabel: shiftDisplayLabel({ ...shift, shiftId: shift.id }),
+  };
+  const replace = (owners: BusyShiftResources['duIds'], resourceIds: string[]) => ({
+    ...withoutShiftOwner(owners, shift.id),
+    ...Object.fromEntries(resourceIds.map((id) => [id, owner])),
   });
+  return {
+    ...status,
+    busyResources: {
+      duIds: replace(
+        busyResources.duIds,
+        result.staffAssignments.map((a) => a.duId),
+      ),
+      attendantIds: replace(
+        busyResources.attendantIds,
+        result.staffAssignments.map((a) => a.userId),
+      ),
+      terminalIds: replace(
+        busyResources.terminalIds,
+        result.terminalLinks.map((l) => l.terminalId),
+      ),
+    },
+  };
 }
 
 /**
@@ -371,19 +414,15 @@ export function withCancelledActiveShift<T extends ShiftStatusSlice>(
   if (!shift) return status;
   if (!status.activeShifts) return { ...status, activeShift: null };
   const activeShifts = status.activeShifts.filter((current) => current.id !== shiftId);
-  const withoutReleased = (resourceOwners: BusyShiftResources['duIds']) =>
-    Object.fromEntries(
-      Object.entries(resourceOwners).filter(([, owner]) => owner.shiftId !== shiftId),
-    );
   return {
     ...status,
     activeShifts,
     activeShift: activeShifts[0] ?? null,
     ...(status.busyResources && {
       busyResources: {
-        duIds: withoutReleased(status.busyResources.duIds),
-        attendantIds: withoutReleased(status.busyResources.attendantIds),
-        terminalIds: withoutReleased(status.busyResources.terminalIds),
+        duIds: withoutShiftOwner(status.busyResources.duIds, shiftId),
+        attendantIds: withoutShiftOwner(status.busyResources.attendantIds, shiftId),
+        terminalIds: withoutShiftOwner(status.busyResources.terminalIds, shiftId),
       },
     }),
   };

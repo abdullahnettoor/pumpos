@@ -8,7 +8,13 @@ import {
   validationError,
 } from '../../../kernel/index.js';
 import type { EventPublisher, ExecutionContext, Result, UseCase } from '../../../kernel/index.js';
-import type { Shift, ShiftSummaryWriter } from './ports.js';
+import type {
+  OpenShiftLockRepository,
+  Shift,
+  ShiftSetupReader,
+  ShiftSummaryWriter,
+} from './ports.js';
+import { findShiftResourceConflicts, shiftResourceLocks } from './shift-resource-locks.js';
 import {
   lockShiftWriteParents,
   lockedShiftOf,
@@ -29,6 +35,17 @@ export interface HandoverPostingReverser {
 }
 
 export interface ReopenShiftDeps extends ShiftWriteDeps {
+  shifts: ShiftWriteDeps['shifts'] & {
+    hasNewerShiftForDus(
+      organizationId: string,
+      stationId: string,
+      duIds: string[],
+      openedAt: string,
+      shiftId: string,
+    ): Promise<boolean>;
+  };
+  setup: ShiftSetupReader;
+  openShiftLocks: Pick<OpenShiftLockRepository, 'listByStation' | 'acquire'>;
   summaries: ShiftSummaryWriter;
   stockVariances: StockVarianceRepository;
   handoverPosting?: HandoverPostingReverser;
@@ -74,16 +91,41 @@ export class ReopenShift implements UseCase<ReopenShiftCommand, Shift> {
         }),
       );
 
-    // Reopening cannot overlap another drawer-accountability window.
-    const openShift = await this.deps.shifts.findOpenByStation(
-      shift.organizationId,
-      shift.stationId,
+    const { organizationId, stationId } = shift;
+    const { staffAssignments, terminalLinks } = await this.deps.setup.loadSetupSnapshot(
+      organizationId,
+      shift.id,
     );
-    if (openShift && openShift.id !== shift.id) {
+    const resources = shiftResourceLocks(staffAssignments, terminalLinks);
+    const existingLocks = await this.deps.openShiftLocks.listByStation(organizationId, stationId);
+    const conflicts = findShiftResourceConflicts(
+      resources,
+      existingLocks.filter((lock) => lock.shiftId !== shift.id),
+    );
+    if (conflicts.length > 0) {
       return err(
         invariantViolation(
-          'Cannot reopen: another shift is currently open at this station. Close it first.',
-          { shiftId: shift.id, openShiftId: openShift.id },
+          'Cannot reopen: one or more dispensers, attendants, or payment terminals are currently in another open shift',
+          { shiftId: shift.id, conflicts },
+        ),
+      );
+    }
+    const duIds = resources
+      .filter((resource) => resource.resourceType === 'DU')
+      .map((resource) => resource.resourceId);
+    if (
+      await this.deps.shifts.hasNewerShiftForDus(
+        organizationId,
+        stationId,
+        duIds,
+        shift.openedAt,
+        shift.id,
+      )
+    ) {
+      return err(
+        invariantViolation(
+          'Cannot reopen: a newer shift has already used one or more of these dispensers',
+          { shiftId: shift.id, duIds },
         ),
       );
     }
@@ -107,6 +149,7 @@ export class ReopenShift implements UseCase<ReopenShiftCommand, Shift> {
       updatedAt: nowIso,
     };
     await this.deps.shifts.save(reopened);
+    await this.deps.openShiftLocks.acquire(shift.id, organizationId, stationId, resources);
     await this.deps.summaries.deleteForShift(shift.id);
     if (this.deps.handoverPosting) {
       const reversed = await this.deps.handoverPosting.reverseForShift(reopened, ctx);

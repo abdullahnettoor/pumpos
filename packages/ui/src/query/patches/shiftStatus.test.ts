@@ -188,10 +188,19 @@ describe('withCancelledActiveShift', () => {
 
 describe('withUpdatedOpenShiftSetup', () => {
   it('patches openingFloat, attendantId + label, terminalLinks, and recalculated handovers', () => {
+    const owner = { shiftId: cachedStatus().activeShift.id, shiftLabel: '20261015-1' };
+    const other = { shiftId: 'other', shiftLabel: '20261015-2' };
     const before = {
       ...cachedStatus(),
+      busyResources: {
+        duIds: { 'du-1': owner, 'du-2': owner, 'du-3': owner, 'du-4': other },
+        attendantIds: { 'u-ravi': owner, 'u-old': owner },
+        terminalIds: { 't-1': owner, 't-2': owner, 't-3': owner },
+      },
       activeShift: {
         ...cachedStatus().activeShift,
+        businessDate: '2026-10-15',
+        shiftSequence: 1,
         terminalLinks: [
           { id: 'tl-1', terminalId: 't-1', duId: 'du-1', label: 'POS A' },
           { id: 'tl-2', terminalId: 't-2', duId: null, label: 'POS B' },
@@ -235,6 +244,11 @@ describe('withUpdatedOpenShiftSetup', () => {
       { id: 'tl-1', terminalId: 't-1', duId: null, label: 'POS A' },
       { id: 'tl-2', terminalId: 't-2', duId: 'du-2', label: 'POS B' },
     ]);
+    expect(after.busyResources).toEqual({
+      duIds: { 'du-1': owner, 'du-2': owner, 'du-4': other },
+      attendantIds: { 'u-ravi': owner, 'u-meena': owner },
+      terminalIds: { 't-1': owner, 't-2': owner },
+    });
     expect(after.activeShift.handovers[0]).toMatchObject({
       id: 'h-2',
       openingFloat: '1000',
