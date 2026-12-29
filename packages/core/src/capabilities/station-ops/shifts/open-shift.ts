@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { isValidBusinessDate, resolveBusinessDate } from '@pump/shared';
 import {
   BusinessEvents,
-  conflictError,
   err,
   eventFromContext,
   invariantViolation,
@@ -22,7 +21,6 @@ import type { BusinessDay, BusinessDayWriteRepository } from '../business-days/i
 import type { NozzleRepository } from '../../station-setup/nozzles/index.js';
 import type { FuelPriceRepository } from '../../station-setup/pricing/index.js';
 import type {
-  LockResource,
   NozzleReadingRepository,
   OpenShiftLockRepository,
   Shift,
@@ -31,6 +29,11 @@ import type {
   TerminalLinkInput,
 } from './ports.js';
 import { prepareSeededNozzleReadings } from './seed-nozzle-readings.js';
+import {
+  findShiftResourceConflicts,
+  shiftResourceConflictError,
+  shiftResourceLocks,
+} from './shift-resource-locks.js';
 
 export interface OpenShiftCommand {
   stationId: string;
@@ -191,39 +194,22 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
     const assignedDuIds = new Set((cmd.staffAssignments ?? []).map((a) => a.duId));
     const skippedDuIds = unique(cmd.skippedDuIds ?? []);
     const skippedDuIdSet = new Set(skippedDuIds);
-    const attendantIds = new Set((cmd.staffAssignments ?? []).map((a) => a.userId));
-    const terminalIds = new Set((cmd.terminalLinks ?? []).map((link) => link.terminalId));
     const busyDuIds = new Set(
       existingLocks.filter((lock) => lock.resourceType === 'DU').map((lock) => lock.resourceId),
     );
 
-    const claims = [
-      {
-        resourceType: 'DU',
-        ids: assignedDuIds,
-        message: 'Dispenser is already running in another open shift',
-      },
-      {
-        resourceType: 'ATTENDANT',
-        ids: attendantIds,
-        message: 'Attendant is already assigned to another open shift',
-      },
-      {
-        resourceType: 'TERMINAL',
-        ids: terminalIds,
-        message: 'Payment terminal is already in use by another open shift',
-      },
-    ] as const;
-    const resources: LockResource[] = [];
-    for (const { resourceType, ids, message } of claims) {
-      const conflicts = existingLocks.filter(
-        (lock) => lock.resourceType === resourceType && ids.has(lock.resourceId),
-      );
-      if (conflicts.length > 0) {
-        const names = conflicts.map((lock) => `${lock.resourceName} (Shift ${lock.shiftLabel})`);
-        return err(conflictError(`${message}: ${names.join(', ')}`, { conflicts }));
+    const resources = shiftResourceLocks(cmd.staffAssignments ?? [], cmd.terminalLinks ?? []);
+    const conflicts = findShiftResourceConflicts(resources, existingLocks);
+    const conflictMessages = {
+      DU: 'Dispenser is already running in another open shift',
+      ATTENDANT: 'Attendant is already assigned to another open shift',
+      TERMINAL: 'Payment terminal is already in use by another open shift',
+    };
+    for (const type of ['DU', 'ATTENDANT', 'TERMINAL'] as const) {
+      const byType = conflicts.filter((lock) => lock.resourceType === type);
+      if (byType.length > 0) {
+        return err(shiftResourceConflictError(conflictMessages[type], byType));
       }
-      for (const resourceId of ids) resources.push({ resourceType, resourceId });
     }
 
     const unknownSkippedDuIds = skippedDuIds.filter((duId) => !inServiceDuIds.has(duId));

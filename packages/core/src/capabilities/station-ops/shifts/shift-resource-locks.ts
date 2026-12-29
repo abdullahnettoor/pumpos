@@ -1,3 +1,4 @@
+import { conflictError } from '../../../kernel/index.js';
 import type {
   LockResource,
   OpenShiftLock,
@@ -29,4 +30,9 @@ export function findShiftResourceConflicts(
         resource.resourceType === lock.resourceType && resource.resourceId === lock.resourceId,
     ),
   );
+}
+
+export function shiftResourceConflictError(message: string, conflicts: OpenShiftLock[]) {
+  const names = conflicts.map((lock) => `${lock.resourceName} (Shift ${lock.shiftLabel})`);
+  return conflictError(`${message}: ${names.join(', ')}`, { conflicts });
 }

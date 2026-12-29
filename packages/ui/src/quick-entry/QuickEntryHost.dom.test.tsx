@@ -3,7 +3,7 @@ import React from 'react';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { queryKeys } from '../query/hooks.js';
-import { CloudTransactionService } from '../services/cloud.js';
+import { CloudShiftService, CloudTransactionService } from '../services/cloud.js';
 import { createTestQueryClient, renderWithProviders } from '../test/renderWithProviders.js';
 import { QuickEntryHost } from './QuickEntryHost.js';
 import { closeQuickEntry, openQuickEntry } from './store.js';
@@ -24,6 +24,30 @@ afterEach(() => {
 });
 
 describe('Quick entry Product sale', () => {
+  it('shows a shift status error and retries the query from the drawer', async () => {
+    const qc = createTestQueryClient();
+    qc.setQueryData(queryKeys.products(), []);
+    qc.setQueryData(queryKeys.customers(true), []);
+    qc.setQueryData(queryKeys.users(), []);
+    vi.spyOn(CloudTransactionService.prototype, 'getInventoryItems').mockResolvedValue([]);
+    const getStatus = vi
+      .spyOn(CloudShiftService.prototype, 'getShiftStatus')
+      .mockRejectedValueOnce(new Error('Network error'))
+      .mockResolvedValueOnce({ activeShifts: [] });
+
+    openQuickEntry('merchandise-sale');
+    renderWithProviders(<QuickEntryHost selectedStation={station} />, { queryClient: qc });
+
+    expect((await screen.findByRole('alert')).textContent).toContain("Couldn't load shift status");
+    expect(screen.queryByText(/a shift must be open/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText(/a shift must be open/i)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(getStatus).toHaveBeenCalledTimes(2);
+  });
+
   it.each([1, 2])('records on the chosen Shift with %i open Shift(s)', async (count) => {
     const qc = createTestQueryClient();
     qc.setQueryData(queryKeys.shiftStatus(station.id, true), {

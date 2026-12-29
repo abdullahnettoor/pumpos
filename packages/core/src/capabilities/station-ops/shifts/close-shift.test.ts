@@ -222,14 +222,14 @@ function closeWith(
 
 describe('two-level cash variance (#287)', () => {
   it('releases the resource locks of the Shift that closed', async () => {
-    const released: string[] = [];
+    const released: [string, string][] = [];
     const result = await closeWith(workedExampleTotals(), {
-      releaseForShift: async (id) => {
-        released.push(id);
+      releaseForShift: async (organizationId, shiftId) => {
+        released.push([organizationId, shiftId]);
       },
     }).execute({ shiftId: 'sh-1', closingCash: 26700 }, makeContext());
     expect(result.success).toBe(true);
-    expect(released).toEqual(['sh-1']);
+    expect(released).toEqual([['org-1', 'sh-1']]);
   });
   it('pins the worked example: attendant −200, office −100, ledger 34,800', async () => {
     const result = await closeWith(workedExampleTotals()).execute(

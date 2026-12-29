@@ -81,7 +81,7 @@ export interface OpenShiftLockRepository {
     stationId: string,
     resources: LockResource[],
   ): Promise<void>;
-  releaseForShift(shiftId: string): Promise<void>;
+  releaseForShift(organizationId: string, shiftId: string): Promise<void>;
 }
 
 export interface NozzleReading {

@@ -17,11 +17,8 @@ import {
   isHandoverSelfScoped,
   productCashDrawer,
   resolveBusinessDate,
-  shiftDisplayLabel,
   updateOpenShiftSetupBodySchema,
-  type BusyShiftResources,
   type DashboardOpenShift,
-  type OpenShiftIdentity,
 } from '@pump/shared';
 import {
   OpenShift,
@@ -37,7 +34,6 @@ import {
   GetBusinessDayStatus,
   RecordHandover,
   expectedShiftDrawerCash,
-  type LockResource,
 } from '@pump/core';
 import { buildContext } from '../infra/context.js';
 import { authorizeShiftStation } from '../infra/shift-station.js';
@@ -52,6 +48,12 @@ import { lockStationInventory, runInTransaction } from '../infra/transaction.js'
 import { rowJson, rowJsonNullable, tsIso } from '../infra/sql-json.js';
 import { shiftSequenceSql } from '../infra/shift-sequence-sql.js';
 import { DrizzleOpenShiftLockRepository } from '../infra/repositories/open-shift-lock-repository.js';
+import {
+  openShiftDuCodesSql,
+  openShiftResourcesSql,
+  readOpenShiftStatus,
+  type OpenStatusRow,
+} from '../infra/repositories/open-shift-status-sql.js';
 import { shiftCanReacquireResourcesSql } from '../infra/repositories/shift-reopen-sql.js';
 import { isUuid } from '../infra/is-uuid.js';
 import { netNozzleVolume } from '../infra/shift-summary-sql.js';
@@ -178,43 +180,6 @@ shiftsRouter.get('/business-days/status', async (c) => {
   );
   return sendResult(c, result);
 });
-
-// Reuse the assigned Dispenser labels in both status modes and the dashboard.
-const openShiftDuCodesSql = sql`COALESCE((SELECT jsonb_agg(du.code ORDER BY du.code, du.id)
-    FROM shift_staff_assignments sa JOIN dispenser_units du ON du.id = sa.du_id
-      AND du.organization_id = s.organization_id AND du.station_id = s.station_id
-    WHERE sa.shift_id = s.id), '[]'::jsonb)`;
-// Fetch lock ownership with the status identities so they describe the same moment.
-const openShiftResourcesSql = sql`jsonb_build_object(
-  'duCodes', ${openShiftDuCodesSql},
-  'locks', COALESCE((SELECT jsonb_agg(jsonb_build_object('type', l.resource_type, 'id', l.resource_id))
-    FROM open_shift_locks l WHERE l.shift_id = s.id
-      AND l.organization_id = s.organization_id AND l.station_id = s.station_id), '[]'::jsonb)
-)`;
-
-type OpenStatusRow = Omit<OpenShiftIdentity, 'templateName'> & {
-  templateName?: string;
-  locks: { type: LockResource['resourceType']; id: string }[];
-};
-
-function readOpenShiftStatus(rows: OpenStatusRow[] = []) {
-  const busyResources: BusyShiftResources = { duIds: {}, attendantIds: {}, terminalIds: {} };
-  const byType = {
-    DU: busyResources.duIds,
-    ATTENDANT: busyResources.attendantIds,
-    TERMINAL: busyResources.terminalIds,
-  };
-  const activeShifts = rows.map(({ locks, ...shift }) => {
-    const shiftId = shift.id;
-    const shiftLabel = shiftDisplayLabel({ ...shift, shiftId });
-    for (const lock of locks ?? []) {
-      const entries = byType[lock.type];
-      if (entries) entries[lock.id] = { shiftId, shiftLabel };
-    }
-    return shift;
-  });
-  return { activeShifts, busyResources };
-}
 
 // GET /api/shifts/dashboard-summary?stationId=...
 // The dashboard's single shift read (#147 / #113): open-shift identity,

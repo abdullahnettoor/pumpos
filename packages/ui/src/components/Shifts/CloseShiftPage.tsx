@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   historicalShiftMessage,
-  shiftDisplayLabel,
   type OpenShiftIdentity,
   type ShiftCloseCashSummaryLines,
 } from '@pump/shared';
@@ -9,16 +8,17 @@ import {
   Button,
   DataSection,
   Icon,
-  Select,
   StatusChip,
   VarianceChip,
   type SectionQuery,
 } from '../../pump-ds/index.js';
 import { cn } from '../../pump-ds/lib/cn.js';
 import { PageFrame } from '../page-frame/index.js';
+import { Field, Select } from '../primitives/Field.js';
 import { useKeyedSave, type KeyedSave } from '../../office-records/useKeyedSave.js';
 import { ROUTES, SHIFT_CLOSE_STEPS, type ShiftCloseStep } from '../../nav-intent/routes.js';
 import { formatClockInZone, formatMoney, formatShortDay } from '../../utils/format.js';
+import { formatOpenShiftOptionLabel } from '../../utils/formatOpenShiftOptionLabel.js';
 import {
   CashCountStep,
   CloseNote,
@@ -193,9 +193,9 @@ export const CloseShiftPage: React.FC<CloseShiftPageProps> = (props) => {
         {historical && <CloseNote tone="warning">{historical}</CloseNote>}
 
         {step === 'cash' && (props.activeShifts?.length ?? 0) > 1 && props.onSwitchShift && (
-          <label className="field-label flex items-center gap-2 self-start">
-            Target shift
+          <Field label="Target shift" htmlFor="close-target-shift" className="self-start">
             <Select
+              id="close-target-shift"
               inputSize="sm"
               value={shift.id}
               disabled={!cashValid || isClosing}
@@ -203,12 +203,11 @@ export const CloseShiftPage: React.FC<CloseShiftPageProps> = (props) => {
             >
               {props.activeShifts?.map((openShift) => (
                 <option key={openShift.id} value={openShift.id}>
-                  {shiftDisplayLabel({ ...openShift, shiftId: openShift.id })}
-                  {openShift.duCodes?.length ? ` · ${openShift.duCodes.join(', ')}` : ''}
+                  {formatOpenShiftOptionLabel(openShift)}
                 </option>
               ))}
             </Select>
-          </label>
+          </Field>
         )}
 
         <DataSection

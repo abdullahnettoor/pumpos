@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { schema, type DbExecutor } from '@pump/db';
 import type { LockResource, OpenShiftLock, OpenShiftLockRepository } from '@pump/core';
 import { shiftDisplayLabel } from '@pump/shared';
@@ -50,9 +50,15 @@ export class DrizzleOpenShiftLockRepository implements OpenShiftLockRepository {
       .values(resources.map((resource) => ({ ...resource, shiftId, organizationId, stationId })));
   }
 
-  async releaseForShift(shiftId: string): Promise<void> {
-    // tenancy-allow: lifecycle use cases authorize and lock the parent shift before releasing its resources.
-    await this.db.delete(schema.openShiftLocks).where(eq(schema.openShiftLocks.shiftId, shiftId));
+  async releaseForShift(organizationId: string, shiftId: string): Promise<void> {
+    await this.db
+      .delete(schema.openShiftLocks)
+      .where(
+        and(
+          eq(schema.openShiftLocks.organizationId, organizationId),
+          eq(schema.openShiftLocks.shiftId, shiftId),
+        ),
+      );
   }
 
   async replaceForShift(
@@ -62,7 +68,7 @@ export class DrizzleOpenShiftLockRepository implements OpenShiftLockRepository {
     resources: LockResource[],
   ): Promise<void> {
     // Both statements run inside the caller's station-locked setup transaction.
-    await this.releaseForShift(shiftId);
+    await this.releaseForShift(organizationId, shiftId);
     await this.acquire(shiftId, organizationId, stationId, resources);
   }
 }

@@ -9,6 +9,9 @@ import {
   type Role,
 } from '@pump/shared';
 import { Drawer } from '../components/Drawer.js';
+import { Banner } from '../components/primitives/Banner.js';
+import { DataSection } from '../pump-ds/data-section/index.js';
+import { Skeleton } from '../pump-ds/skeleton/index.js';
 import { MerchandiseSaleEntryForm } from '../components/transactions/MerchandiseSaleEntryForm.js';
 import { useToast } from '../components/primitives/ToastProvider.js';
 import { useRunTask } from '../utils/runTask.js';
@@ -253,48 +256,48 @@ export const QuickEntryHost: React.FC<QuickEntryHostProps> = ({
 
   return (
     <Drawer isOpen={qe.open} onClose={close} title={title}>
-      {loading || statusQ.isLoading ? (
-        <div style={{ color: 'var(--text-muted)', fontSize: '13px' }}>Loading…</div>
-      ) : !activeShift ? (
-        <div
-          style={{
-            backgroundColor: 'var(--state-warning-bg)',
-            color: 'var(--state-warning-fg)',
-            padding: '14px',
-            borderRadius: 'var(--radius-input)',
-            border: '1px solid var(--border-soft)',
-            fontSize: '13px',
-          }}
-        >
-          A shift must be open to record a product sale. Open a shift, then try again.
-        </div>
-      ) : (
-        <MerchandiseSaleEntryForm
-          shiftOptions={shiftOptions}
-          products={products}
-          customers={customers}
-          attendants={eligibleSellers}
-          stockByProduct={stock}
-          defaultValues={{
-            paymentMethod: 'Cash',
-            lines: [
-              {
-                productId: products[0]?.id ?? '',
-                quantity: undefined as unknown as number,
-                unitPrice: (products[0]?.sellingPrice != null
-                  ? Number(products[0].sellingPrice)
-                  : undefined) as unknown as number,
-              },
-            ],
-            ...((qe.launch?.defaults ?? {}) as Record<string, any>),
-            targetShiftId: defaultShiftId,
-          }}
-          submitting={submitting}
-          error={error}
-          onCancel={close}
-          onSubmit={handleMerchandise}
-        />
-      )}
+      <DataSection
+        title="shift status"
+        query={stationId ? statusQ : undefined}
+        shape="bare"
+        placeholderHeight={160}
+        isEmpty={!loading && !activeShift}
+        empty={
+          <Banner severity="warning">
+            A shift must be open to record a product sale. Open a shift, then try again.
+          </Banner>
+        }
+      >
+        {loading ? (
+          <Skeleton aria-label="Loading product sale details" height={160} />
+        ) : (
+          <MerchandiseSaleEntryForm
+            shiftOptions={shiftOptions}
+            products={products}
+            customers={customers}
+            attendants={eligibleSellers}
+            stockByProduct={stock}
+            defaultValues={{
+              paymentMethod: 'Cash',
+              lines: [
+                {
+                  productId: products[0]?.id ?? '',
+                  quantity: undefined as unknown as number,
+                  unitPrice: (products[0]?.sellingPrice != null
+                    ? Number(products[0].sellingPrice)
+                    : undefined) as unknown as number,
+                },
+              ],
+              ...((qe.launch?.defaults ?? {}) as Record<string, any>),
+              targetShiftId: defaultShiftId,
+            }}
+            submitting={submitting}
+            error={error}
+            onCancel={close}
+            onSubmit={handleMerchandise}
+          />
+        )}
+      </DataSection>
     </Drawer>
   );
 };

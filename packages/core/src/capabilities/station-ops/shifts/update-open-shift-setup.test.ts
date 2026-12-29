@@ -820,6 +820,26 @@ describe('UpdateOpenShiftSetup', () => {
     if (!res.success) expect(res.error.code).toBe('NOT_FOUND');
   });
 
+  it('rejects a terminal linked to an in-service Dispenser outside the Shift', async () => {
+    const snapshot = zeroStateSnapshot();
+    const { useCase, setup, store } = buildUseCase({
+      snapshot: { ...snapshot, staffAssignments: snapshot.staffAssignments.slice(0, 1) },
+      refs: { terminals: ['term-1'], dispensers: ['du-1', 'du-2'] },
+    });
+
+    const result = await useCase.execute(
+      { shiftId: 'sh-1', terminalLinks: [{ terminalId: 'term-1', duId: 'du-2' }] },
+      makeCtx('Owner'),
+    );
+
+    expect(result).toMatchObject({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', details: { terminalId: 'term-1', duId: 'du-2' } },
+    });
+    expect(setup.replacedTerminals).toBeNull();
+    expect(store.events).toEqual([]);
+  });
+
   it('requires at least one of staffAssignments or terminalLinks', async () => {
     const { useCase } = buildUseCase();
     const res = await useCase.execute({ shiftId: 'sh-1' }, makeCtx('Owner'));

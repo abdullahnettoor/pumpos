@@ -1,6 +1,6 @@
 # Concurrent open Shifts with disjoint Dispensers
 
-Status: proposed (2026-12-29).
+Status: accepted, implemented (#869; decided 2026-12-29)
 
 Stations operating 24 hours often run Dispensers on staggered schedules based on
 traffic and fuel mix — for example, DU1 and DU2 on 8-hour rotations

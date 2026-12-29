@@ -101,9 +101,10 @@ _Avoid_: backdated entry, adjustment
 
 **Locked Shift**:
 A closed Shift whose parent Business Day has closed. It can no longer be
-reopened; its Shift Summary is final. Until the day closes, a closed Shift may
-be reopened by an Owner or Manager provided no other Shift is open at the
-station.
+reopened; its Shift Summary is final. An Owner or Manager may reopen a closed
+Shift while its Business Day is open, provided none of its Dispensers,
+Attendants, or Payment Terminals are in another open Shift and no newer
+non-cancelled Shift has used any of its Dispensers (ADR 0014).
 _Avoid_: archived shift, frozen shift
 
 **Backdated Business-Date Assignment**:

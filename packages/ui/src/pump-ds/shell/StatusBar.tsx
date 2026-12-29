@@ -12,7 +12,8 @@ import {
   MenuLabel,
 } from '../menu/index.js';
 import type { BusinessDayOption } from './TopBar.js';
-import { shiftDisplayLabel, type OpenShiftIdentity } from '@pump/shared';
+import type { OpenShiftIdentity } from '@pump/shared';
+import { formatOpenShiftOptionLabel } from '../../utils/formatOpenShiftOptionLabel.js';
 
 /**
  * StatusBar — the app-shell bottom status strip. The ambient app-health line
@@ -296,8 +297,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           <MenuContent side="top" align="end">
             {openShifts.map((shift) => (
               <MenuItem key={shift.id} onSelect={() => onSelectShift(shift.id)}>
-                Shift {shiftDisplayLabel({ ...shift, shiftId: shift.id })}
-                {shift.duCodes?.length ? ` · ${shift.duCodes.join(', ')}` : ''}
+                Shift {formatOpenShiftOptionLabel(shift)}
               </MenuItem>
             ))}
           </MenuContent>

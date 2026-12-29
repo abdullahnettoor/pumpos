@@ -295,12 +295,20 @@ describe.skipIf(!CONNECTION)('concurrent Shifts over HTTP against Postgres', () 
     for (const payload of [
       { staffAssignments: assign(arun, 0, 1, 2) },
       { staffAssignments: assign(bela, 0, 1) },
-      { terminalLinks: links },
+      { terminalLinks: [{ terminalId: sharedTerminal }] },
     ]) {
       const response = await edit(payload.terminalLinks ? shift2.id : shift1.id, payload);
       expect(response.status).toBe(409);
       expect(await response.json()).toMatchObject({ error: { code: 'CONFLICT' } });
     }
+    expect((await status(true)).busyResources).toEqual(beforeConflicts);
+    const wrongDu = await edit(shift1.id, {
+      terminalLinks: [{ terminalId: linkedTerminal, duId: ds[2].id }],
+    });
+    expect(wrongDu.status).toBe(400);
+    expect(await wrongDu.json()).toMatchObject({
+      error: { code: 'VALIDATION_ERROR', details: { terminalId: linkedTerminal, duId: ds[2].id } },
+    });
     expect((await status(true)).busyResources).toEqual(beforeConflicts);
     await accepted(await edit(shift1.id, { staffAssignments: assign(chitra, 0) }));
     let locks = (await status(true)).busyResources;
@@ -320,7 +328,13 @@ describe.skipIf(!CONNECTION)('concurrent Shifts over HTTP against Postgres', () 
     expect([reclaim.status, claim.status].sort()).toEqual([200, 409]);
     if (claim.ok) await accepted(await edit(shift2.id, { terminalLinks: [] }));
     await accepted(
-      await edit(shift1.id, { staffAssignments: assign(arun, 0, 1), terminalLinks: links }),
+      await edit(shift1.id, {
+        staffAssignments: assign(arun, 0, 1),
+        terminalLinks: [
+          { terminalId: sharedTerminal },
+          { terminalId: linkedTerminal, duId: ds[1].id },
+        ],
+      }),
     );
 
     const handover = (

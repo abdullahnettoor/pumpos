@@ -1,5 +1,6 @@
-import { shiftDisplayLabel, type OpenShiftIdentity } from '@pump/shared';
+import type { OpenShiftIdentity } from '@pump/shared';
 import { Button } from '../../pump-ds/index.js';
+import { formatOpenShiftOptionLabel } from '../../utils/formatOpenShiftOptionLabel.js';
 
 export function OpenShiftSwitcher({
   shifts,
@@ -29,8 +30,7 @@ export function OpenShiftSwitcher({
               aria-pressed={shift.id === selectedId}
               onClick={() => onSelect(shift.id)}
             >
-              {shiftDisplayLabel({ ...shift, shiftId: shift.id })}
-              {shift.duCodes?.length ? ` · ${shift.duCodes.join(', ')}` : ''}
+              {formatOpenShiftOptionLabel(shift)}
             </Button>
           ))}
         </div>
