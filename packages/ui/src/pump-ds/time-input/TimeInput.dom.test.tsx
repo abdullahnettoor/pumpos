@@ -133,4 +133,18 @@ describe('TimeInput', () => {
     fireEvent.blur(minute, { relatedTarget: outside });
     expect(onBlur).toHaveBeenCalledTimes(1);
   });
+
+  it('coerces an empty value to 12:00 AM defaults on partial edit', () => {
+    const onChange = vi.fn();
+    render(<TimeInput aria-label="Unset" value="" onChange={onChange} />);
+
+    fireEvent.change(screen.getByLabelText('Unset hour'), { target: { value: '05' } });
+    expect(onChange).toHaveBeenLastCalledWith('05:00');
+
+    fireEvent.change(screen.getByLabelText('Unset minute'), { target: { value: '30' } });
+    expect(onChange).toHaveBeenLastCalledWith('00:30');
+
+    fireEvent.click(screen.getByRole('radio', { name: 'PM' }));
+    expect(onChange).toHaveBeenLastCalledWith('12:00');
+  });
 });

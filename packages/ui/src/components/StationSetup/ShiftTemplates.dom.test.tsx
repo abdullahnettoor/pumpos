@@ -246,4 +246,17 @@ describe('ShiftTemplates — 12h display, edit, and deactivate (#884)', () => {
     await waitFor(() => expect(screen.getByText('Shift template updated.')).toBeDefined());
     expect(screen.queryByText('Shift template deactivated.')).toBeNull();
   });
+
+  it('shows inline validation error when shift name is blank', async () => {
+    renderWithProviders(<ShiftTemplates />);
+
+    fireEvent.click(screen.getByText('Morning Shift'));
+    const drawerTitle = await screen.findByText('Edit shift template');
+    const drawer = drawerTitle.closest('.drawer-container') as HTMLElement;
+    fireEvent.change(within(drawer).getByLabelText(/Shift name/), { target: { value: '   ' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save changes' }));
+
+    expect(await within(drawer).findByText('Shift name is required')).toBeDefined();
+    expect(updateTemplate).not.toHaveBeenCalled();
+  });
 });

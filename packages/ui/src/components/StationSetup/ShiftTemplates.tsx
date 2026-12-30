@@ -1,7 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
+import { Controller } from 'react-hook-form';
 import { useQueryClient } from '@tanstack/react-query';
+import { ShiftTemplate, shiftTemplateFormSchema, type ShiftTemplateFormValues } from '@pump/shared';
 import { CloudShiftTemplateService, type ShiftTemplateBody } from '../../services/cloud.js';
-import { ShiftTemplate } from '@pump/shared';
 import {
   Button,
   ConceptIcon,
@@ -18,6 +19,7 @@ import { Drawer } from '../Drawer.js';
 import { Field, TextInput } from '../primitives/Field.js';
 import { Switch } from '../primitives/Toggle.js';
 import { useToast, withNextStep } from '../primitives/ToastProvider.js';
+import { useZodForm } from '../../forms/useZodForm.js';
 import { useRunTask } from '../../utils/runTask.js';
 import { queryKeys, useInvalidateOperational, useShiftTemplates } from '../../query/hooks.js';
 import { countOf } from '../../utils/ledgerWindow.js';
@@ -74,7 +76,8 @@ export const ShiftTemplates: React.FC<ShiftTemplatesProps> = ({
   const toast = useToast();
   const runTask = useRunTask();
   // One session per opened edit (#537): a new edit never inherits an unsettled key.
-  const sessionRef = useRef<SubmitKeySession | null>(null);
+  // State, not a ref: `onSave` is handed to `form.handleSubmit` during render.
+  const [session, setSession] = useState<SubmitKeySession | null>(null);
   const qc = useQueryClient();
   const invalidateOperational = useInvalidateOperational();
   const templatesQ = useShiftTemplates();
@@ -84,11 +87,15 @@ export const ShiftTemplates: React.FC<ShiftTemplatesProps> = ({
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<ShiftTemplate | null>(null);
 
-  // Form states
-  const [name, setName] = useState('');
-  const [startTime, setStartTime] = useState('06:00');
-  const [endTime, setEndTime] = useState('14:00');
-  const [isActive, setIsActive] = useState(true);
+  const form = useZodForm<ShiftTemplateFormValues>(shiftTemplateFormSchema, {
+    defaultValues: {
+      name: '',
+      startTime: '06:00',
+      endTime: '14:00',
+      isActive: true,
+    },
+  });
+  const { errors } = form.formState;
 
   const loadTemplates = () => qc.invalidateQueries({ queryKey: queryKeys.shiftTemplates() });
 
@@ -101,36 +108,27 @@ export const ShiftTemplates: React.FC<ShiftTemplatesProps> = ({
   const closeDrawer = () => {
     setIsFormOpen(false);
     setEditingTemplate(null);
-    sessionRef.current = null;
+    setSession(null);
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const onSave = async (values: ShiftTemplateFormValues) => {
     if (!canManage || saving) return;
-    const trimmedName = name.trim();
-    if (!trimmedName) {
-      toast.error(withNextStep('Shift name is required.', 'Enter a name and save again.'));
-      return;
-    }
     const isEdit = editingTemplate !== null;
     try {
       setSaving(true);
       const body: ShiftTemplateBody = {
-        name: trimmedName,
-        startTime,
-        endTime,
-        isActive: isEdit ? isActive : true,
+        name: values.name,
+        startTime: values.startTime,
+        endTime: values.endTime,
+        isActive: isEdit ? values.isActive : true,
       };
       const scope = isEdit
         ? `setup:shift-templates:${editingTemplate.id}`
         : 'setup:shift-templates:new';
-      await sendKeyed(
-        sessionRef.current ?? officeSubmitKeys.session(scope),
-        body,
-        (idempotencyKey) =>
-          isEdit
-            ? templateService.updateTemplate(editingTemplate.id, body, { idempotencyKey })
-            : templateService.createTemplate(body, { idempotencyKey }),
+      await sendKeyed(session ?? officeSubmitKeys.session(scope), body, (idempotencyKey) =>
+        isEdit
+          ? templateService.updateTemplate(editingTemplate.id, body, { idempotencyKey })
+          : templateService.createTemplate(body, { idempotencyKey }),
       );
       closeDrawer();
       refreshAfterMutation();
@@ -180,40 +178,40 @@ export const ShiftTemplates: React.FC<ShiftTemplatesProps> = ({
     }
   };
 
-  const resetForm = () => {
-    setEditingTemplate(null);
-    setName(`Shift ${templates.length + 1}`);
-    setIsActive(true);
-    if (templates.length === 0) {
-      setStartTime('06:00');
-      setEndTime('14:00');
-    } else if (templates.length === 1) {
-      setStartTime('14:00');
-      setEndTime('22:00');
-    } else if (templates.length === 2) {
-      setStartTime('22:00');
-      setEndTime('06:00');
-    } else {
-      setStartTime('08:00');
-      setEndTime('16:00');
-    }
+  const defaultCreateValues = (): ShiftTemplateFormValues => {
+    const times =
+      templates.length === 0
+        ? { startTime: '06:00', endTime: '14:00' }
+        : templates.length === 1
+          ? { startTime: '14:00', endTime: '22:00' }
+          : templates.length === 2
+            ? { startTime: '22:00', endTime: '06:00' }
+            : { startTime: '08:00', endTime: '16:00' };
+    return {
+      name: `Shift ${templates.length + 1}`,
+      ...times,
+      isActive: true,
+    };
   };
 
   const openCreate = () => {
     if (!canManage) return;
-    resetForm();
-    sessionRef.current = officeSubmitKeys.session('setup:shift-templates:new');
+    setEditingTemplate(null);
+    form.reset(defaultCreateValues());
+    setSession(officeSubmitKeys.session('setup:shift-templates:new'));
     setIsFormOpen(true);
   };
 
   const openEdit = (template: ShiftTemplate) => {
     if (!canManage) return;
     setEditingTemplate(template);
-    setName(template.name);
-    setStartTime(template.startTime);
-    setEndTime(template.endTime);
-    setIsActive(template.isActive);
-    sessionRef.current = officeSubmitKeys.session(`setup:shift-templates:${template.id}`);
+    form.reset({
+      name: template.name,
+      startTime: template.startTime,
+      endTime: template.endTime,
+      isActive: template.isActive,
+    });
+    setSession(officeSubmitKeys.session(`setup:shift-templates:${template.id}`));
     setIsFormOpen(true);
   };
 
@@ -280,47 +278,84 @@ export const ShiftTemplates: React.FC<ShiftTemplatesProps> = ({
         onClose={closeDrawer}
         title={isEditing ? 'Edit shift template' : 'Add shift template'}
       >
-        <Form onSubmit={handleSave} className="flex flex-col">
-          <Field label="Shift name" htmlFor="shift-template-name" required>
+        <Form onSubmit={form.handleSubmit(onSave)} noValidate className="flex flex-col">
+          <Field
+            label="Shift name"
+            htmlFor="shift-template-name"
+            error={errors.name?.message}
+            required
+          >
             <TextInput
               id="shift-template-name"
               type="text"
               placeholder="e.g. Morning Shift"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
+              invalid={Boolean(errors.name)}
               disabled={saving}
-              required
+              {...form.register('name')}
             />
           </Field>
-          <Field label="Start time" htmlFor="shift-template-start" required>
-            <TimeInput
-              id="shift-template-start"
-              aria-label="Start time"
-              value={startTime}
-              onChange={setStartTime}
-              disabled={saving}
-              required
+          <Field
+            label="Start time"
+            htmlFor="shift-template-start"
+            error={errors.startTime?.message}
+            required
+          >
+            <Controller
+              control={form.control}
+              name="startTime"
+              render={({ field }) => (
+                <TimeInput
+                  id="shift-template-start"
+                  aria-label="Start time"
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  invalid={Boolean(errors.startTime)}
+                  disabled={saving}
+                  required
+                />
+              )}
             />
           </Field>
-          <Field label="End time" htmlFor="shift-template-end" required>
-            <TimeInput
-              id="shift-template-end"
-              aria-label="End time"
-              value={endTime}
-              onChange={setEndTime}
-              disabled={saving}
-              required
+          <Field
+            label="End time"
+            htmlFor="shift-template-end"
+            error={errors.endTime?.message}
+            required
+          >
+            <Controller
+              control={form.control}
+              name="endTime"
+              render={({ field }) => (
+                <TimeInput
+                  id="shift-template-end"
+                  aria-label="End time"
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  invalid={Boolean(errors.endTime)}
+                  disabled={saving}
+                  required
+                />
+              )}
             />
           </Field>
           {isEditing && (
             <div className="mb-4 rounded-input border border-border-soft bg-surface-alt p-3">
-              <Switch
-                id="shift-template-active"
-                label="Active"
-                description="Deactivating hides this template from Open Shift while keeping historical shifts and reports intact."
-                checked={isActive}
-                disabled={saving}
-                onChange={(e) => setIsActive(e.target.checked)}
+              <Controller
+                control={form.control}
+                name="isActive"
+                render={({ field }) => (
+                  <Switch
+                    id="shift-template-active"
+                    label="Active"
+                    description="Deactivating hides this template from Open Shift while keeping historical shifts and reports intact."
+                    checked={field.value}
+                    disabled={saving}
+                    onBlur={field.onBlur}
+                    onChange={(e) => field.onChange(e.target.checked)}
+                  />
+                )}
               />
             </div>
           )}

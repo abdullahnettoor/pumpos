@@ -251,6 +251,32 @@ describe('PUT /setup/shift-templates/:id', () => {
     });
     expect(fake.getTxCount()).toBe(0);
   });
+
+  it('accepts non-RFC4122 GUIDs used in fixtures and validates JSON body at the edge', async () => {
+    const fixtureId = '00000000-0000-0000-0000-00000000e110';
+    const fake = makeTemplateDb({ initial: [{ ...seedTemplate(), id: fixtureId }] });
+    const app = makeApp(fake.db);
+
+    const badBody = await app.request(`/setup/shift-templates/${fixtureId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ startTime: '25:99' }),
+    });
+
+    expect(badBody.status).toBe(400);
+    expect(await badBody.json()).toMatchObject({
+      success: false,
+      error: { code: 'VALIDATION_ERROR' },
+    });
+    expect(fake.getTxCount()).toBe(0);
+
+    const okRes = await app.request(`/setup/shift-templates/${fixtureId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Fixture Shift' }),
+    });
+    expect(okRes.status).toBe(200);
+  });
 });
 
 describe('DELETE /setup/shift-templates/:id', () => {

@@ -62,6 +62,9 @@ const updateSchema = z.object({
   endTime: z.string().regex(timeRe).optional(),
   isActive: z.boolean().optional(),
 });
+const deleteSchema = z.object({
+  id: z.string().min(1),
+});
 
 export interface ShiftTemplateDeps {
   repository: ShiftTemplateRepository;
@@ -180,9 +183,14 @@ export class UpdateShiftTemplate implements UseCase<UpdateShiftTemplateCommand, 
 export class DeleteShiftTemplate implements UseCase<{ id: string }, ShiftTemplate> {
   constructor(private readonly deps: ShiftTemplateDeps) {}
   async execute(input: { id: string }, ctx: ExecutionContext): Promise<Result<ShiftTemplate>> {
-    const existing = await this.deps.repository.findByIdForUpdate(input.id, ctx.organizationId);
+    const p = deleteSchema.safeParse(input);
+    if (!p.success)
+      return err(
+        validationError('Invalid DeleteShiftTemplate command', { issues: p.error.flatten() }),
+      );
+    const existing = await this.deps.repository.findByIdForUpdate(p.data.id, ctx.organizationId);
     if (!existing || existing.organizationId !== ctx.organizationId)
-      return err(notFoundError('ShiftTemplate', input.id));
+      return err(notFoundError('ShiftTemplate', p.data.id));
     if (await this.deps.repository.isReferencedByShifts(existing.id, ctx.organizationId)) {
       return err(
         conflictError(

@@ -24,6 +24,7 @@ import {
   TANK_LEVEL_SETTINGS_KEY,
   tankLevelsChanged,
   tankRulesSettingsSchema,
+  updateShiftTemplateSchema,
   userSchema,
   userUpdateSchema,
 } from '@pump/shared';
@@ -1502,7 +1503,8 @@ stationSetupRouter.delete(
 stationSetupRouter.put(
   '/shift-templates/:id',
   writePolicyGuard('PUT /setup/shift-templates/:id'),
-  validateParams(z.object({ id: z.string().uuid() })),
+  validateParams(z.object({ id: z.string().guid() })),
+  validateJson(updateShiftTemplateSchema),
   async (c) => {
     const user = c.var.user;
     const id = c.req.param('id');
@@ -1515,7 +1517,7 @@ stationSetupRouter.put(
         403,
       );
     }
-    const body = await c.req.json().catch(() => ({}));
+    const body = c.req.valid('json');
     const result = await runInTransaction(c.var.db, (tx, events) =>
       new UpdateShiftTemplate({
         repository: new DrizzleShiftTemplateRepository(tx),
@@ -1534,7 +1536,7 @@ function isForeignKeyViolation(error: unknown): boolean {
 stationSetupRouter.delete(
   '/shift-templates/:id',
   writePolicyGuard('DELETE /setup/shift-templates/:id'),
-  validateParams(z.object({ id: z.string().uuid() })),
+  validateParams(z.object({ id: z.string().guid() })),
   async (c) => {
     const user = c.var.user;
     const id = c.req.param('id');
