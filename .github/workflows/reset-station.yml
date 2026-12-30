@@ -1,0 +1,98 @@
+name: Reset station transactional data
+
+# Wipe transactional & operational data for a single station while preserving
+# infrastructure, products, latest fuel prices, customers, suppliers, and
+# financial accounts.
+#
+# Manual only: Actions -> "Reset station transactional data" -> Run workflow.
+# Always run with dry_run=true first and inspect the Step Summary before
+# re-running with dry_run=false.
+#
+# Uses the same repo secrets as migrate.yml:
+#   DEV_DIRECT_DATABASE_URL
+#   PROD_DIRECT_DATABASE_URL
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Target database
+        required: true
+        type: choice
+        options:
+          - dev
+          - prod
+      station_id:
+        description: Station UUID to reset
+        required: true
+        type: string
+      confirm_station_code:
+        description: Exact station code (e.g. STN-01) to confirm the target station
+        required: true
+        type: string
+      dry_run:
+        description: Preview row counts without modifying any data
+        type: boolean
+        default: true
+      reset_document_sequences:
+        description: Reset org document_sequences counters to 0 (trial/demo only, never after real GST invoices)
+        type: boolean
+        default: false
+      reset_opening_balances:
+        description: Zero nozzles.current_reading, customers.prepaid_balance, and financial_accounts.opening_balance
+        type: boolean
+        default: true
+
+concurrency:
+  group: reset-station-${{ inputs.target }}-${{ inputs.station_id }}
+  cancel-in-progress: false
+
+jobs:
+  reset-dev:
+    name: Reset station (dev)
+    if: ${{ inputs.target == 'dev' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build @pump/db
+        run: npx tsc -b packages/db
+      - name: Reset station transactional data
+        working-directory: packages/db
+        env:
+          DIRECT_DATABASE_URL: ${{ secrets.DEV_DIRECT_DATABASE_URL }}
+          STATION_ID: ${{ inputs.station_id }}
+          CONFIRM_STATION_CODE: ${{ inputs.confirm_station_code }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          RESET_DOCUMENT_SEQUENCES: ${{ inputs.reset_document_sequences }}
+          RESET_OPENING_BALANCES: ${{ inputs.reset_opening_balances }}
+        run: npm run db:reset-station
+
+  reset-prod:
+    name: Reset station (prod)
+    if: ${{ inputs.target == 'prod' }}
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build @pump/db
+        run: npx tsc -b packages/db
+      - name: Reset station transactional data
+        working-directory: packages/db
+        env:
+          DIRECT_DATABASE_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}
+          STATION_ID: ${{ inputs.station_id }}
+          CONFIRM_STATION_CODE: ${{ inputs.confirm_station_code }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          RESET_DOCUMENT_SEQUENCES: ${{ inputs.reset_document_sequences }}
+          RESET_OPENING_BALANCES: ${{ inputs.reset_opening_balances }}
+        run: npm run db:reset-station
