@@ -27,7 +27,7 @@ import {
 } from '../../../pump-ds/index.js';
 import { Banner } from '../../primitives/Banner.js';
 import { InfoTip } from '../../primitives/InfoTip.js';
-import { useDecantations, useInventoryStatus } from '../../../query/hooks.js';
+import { useDecantations, useInventoryStatus, useLinkablePurchases } from '../../../query/hooks.js';
 import { DecantationDrawer } from './DecantationDrawer.js';
 import { LinkPurchaseDrawer } from './LinkPurchaseDrawer.js';
 import { decantationTotal, toDecantationRow, type DecantationRow } from './decantationRows.js';
@@ -143,18 +143,63 @@ export const DecantationsTab: React.FC<DecantationsTabProps> = ({ station, userR
   const tanksQ = useInventoryStatus(stationId);
   const [range, setRange] = useState<DateRange>(() => computeRange('this-month', clock));
   const [filter, setFilter] = useState<Filter>('all');
-  const [drawer, setDrawer] = useState<{ decantation: DecantationView | null } | null>(null);
+  const [drawer, setDrawer] = useState<{
+    decantation: DecantationView | null;
+    initialLinks?: Record<string, string>;
+  } | null>(null);
   const [linking, setLinking] = useState<DecantationView | null>(null);
 
-  const names = useMemo(() => {
+  const { names, fuelProducts } = useMemo(() => {
     const tanks: Record<string, string> = {};
     const products: Record<string, string> = {};
+    const seen = new Map<string, string>();
     for (const t of tanksQ.data ?? []) {
+      const productName = t.productName ?? t.productCode ?? 'Fuel';
       tanks[t.id] = t.name;
-      products[t.productId] = t.productName ?? t.productCode ?? 'Fuel';
+      products[t.productId] = productName;
+      if (!seen.has(t.productId)) seen.set(t.productId, productName);
     }
-    return { tanks, products };
+    return {
+      names: { tanks, products },
+      fuelProducts: [...seen].map(([id, name]) => ({ id, name })),
+    };
   }, [tanksQ.data]);
+
+  const purchaseQs = useLinkablePurchases(
+    stationId,
+    fuelProducts.map((p) => p.id),
+  );
+  const awaitingQueries = useMemo(() => [tanksQ, ...purchaseQs], [tanksQ, purchaseQs]);
+  const awaitingHasError = awaitingQueries.some((q) => q.isError);
+  const awaitingLoading = awaitingQueries.some((q) => q.isPending && q.fetchStatus !== 'idle');
+  const awaitingPurchases = useMemo(() => {
+    const items: Array<{
+      purchaseId: string;
+      productId: string;
+      productName: string;
+      label: string;
+      supplierName: string | null;
+      entryDate: string;
+      invoiceQty: number;
+      invoiceDensity: number | null;
+    }> = [];
+    fuelProducts.forEach((product, idx) => {
+      for (const p of purchaseQs[idx]?.data ?? []) {
+        if (!p.awaitingDecantation) continue;
+        items.push({
+          purchaseId: p.purchaseId,
+          productId: product.id,
+          productName: product.name,
+          label: p.invoiceNumber || p.documentNumber,
+          supplierName: p.supplierName ?? null,
+          entryDate: p.entryDate,
+          invoiceQty: p.invoiceQty,
+          invoiceDensity: p.invoiceDensity ?? null,
+        });
+      }
+    });
+    return items.sort((a, b) => b.entryDate.localeCompare(a.entryDate));
+  }, [fuelProducts, purchaseQs]);
 
   const all = useMemo(
     () =>
@@ -360,6 +405,74 @@ export const DecantationsTab: React.FC<DecantationsTabProps> = ({ station, userR
             chamber not emptied.
           </Banner>
         )}
+        {(awaitingHasError || awaitingLoading || awaitingPurchases.length > 0) && (
+          <section className="flex flex-col gap-2" aria-label="Awaiting decantation">
+            <SectionHeader
+              title="Awaiting decantation"
+              subtitle={
+                awaitingPurchases.length > 0
+                  ? countOf(awaitingPurchases.length, 'invoice', 'invoices')
+                  : undefined
+              }
+            />
+            <DataSection
+              title="awaiting fuel purchases"
+              query={awaitingQueries}
+              shape="cards"
+              placeholderHeight={96}
+              isEmpty={awaitingPurchases.length === 0}
+            >
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {awaitingPurchases.map((p) => (
+                  <div
+                    key={`${p.purchaseId}-${p.productId}`}
+                    className="flex flex-col justify-between gap-2 rounded-card border border-border-soft bg-surface p-3"
+                  >
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[13px] font-semibold text-ink">
+                            {p.productName}
+                          </span>
+                          <span className="font-mono text-[12px] text-ink-muted">{p.label}</span>
+                        </div>
+                        <span className="whitespace-nowrap font-mono text-[13px] font-medium tabular-nums text-ink">
+                          {formatQuantity(p.invoiceQty, 'L')}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[12px] text-ink-muted">
+                        <span className="truncate">
+                          {p.supplierName ?? '—'} · {formatDate(p.entryDate)}
+                        </span>
+                        {p.invoiceDensity != null && (
+                          <span className="whitespace-nowrap font-mono tabular-nums">
+                            {formatDensity(p.invoiceDensity)} kg/m³
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <StatusChip status="awaiting-decantation" size="md" />
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        leftIcon={<Icon name="truck" size="xs" />}
+                        onClick={() =>
+                          setDrawer({
+                            decantation: null,
+                            initialLinks: { [p.productId]: p.purchaseId },
+                          })
+                        }
+                      >
+                        Start decantation
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </DataSection>
+          </section>
+        )}
         <section className="flex flex-col gap-2">
           <SectionHeader
             title="Decantations"
@@ -445,6 +558,7 @@ export const DecantationsTab: React.FC<DecantationsTabProps> = ({ station, userR
         onClose={() => setDrawer(null)}
         station={station}
         decantation={drawer?.decantation ?? null}
+        initialLinks={drawer?.initialLinks}
       />
       <LinkPurchaseDrawer
         stationId={stationId}

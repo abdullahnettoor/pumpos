@@ -479,13 +479,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
       }
       setStaffAssignments(seedStaffAssignments(idleDispensers));
       setSkippedDuIds(new Set());
-      if (statusData.terminals) {
-        setTerminalAssignments(
-          statusData.terminals
-            .filter((t: { id: string }) => !busyResources?.terminalIds[t.id])
-            .map((t: { id: string }) => ({ terminalId: t.id, duId: '' })),
-        );
-      }
+      setTerminalAssignments([]);
     }
     if (statusData.nozzles && !openFormVisible) {
       setInitialReadings(
@@ -615,14 +609,28 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   };
 
   const handleTerminalAssignmentChange = (terminalId: string, duId: string) => {
+    if (!duId) {
+      setTerminalAssignments((prev) => prev.filter((t) => t.terminalId !== terminalId));
+      return;
+    }
     setTerminalAssignments((prev) => [
       ...prev.filter((t) => t.terminalId !== terminalId),
       { terminalId, duId },
     ]);
   };
   const handleToggleTerminal = (terminalId: string, included: boolean) => {
-    if (included) handleTerminalAssignmentChange(terminalId, '');
-    else setTerminalAssignments((prev) => prev.filter((t) => t.terminalId !== terminalId));
+    handleToggleAllSharedTerminals([terminalId], included);
+  };
+  const handleToggleAllSharedTerminals = (terminalIds: string[], included: boolean) => {
+    const target = new Set(terminalIds);
+    if (included) {
+      setTerminalAssignments((prev) => [
+        ...prev.filter((t) => !target.has(t.terminalId)),
+        ...terminalIds.map((terminalId) => ({ terminalId, duId: '' })),
+      ]);
+    } else {
+      setTerminalAssignments((prev) => prev.filter((t) => !target.has(t.terminalId)));
+    }
   };
 
   const handleInitialReadingChange = (nozzleId: string, openingReading: number) => {
@@ -702,18 +710,12 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
       new Set(dispensersList.filter((du) => !assignedSnapshotDuIds.has(du.id)).map((du) => du.id)),
     );
 
-    const termById = new Map(snapshot.terminalLinks.map((l) => [l.terminalId, l.duId ?? '']));
-    const terminalsList = (data?.terminals ?? []) as Array<{ id: string }>;
-    const mergedTerminals = terminalsList.map((t) => ({
-      terminalId: t.id,
-      duId: termById.get(t.id) ?? '',
-    }));
-    for (const link of snapshot.terminalLinks) {
-      if (!mergedTerminals.some((t) => t.terminalId === link.terminalId)) {
-        mergedTerminals.push({ terminalId: link.terminalId, duId: link.duId ?? '' });
-      }
-    }
-    setTerminalAssignments(mergedTerminals);
+    setTerminalAssignments(
+      snapshot.terminalLinks.map((link) => ({
+        terminalId: link.terminalId,
+        duId: link.duId ?? '',
+      })),
+    );
 
     setSelectedSubTab('today');
     setOpenFormVisible(true);
@@ -1200,6 +1202,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
                     terminalAssignments={terminalAssignments}
                     onTerminalAssignmentChange={handleTerminalAssignmentChange}
                     onToggleTerminal={handleToggleTerminal}
+                    onToggleAllSharedTerminals={handleToggleAllSharedTerminals}
                     selectedTemplateId={selectedTemplateId}
                     businessDate={businessDate}
                     currentBusinessDate={currentBusinessDate}

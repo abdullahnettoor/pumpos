@@ -411,16 +411,18 @@ describe('concurrent Shifts', () => {
         }) as HTMLOptionElement
       ).disabled,
     ).toBe(true);
-    expect(
-      (
-        screen.getByRole('option', {
-          name: 'Shared POS — In Shift 20261014-1',
-        }) as HTMLOptionElement
-      ).disabled,
-    ).toBe(true);
+    // Busy POS terminals are omitted from the dropdown and summarized in Shift-wide POS.
+    expect(screen.queryByRole('option', { name: /Shared POS/ })).toBeNull();
+    expect(screen.getByText('1 POS · Shift 20261014-1')).toBeTruthy();
     expect(
       (screen.getByRole('switch', { name: 'Running this shift' }) as HTMLInputElement).checked,
     ).toBe(true);
+    // Idle shift-wide POS terminals default to off until explicitly selected.
+    const pos2Pill = screen.getByRole('button', { name: /Idle POS/ });
+    expect(pos2Pill.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(pos2Pill);
+    expect(pos2Pill.getAttribute('aria-pressed')).toBe('true');
+
     fireEvent.change(attendant, { target: { value: 'u2' } });
     fireEvent.click(screen.getByRole('button', { name: /Start shift operations/ }));
     await waitFor(() =>
