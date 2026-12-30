@@ -3,6 +3,7 @@ import { cn } from '../../pump-ds/lib/cn.js';
 import { Controller } from 'react-hook-form';
 import { Info, Play } from 'lucide-react';
 import { Panel, Button, Chip, DatePickerButton, Form, SectionHeader } from '../../pump-ds/index.js';
+import { ShiftWidePosPanel, terminalLabel } from './ShiftWidePosPanel.js';
 import { Field, Select, NumberInput } from '../primitives/Field.js';
 import { InfoTip } from '../primitives/InfoTip.js';
 import { Switch } from '../primitives/Toggle.js';
@@ -53,6 +54,7 @@ interface OpenShiftFormProps {
   terminalAssignments: { terminalId: string; duId: string }[];
   onTerminalAssignmentChange: (terminalId: string, duId: string) => void;
   onToggleTerminal?: (terminalId: string, included: boolean) => void;
+  onToggleAllSharedTerminals?: (terminalIds: string[], included: boolean) => void;
   selectedTemplateId: string;
   businessDate: string;
   currentBusinessDate: string;
@@ -110,14 +112,6 @@ interface StaffOption {
   role?: string | null;
 }
 
-/** "POS A (Card + UPI)" — the rails matter when deciding which pump it belongs to. */
-function terminalLabel(term: TerminalOption): string {
-  const rails = [term.supportsCard ? 'Card' : null, term.supportsUpi ? 'UPI' : null]
-    .filter(Boolean)
-    .join(' + ');
-  return `${term.label}${rails ? ` (${rails})` : ''}`;
-}
-
 /**
  * One dispenser unit's assignment: the attendant accountable for it this
  * shift, and the POS terminals that sit with them.
@@ -163,15 +157,17 @@ const DispenserAssignmentCard: React.FC<{
   onTerminalAssignmentChange,
 }) => {
   const floatWarning = openingFloatWarning(openingFloat, previousFloat);
-  const label = `Dispenser ${dispenserLabel({ duCode: du.code, duName: du.name })}`;
+  const label = dispenserLabel({ duCode: du.code, duName: du.name }) ?? du.code ?? du.name ?? '';
   const duIdOf = (terminalId: string) =>
     terminalAssignments.find((t) => t.terminalId === terminalId)?.duId ?? '';
   const mine = terminals.filter(
     (term) => duIdOf(term.id) === du.id && !busyResources?.terminalIds[term.id],
   );
   const attachable = terminals.filter(
-    (term) => duIdOf(term.id) !== du.id || !!busyResources?.terminalIds[term.id],
+    (term) => duIdOf(term.id) !== du.id && !busyResources?.terminalIds[term.id],
   );
+  const hasBusyPos = terminals.some((term) => !!busyResources?.terminalIds[term.id]);
+  const noAttachablePos = attachable.length === 0;
   const nameOfDu = (duId: string) => {
     const other = dispensers.find((d) => d.id === duId);
     return other ? dispenserLabel({ duCode: other.code, duName: other.name }) : null;
@@ -272,26 +268,28 @@ const DispenserAssignmentCard: React.FC<{
                 <Select
                   id={`attach-pos-${du.id}`}
                   value=""
+                  disabled={noAttachablePos}
                   onChange={(e) => {
                     if (e.target.value) onTerminalAssignmentChange(e.target.value, du.id);
                   }}
                 >
                   <option value="">
-                    {mine.length > 0 ? '— Attach another POS —' : '— No POS attached —'}
+                    {noAttachablePos
+                      ? mine.length === 0 && hasBusyPos
+                        ? 'All POS in use by another shift'
+                        : 'No other POS available'
+                      : mine.length > 0
+                        ? '— Attach another POS —'
+                        : '— No POS attached —'}
                   </option>
                   {attachable.map((term) => {
                     // A POS already on another pump is offered, but never silently:
                     // moving it is one step, and the option says where it is now.
-                    const owner = busyResources?.terminalIds[term.id];
                     const heldBy = nameOfDu(duIdOf(term.id));
                     return (
-                      <option key={term.id} value={term.id} disabled={!!owner}>
+                      <option key={term.id} value={term.id}>
                         {terminalLabel(term)}
-                        {owner
-                          ? ` — In Shift ${owner.shiftLabel}`
-                          : heldBy
-                            ? ` — on ${heldBy}`
-                            : ''}
+                        {heldBy ? ` — on ${heldBy}` : ''}
                       </option>
                     );
                   })}
@@ -324,6 +322,7 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
   terminalAssignments,
   onTerminalAssignmentChange,
   onToggleTerminal,
+  onToggleAllSharedTerminals,
   selectedTemplateId,
   businessDate,
   currentBusinessDate,
@@ -383,7 +382,6 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
   const allIdleRunning =
     idleDispensers.length > 0 && activeDispensers.length === idleDispensers.length;
   const allDispensersOff = activeDispensers.length === 0;
-  const isPartialShift = activeDispensers.length < (dispensers?.length ?? 0);
   const unattendedDispensers = useMemo(
     () =>
       activeDispensers.filter((du: DispenserOption) => {
@@ -757,43 +755,13 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
           </section>
         )}
 
-        {sharedTerminals.length > 0 && (
-          <Panel
-            title="Shift-wide POS"
-            titleAddon={
-              <InfoTip label="About shift-wide POS" placement="bottom">
-                Not tied to a pump. Any attendant can declare these at handover — attach one to a
-                dispenser above if only that pump uses it.
-              </InfoTip>
-            }
-            role="group"
-            aria-label="Shift-wide POS"
-          >
-            <div className="flex flex-wrap gap-1.5">
-              {sharedTerminals.map((term: TerminalOption) => {
-                const owner = busyResources?.terminalIds[term.id];
-                const included = terminalAssignments.some((t) => t.terminalId === term.id);
-                if (!owner && onToggleTerminal && (isPartialShift || !included)) {
-                  return (
-                    <Switch
-                      key={term.id}
-                      id={`use-terminal-${term.id}`}
-                      checked={included}
-                      label={`Use ${terminalLabel(term)}`}
-                      onChange={(event) => onToggleTerminal(term.id, event.target.checked)}
-                    />
-                  );
-                }
-                return (
-                  <Chip key={term.id} size="sm" tone="neutral" variant="soft">
-                    {terminalLabel(term)}
-                    {owner ? ` — In Shift ${owner.shiftLabel}` : ''}
-                  </Chip>
-                );
-              })}
-            </div>
-          </Panel>
-        )}
+        <ShiftWidePosPanel
+          terminals={sharedTerminals}
+          terminalAssignments={terminalAssignments}
+          busyResources={busyResources}
+          onToggleTerminal={onToggleTerminal}
+          onToggleAllSharedTerminals={onToggleAllSharedTerminals}
+        />
 
         {changesDuringShift.length > 0 && (
           <Banner severity="warning">

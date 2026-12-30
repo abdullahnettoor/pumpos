@@ -50,6 +50,11 @@ const visit = (over: Partial<DecantationView>): DecantationView => ({
 });
 
 let decantations: DecantationView[] = [];
+let linkableByProduct: Record<string, Array<Record<string, unknown>>> = {};
+let linkableError: Error | null = null;
+let tanksError: Error | null = null;
+const refetchLinkable = vi.fn();
+const refetchTanks = vi.fn();
 vi.mock('../../../query/hooks.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useDecantations: () => ({
@@ -59,13 +64,37 @@ vi.mock('../../../query/hooks.js', async (importOriginal) => ({
     fetchStatus: 'idle',
     error: null,
   }),
-  useInventoryStatus: () => ({ data: tanks }),
-  useLinkablePurchases: () => [],
+  useInventoryStatus: () => ({
+    data: tanksError ? undefined : tanks,
+    isPending: false,
+    isError: !!tanksError,
+    fetchStatus: 'idle' as const,
+    error: tanksError,
+    refetch: refetchTanks,
+  }),
+  useLinkablePurchases: (_stationId: string | null, productIds: string[]) =>
+    productIds.map((id) => ({
+      data: linkableError ? undefined : (linkableByProduct[id] ?? []),
+      isPending: false,
+      isError: !!linkableError,
+      fetchStatus: 'idle' as const,
+      error: linkableError,
+      refetch: refetchLinkable,
+    })),
   useInvalidateOperational: () => async () => {},
 }));
 vi.mock('./DecantationDrawer.js', () => ({
-  DecantationDrawer: (p: { isOpen: boolean; decantation?: DecantationView | null }) =>
-    p.isOpen ? <div data-testid="drawer">{p.decantation?.documentNumber ?? 'new'}</div> : null,
+  DecantationDrawer: (p: {
+    isOpen: boolean;
+    decantation?: DecantationView | null;
+    initialLinks?: Record<string, string>;
+  }) =>
+    p.isOpen ? (
+      <div data-testid="drawer">
+        {p.decantation?.documentNumber ??
+          (p.initialLinks ? `new:${JSON.stringify(p.initialLinks)}` : 'new')}
+      </div>
+    ) : null,
 }));
 vi.mock('./LinkPurchaseDrawer.js', () => ({
   LinkPurchaseDrawer: (p: { decantation: DecantationView | null }) =>
@@ -78,6 +107,11 @@ const open = (role: 'Owner' | 'Manager' = 'Owner') =>
   renderWithProviders(<DecantationsTab station={station} userRole={role} />);
 
 beforeEach(() => {
+  linkableByProduct = {};
+  linkableError = null;
+  tanksError = null;
+  refetchLinkable.mockClear();
+  refetchTanks.mockClear();
   decantations = [
     visit({
       id: 'a',
@@ -221,5 +255,47 @@ describe('DecantationsTab', () => {
     fireEvent.click(screen.getByRole('button', { name: /Link purchase.*MS/ }));
     expect(screen.getByTestId('link-drawer').textContent).toBe('DEC-A');
     expect(screen.queryByTestId('drawer')).toBeNull();
+  });
+
+  it('shows awaiting fuel purchases on the page and starts a pre-linked decantation', () => {
+    linkableByProduct = {
+      'p-ms': [
+        {
+          purchaseId: 'pur-petrol-1',
+          documentNumber: 'PUR-001',
+          invoiceNumber: '7030768495',
+          entryDate: '2026-12-21',
+          supplierName: 'Nayara Energy Ltd',
+          invoiceQty: 14000,
+          invoiceDensity: 741.1,
+          awaitingDecantation: true,
+          linkedDecantationCount: 0,
+        },
+      ],
+    };
+    open();
+    const awaiting = screen.getByRole('region', { name: 'Awaiting decantation' });
+    expect(within(awaiting).getByText('7030768495')).toBeTruthy();
+    expect(within(awaiting).getByText('14,000.00 L')).toBeTruthy();
+    fireEvent.click(within(awaiting).getByRole('button', { name: /Start decantation/ }));
+    expect(screen.getByTestId('drawer').textContent).toBe('new:{"p-ms":"pur-petrol-1"}');
+  });
+
+  it('surfaces a failed awaiting-purchases query with Retry instead of hiding the section', () => {
+    linkableError = new Error('network down');
+    open();
+    const awaiting = screen.getByRole('region', { name: 'Awaiting decantation' });
+    expect(within(awaiting).getByText(/Couldn't load awaiting fuel purchases/i)).toBeTruthy();
+    fireEvent.click(within(awaiting).getByRole('button', { name: 'Retry' }));
+    expect(refetchLinkable).toHaveBeenCalled();
+  });
+
+  it('surfaces a failed tanks query in the awaiting section instead of hiding it', () => {
+    tanksError = new Error('tanks failed');
+    open();
+    const awaiting = screen.getByRole('region', { name: 'Awaiting decantation' });
+    expect(within(awaiting).getByText(/Couldn't load awaiting fuel purchases/i)).toBeTruthy();
+    fireEvent.click(within(awaiting).getByRole('button', { name: 'Retry' }));
+    expect(refetchTanks).toHaveBeenCalled();
   });
 });

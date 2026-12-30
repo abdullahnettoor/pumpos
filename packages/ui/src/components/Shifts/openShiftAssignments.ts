@@ -52,8 +52,9 @@ export function buildOpenShiftAssignments(
 }
 
 /**
- * Clear a dispenser's attendant/float and detach its POS terminals back to
- * shift-wide when it is toggled "Off this shift" (#848).
+ * Clear a dispenser's attendant/float and detach its POS terminals when it is
+ * toggled "Off this shift" (#848). Detached terminals are removed rather than
+ * promoted to shift-wide so they stay off by default unless explicitly opted in.
  */
 export function clearDuFromSetup<
   TAssign extends { duId: string; userId: string; openingFloat: number },
@@ -67,6 +68,6 @@ export function clearDuFromSetup<
     assignments: assignments.map((a) =>
       a.duId === duId ? { ...a, userId: '', openingFloat: 0 } : a,
     ),
-    terminalLinks: terminalLinks.map((t) => (t.duId === duId ? { ...t, duId: '' } : t)),
+    terminalLinks: terminalLinks.filter((t) => t.duId !== duId),
   };
 }

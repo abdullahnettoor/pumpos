@@ -43,6 +43,8 @@ export interface DecantationDrawerProps {
   station: { id: string; settings?: unknown } | null;
   /** Edit this Decantation (draft / pending). Omit for a new one. */
   decantation?: DecantationView | null;
+  /** Pre-linked Fuel Purchases (productId → purchaseId) when starting from an awaiting invoice. */
+  initialLinks?: Record<string, string>;
 }
 
 const STEP_TITLES = [
@@ -86,6 +88,7 @@ const DecantationForm: React.FC<Omit<DecantationDrawerProps, 'isOpen'>> = ({
   onClose,
   station,
   decantation,
+  initialLinks,
 }) => {
   const stationId = station?.id ?? null;
   const stationSettings = station?.settings as { timezone?: string } | undefined;
@@ -136,7 +139,10 @@ const DecantationForm: React.FC<Omit<DecantationDrawerProps, 'isOpen'>> = ({
   const form = useZodForm<DecantationFormValues>(decantationFormSchema, {
     defaultValues: decantation
       ? decantationToFormValues(decantation, timeZone)
-      : emptyDecantationForm(resolveEntryDate({ timeZone })),
+      : {
+          ...emptyDecantationForm(resolveEntryDate({ timeZone })),
+          ...(initialLinks ? { links: { ...initialLinks } } : {}),
+        },
   });
   const values = useWatch({ control: form.control }) as DecantationFormValues;
 
