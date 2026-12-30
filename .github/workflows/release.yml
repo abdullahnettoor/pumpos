@@ -164,7 +164,7 @@ jobs:
 
   tag:
     needs: approve
-    if: github.ref == 'refs/heads/main'
+    if: always() && needs.approve.result == 'success' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -286,7 +286,7 @@ jobs:
   # version into their disposable workspaces.
   deploy:
     needs: tag
-    if: needs.tag.outputs.release == 'true'
+    if: always() && needs.tag.result == 'success' && needs.tag.outputs.release == 'true'
     uses: ./.github/workflows/deploy.yml
     secrets: inherit
     with:
@@ -295,7 +295,11 @@ jobs:
 
   desktop:
     needs: tag
-    if: needs.tag.outputs.release == 'true' && needs.tag.outputs.desktop == 'true'
+    if: |
+      always() &&
+      needs.tag.result == 'success' &&
+      needs.tag.outputs.release == 'true' &&
+      needs.tag.outputs.desktop == 'true'
     uses: ./.github/workflows/desktop-release.yml
     secrets: inherit
     with:
