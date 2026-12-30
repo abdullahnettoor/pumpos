@@ -210,7 +210,7 @@ const StationOverviewBody: React.FC<StationOverviewProps> = ({
   const canAddProduct = can(principalFor(userRole), 'products.manage');
   // The one page primary, the same on every tab (#537 review): Add ▾.
   const actions =
-    selectedStation && (canAddInfrastructure || canAddProduct) ? (
+    selectedStation && (canAddInfrastructure || canAddProduct || canManageRules) ? (
       <Menu>
         <MenuTrigger asChild>
           <Button
@@ -245,20 +245,20 @@ const StationOverviewBody: React.FC<StationOverviewProps> = ({
             </MenuItem>
           )}
           {canAddInfrastructure && (
-            <>
-              <MenuItem
-                icon={<ConceptIcon concept="payment-terminals" />}
-                onSelect={() => requestAdd('terminal')}
-              >
-                Payment terminal
-              </MenuItem>
-              <MenuItem
-                icon={<ConceptIcon concept="shift-templates" />}
-                onSelect={() => requestAdd('shift')}
-              >
-                Shift template
-              </MenuItem>
-            </>
+            <MenuItem
+              icon={<ConceptIcon concept="payment-terminals" />}
+              onSelect={() => requestAdd('terminal')}
+            >
+              Payment terminal
+            </MenuItem>
+          )}
+          {canManageRules && (
+            <MenuItem
+              icon={<ConceptIcon concept="shift-templates" />}
+              onSelect={() => requestAdd('shift')}
+            >
+              Shift template
+            </MenuItem>
           )}
           {canAddProduct && (
             <>
@@ -400,7 +400,9 @@ const StationOverviewBody: React.FC<StationOverviewProps> = ({
               {activeTab === 'terminals' && (
                 <PaymentTerminalsPanel stationId={selectedStation.id} {...requestFor('terminal')} />
               )}
-              {activeTab === 'shifts' && <ShiftTemplates {...requestFor('shift')} />}
+              {activeTab === 'shifts' && (
+                <ShiftTemplates {...requestFor('shift')} canManage={canManageRules} />
+              )}
             </DataSection>
           </div>
         ) : (

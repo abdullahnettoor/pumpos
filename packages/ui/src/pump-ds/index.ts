@@ -24,6 +24,7 @@ export * from './skeleton/index.js';
 export * from './spinner/index.js';
 export * from './data-section/index.js';
 export * from './input/index.js';
+export * from './time-input/index.js';
 export * from './date/index.js';
 export * from './meter/index.js';
 export * from './tank-gauge/index.js';

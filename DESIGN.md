@@ -526,7 +526,9 @@ and loading states, honours `prefers-reduced-motion`, and is keyboard-reachable.
   `danger`; sizes `xs` 28, `sm` 32, `md` 36 (default), `lg` 40px; `iconOnly`
   squares it (and needs an `aria-label`). `loading` keeps the width and shows
   a spinner. No 44px+ buttons on desktop.
-- **Inputs** — `Input`, `SearchInput`, `Select` (36px, `sm` 28px), `Combobox`,
+- **Inputs** — `Input`, `SearchInput`, `Select` (36px, `sm` 28px), `TimeInput`
+  (locale-independent 12-hour `01`–`12` : `00`–`59` `AM`/`PM` control emitting
+  canonical 24-hour `HH:MM`, paired with `formatTime12h`), `Combobox`,
   `Checkbox` / `Switch` (`Toggle.tsx`), all wrapped by **`Field`** for the
   label (neutral `*` when required), hint and inline error. Units and ₹ sit
   inside the control; numeric inputs are right-aligned mono. Forms are React

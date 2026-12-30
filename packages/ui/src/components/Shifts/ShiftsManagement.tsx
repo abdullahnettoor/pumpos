@@ -474,8 +474,11 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
     }
 
     if (!prefillFromCancel && !openFormVisible) {
-      if (statusData.templates && statusData.templates.length > 0) {
-        setSelectedTemplateId((prev: string) => prev || statusData.templates[0].id);
+      if (statusData.templates) {
+        const templates: Array<{ id: string }> = statusData.templates;
+        setSelectedTemplateId((prev: string) =>
+          templates.some((t) => t.id === prev) ? prev : (templates[0]?.id ?? ''),
+        );
       }
       setStaffAssignments(seedStaffAssignments(idleDispensers));
       setSkippedDuIds(new Set());

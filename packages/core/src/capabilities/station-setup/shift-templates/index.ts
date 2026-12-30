@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   BusinessEvents,
+  conflictError,
   err,
   eventFromContext,
   notFoundError,
@@ -26,7 +27,9 @@ export interface ShiftTemplate {
 }
 
 export interface ShiftTemplateRepository extends TenantRepository<ShiftTemplate> {
+  findByIdForUpdate(id: string, organizationId: string): Promise<ShiftTemplate | null>;
   deleteById(id: string, organizationId: string): Promise<boolean>;
+  isReferencedByShifts(id: string, organizationId: string): Promise<boolean>;
   listByOrganization(organizationId: string): Promise<ShiftTemplate[]>;
 }
 
@@ -58,6 +61,9 @@ const updateSchema = z.object({
   startTime: z.string().regex(timeRe).optional(),
   endTime: z.string().regex(timeRe).optional(),
   isActive: z.boolean().optional(),
+});
+const deleteSchema = z.object({
+  id: z.string().min(1),
 });
 
 export interface ShiftTemplateDeps {
@@ -177,9 +183,22 @@ export class UpdateShiftTemplate implements UseCase<UpdateShiftTemplateCommand, 
 export class DeleteShiftTemplate implements UseCase<{ id: string }, ShiftTemplate> {
   constructor(private readonly deps: ShiftTemplateDeps) {}
   async execute(input: { id: string }, ctx: ExecutionContext): Promise<Result<ShiftTemplate>> {
-    const existing = await this.deps.repository.findById(input.id, ctx.organizationId);
+    const p = deleteSchema.safeParse(input);
+    if (!p.success)
+      return err(
+        validationError('Invalid DeleteShiftTemplate command', { issues: p.error.flatten() }),
+      );
+    const existing = await this.deps.repository.findByIdForUpdate(p.data.id, ctx.organizationId);
     if (!existing || existing.organizationId !== ctx.organizationId)
-      return err(notFoundError('ShiftTemplate', input.id));
+      return err(notFoundError('ShiftTemplate', p.data.id));
+    if (await this.deps.repository.isReferencedByShifts(existing.id, ctx.organizationId)) {
+      return err(
+        conflictError(
+          'This shift template is used by existing shifts and cannot be deleted. Deactivate it instead.',
+          { shiftTemplateId: existing.id },
+        ),
+      );
+    }
     await this.deps.repository.deleteById(existing.id, ctx.organizationId);
     await this.deps.events.publish([
       eventFromContext(ctx, {

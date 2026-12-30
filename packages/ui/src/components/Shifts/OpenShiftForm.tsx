@@ -2,7 +2,15 @@ import React, { useId, useMemo, useState } from 'react';
 import { cn } from '../../pump-ds/lib/cn.js';
 import { Controller } from 'react-hook-form';
 import { Info, Play } from 'lucide-react';
-import { Panel, Button, Chip, DatePickerButton, Form, SectionHeader } from '../../pump-ds/index.js';
+import {
+  Panel,
+  Button,
+  Chip,
+  DatePickerButton,
+  Form,
+  SectionHeader,
+  formatTimeRange12h,
+} from '../../pump-ds/index.js';
 import { ShiftWidePosPanel, terminalLabel } from './ShiftWidePosPanel.js';
 import { Field, Select, NumberInput } from '../primitives/Field.js';
 import { InfoTip } from '../primitives/InfoTip.js';
@@ -492,7 +500,7 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
                 {templates &&
                   templates.map((t: any) => (
                     <option key={t.id} value={t.id}>
-                      {t.name} · Scheduled {t.startTime}–{t.endTime}
+                      {t.name} · Scheduled {formatTimeRange12h(t.startTime, t.endTime)}
                     </option>
                   ))}
               </Select>

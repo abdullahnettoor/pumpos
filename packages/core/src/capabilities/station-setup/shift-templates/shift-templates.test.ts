@@ -9,21 +9,36 @@ import {
 import type { ExecutionContext } from '../../../kernel/index.js';
 import {
   CreateShiftTemplates,
+  DeleteShiftTemplate,
   MAX_SHIFT_TEMPLATES_PER_REQUEST,
+  UpdateShiftTemplate,
   type ShiftTemplate,
   type ShiftTemplateRepository,
 } from './index.js';
 
 class InMemoryTemplates implements ShiftTemplateRepository {
   readonly rows: ShiftTemplate[] = [];
+  readonly referencedIds = new Set<string>();
   async findById(id: string, organizationId: string) {
     return this.rows.find((r) => r.id === id && r.organizationId === organizationId) ?? null;
   }
-  async save(t: ShiftTemplate) {
-    this.rows.push(t);
+  async findByIdForUpdate(id: string, organizationId: string) {
+    return this.findById(id, organizationId);
   }
-  async deleteById() {
-    return false;
+  async save(t: ShiftTemplate) {
+    const idx = this.rows.findIndex((r) => r.id === t.id && r.organizationId === t.organizationId);
+    if (idx >= 0) this.rows[idx] = t;
+    else this.rows.push(t);
+  }
+  async deleteById(id: string, organizationId: string) {
+    const idx = this.rows.findIndex((r) => r.id === id && r.organizationId === organizationId);
+    if (idx < 0) return false;
+    this.rows.splice(idx, 1);
+    return true;
+  }
+  async isReferencedByShifts(id: string, organizationId: string) {
+    const found = this.rows.find((r) => r.id === id && r.organizationId === organizationId);
+    return Boolean(found && this.referencedIds.has(id));
   }
   async listByOrganization(organizationId: string) {
     return this.rows.filter((r) => r.organizationId === organizationId);
@@ -109,5 +124,114 @@ describe('CreateShiftTemplates', () => {
     expect(empty.success).toBe(false);
     expect(oversized.success).toBe(false);
     expect(repository.rows).toHaveLength(0);
+  });
+});
+
+describe('UpdateShiftTemplate', () => {
+  it('updates fields, preserves omitted ones, and emits SHIFT_TEMPLATE_UPDATED', async () => {
+    const repository = new InMemoryTemplates();
+    const store = new InMemoryEventStore();
+    const events = new InProcessEventDispatcher({ store });
+    repository.rows.push({
+      id: 'tpl-1',
+      organizationId: 'org-1',
+      name: 'Morning',
+      startTime: '06:00',
+      endTime: '14:00',
+      isActive: true,
+    });
+
+    const result = await new UpdateShiftTemplate({ repository, events }).execute(
+      { id: 'tpl-1', endTime: '18:00', isActive: false },
+      makeContext(),
+    );
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data).toEqual({
+      id: 'tpl-1',
+      organizationId: 'org-1',
+      name: 'Morning',
+      startTime: '06:00',
+      endTime: '18:00',
+      isActive: false,
+    });
+    expect(store.events.map((e) => e.eventType)).toEqual([BusinessEvents.SHIFT_TEMPLATE_UPDATED]);
+  });
+
+  it('returns NOT_FOUND for another organization template', async () => {
+    const repository = new InMemoryTemplates();
+    const store = new InMemoryEventStore();
+    const events = new InProcessEventDispatcher({ store });
+    repository.rows.push({
+      id: 'tpl-other',
+      organizationId: 'org-2',
+      name: 'Foreign',
+      startTime: '06:00',
+      endTime: '14:00',
+      isActive: true,
+    });
+
+    const result = await new UpdateShiftTemplate({ repository, events }).execute(
+      { id: 'tpl-other', name: 'Hijacked' },
+      makeContext(),
+    );
+
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.code).toBe('NOT_FOUND');
+    expect(store.events).toHaveLength(0);
+  });
+});
+
+describe('DeleteShiftTemplate', () => {
+  it('refuses deletion with CONFLICT when referenced by existing shifts', async () => {
+    const repository = new InMemoryTemplates();
+    const store = new InMemoryEventStore();
+    const events = new InProcessEventDispatcher({ store });
+    repository.rows.push({
+      id: 'tpl-used',
+      organizationId: 'org-1',
+      name: 'Morning Shift',
+      startTime: '06:00',
+      endTime: '14:00',
+      isActive: true,
+    });
+    repository.referencedIds.add('tpl-used');
+
+    const result = await new DeleteShiftTemplate({ repository, events }).execute(
+      { id: 'tpl-used' },
+      makeContext(),
+    );
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.code).toBe('CONFLICT');
+      expect(result.error.message).toMatch(/deactivate/i);
+    }
+    expect(repository.rows).toHaveLength(1);
+    expect(store.events).toHaveLength(0);
+  });
+
+  it('deletes an unreferenced template and emits SHIFT_TEMPLATE_DELETED', async () => {
+    const repository = new InMemoryTemplates();
+    const store = new InMemoryEventStore();
+    const events = new InProcessEventDispatcher({ store });
+    repository.rows.push({
+      id: 'tpl-free',
+      organizationId: 'org-1',
+      name: 'Unused Shift',
+      startTime: '06:00',
+      endTime: '14:00',
+      isActive: true,
+    });
+
+    const result = await new DeleteShiftTemplate({ repository, events }).execute(
+      { id: 'tpl-free' },
+      makeContext(),
+    );
+
+    expect(result.success).toBe(true);
+    expect(repository.rows).toHaveLength(0);
+    expect(store.events.map((e) => e.eventType)).toEqual([BusinessEvents.SHIFT_TEMPLATE_DELETED]);
   });
 });

@@ -521,6 +521,20 @@ export const onboardingShiftTemplateDraftSchema = z.object({
   isActive: z.boolean().default(true),
 });
 
+export const shiftTemplateFormSchema = z.object({
+  name: z.string().trim().min(1, 'Shift name is required').max(100),
+  startTime: timeStringSchema,
+  endTime: timeStringSchema,
+  isActive: z.boolean(),
+});
+
+export type ShiftTemplateFormValues = z.infer<typeof shiftTemplateFormSchema>;
+
+/** Partial (edit) payload — omitted fields keep their stored values. */
+export const updateShiftTemplateSchema = partialUpdate(shiftTemplateFormSchema);
+
+export type UpdateShiftTemplateInput = z.infer<typeof updateShiftTemplateSchema>;
+
 export const onboardingPaymentTerminalDraftSchema = z.object({
   draftId: z.string().min(1, 'Missing payment terminal draft ID'),
   label: z.string().min(1, 'Terminal label is required').max(100),
