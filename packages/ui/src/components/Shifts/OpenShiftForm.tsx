@@ -9,7 +9,7 @@ import {
   DatePickerButton,
   Form,
   SectionHeader,
-  formatTime12h,
+  formatTimeRange12h,
 } from '../../pump-ds/index.js';
 import { ShiftWidePosPanel, terminalLabel } from './ShiftWidePosPanel.js';
 import { Field, Select, NumberInput } from '../primitives/Field.js';
@@ -500,7 +500,7 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
                 {templates &&
                   templates.map((t: any) => (
                     <option key={t.id} value={t.id}>
-                      {t.name} · Scheduled {formatTime12h(t.startTime)} – {formatTime12h(t.endTime)}
+                      {t.name} · Scheduled {formatTimeRange12h(t.startTime, t.endTime)}
                     </option>
                   ))}
               </Select>

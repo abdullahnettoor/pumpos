@@ -300,6 +300,20 @@ export class DrizzleShiftTemplateRepository implements ShiftTemplateRepository {
       .limit(1);
     return r ? this.toEntity(r) : null;
   }
+  async findByIdForUpdate(id: string, organizationId: string): Promise<ShiftTemplate | null> {
+    const [r] = await this.db
+      .select()
+      .from(schema.shiftTemplates)
+      .where(
+        and(
+          eq(schema.shiftTemplates.id, id),
+          eq(schema.shiftTemplates.organizationId, organizationId),
+        ),
+      )
+      .limit(1)
+      .for('update');
+    return r ? this.toEntity(r) : null;
+  }
   async save(t: ShiftTemplate): Promise<void> {
     await this.db
       .insert(schema.shiftTemplates)

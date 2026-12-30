@@ -11,10 +11,13 @@ const SHIFT_ID = '00000000-0000-4000-8000-000000000020';
 
 type TemplateRow = typeof schema.shiftTemplates.$inferSelect;
 
-function makeTemplateDb(opts: { referenced?: boolean; initial?: TemplateRow[] } = {}) {
+function makeTemplateDb(
+  opts: { referenced?: boolean; fkErrorOnDelete?: boolean; initial?: TemplateRow[] } = {},
+) {
   const templates: TemplateRow[] = [...(opts.initial ?? [])];
   const events: Array<{ eventType: string; aggregateId: string }> = [];
   let txCount = 0;
+  let lockCount = 0;
 
   const makeHandle = (isTx: boolean) => ({
     select(fields?: Record<string, unknown>) {
@@ -45,10 +48,18 @@ function makeTemplateDb(opts: { referenced?: boolean; initial?: TemplateRow[] } 
           return {
             where() {
               const rows = rowsForTable();
-              return {
-                limit: () => Promise.resolve(rows),
-                then: (res: any, rej: any) => Promise.resolve(rows).then(res, rej),
-              };
+              const promise = Promise.resolve(rows);
+              return Object.assign(promise, {
+                limit() {
+                  const limited = Promise.resolve(rows);
+                  return Object.assign(limited, {
+                    for(mode: string) {
+                      if (mode === 'update' && table === schema.shiftTemplates) lockCount += 1;
+                      return Promise.resolve(rows);
+                    },
+                  });
+                },
+              });
             },
           };
         },
@@ -92,6 +103,13 @@ function makeTemplateDb(opts: { referenced?: boolean; initial?: TemplateRow[] } 
             returning() {
               if (table === schema.shiftTemplates) {
                 if (!isTx) throw new Error('Expected shift template delete inside transaction');
+                if (opts.fkErrorOnDelete) {
+                  const err = new Error('foreign key violation') as Error & {
+                    cause?: { code: string };
+                  };
+                  err.cause = { code: '23503' };
+                  return Promise.reject(err);
+                }
                 const removed = templates.splice(0, 1);
                 return Promise.resolve(removed.map((r) => ({ id: r.id })));
               }
@@ -112,6 +130,7 @@ function makeTemplateDb(opts: { referenced?: boolean; initial?: TemplateRow[] } 
     templates,
     events,
     getTxCount: () => txCount,
+    getLockCount: () => lockCount,
   };
 }
 
@@ -196,10 +215,46 @@ describe('PUT /setup/shift-templates/:id', () => {
     });
     expect(fake.getTxCount()).toBe(0);
   });
+
+  it('returns 404 when the template does not exist in the organization', async () => {
+    const fake = makeTemplateDb({ initial: [] });
+    const app = makeApp(fake.db);
+
+    const res = await app.request(`/setup/shift-templates/${TEMPLATE_ID}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Missing' }),
+    });
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({
+      success: false,
+      error: { code: 'NOT_FOUND' },
+    });
+    expect(fake.events).toHaveLength(0);
+  });
+
+  it('returns 400 for an invalid UUID param', async () => {
+    const fake = makeTemplateDb({ initial: [seedTemplate()] });
+    const app = makeApp(fake.db);
+
+    const res = await app.request('/setup/shift-templates/not-a-uuid', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Bad' }),
+    });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      success: false,
+      error: { code: 'VALIDATION_ERROR' },
+    });
+    expect(fake.getTxCount()).toBe(0);
+  });
 });
 
 describe('DELETE /setup/shift-templates/:id', () => {
-  it('returns 409 CONFLICT inside runInTransaction when referenced by shifts', async () => {
+  it('locks the template row and returns 409 CONFLICT when referenced by shifts', async () => {
     const fake = makeTemplateDb({ initial: [seedTemplate()], referenced: true });
     const app = makeApp(fake.db);
 
@@ -216,8 +271,63 @@ describe('DELETE /setup/shift-templates/:id', () => {
     expect(body.error.code).toBe('CONFLICT');
     expect(body.error.message).toMatch(/deactivate/i);
     expect(fake.getTxCount()).toBe(1);
+    expect(fake.getLockCount()).toBe(1);
     expect(fake.templates).toHaveLength(1);
     expect(fake.events).toHaveLength(0);
+  });
+
+  it('maps a concurrent FK violation (23503) to 409 CONFLICT', async () => {
+    const fake = makeTemplateDb({
+      initial: [seedTemplate()],
+      referenced: false,
+      fkErrorOnDelete: true,
+    });
+    const app = makeApp(fake.db);
+
+    const res = await app.request(`/setup/shift-templates/${TEMPLATE_ID}`, {
+      method: 'DELETE',
+    });
+
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as {
+      success: boolean;
+      error: { code: string; message: string };
+    };
+    expect(body.success).toBe(false);
+    expect(body.error.code).toBe('CONFLICT');
+    expect(body.error.message).toMatch(/deactivate/i);
+    expect(fake.getLockCount()).toBe(1);
+  });
+
+  it('returns 404 when deleting a missing template', async () => {
+    const fake = makeTemplateDb({ initial: [] });
+    const app = makeApp(fake.db);
+
+    const res = await app.request(`/setup/shift-templates/${TEMPLATE_ID}`, {
+      method: 'DELETE',
+    });
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({
+      success: false,
+      error: { code: 'NOT_FOUND' },
+    });
+  });
+
+  it('returns 400 for an invalid UUID param on delete', async () => {
+    const fake = makeTemplateDb({ initial: [seedTemplate()] });
+    const app = makeApp(fake.db);
+
+    const res = await app.request('/setup/shift-templates/not-a-uuid', {
+      method: 'DELETE',
+    });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      success: false,
+      error: { code: 'VALIDATION_ERROR' },
+    });
+    expect(fake.getTxCount()).toBe(0);
   });
 
   it('deletes inside runInTransaction when unreferenced and emits SHIFT_TEMPLATE_DELETED', async () => {
@@ -234,6 +344,7 @@ describe('DELETE /setup/shift-templates/:id', () => {
       data: { id: TEMPLATE_ID },
     });
     expect(fake.getTxCount()).toBe(1);
+    expect(fake.getLockCount()).toBe(1);
     expect(fake.templates).toHaveLength(0);
     expect(fake.events.map((e) => e.eventType)).toEqual(['SHIFT_TEMPLATE_DELETED']);
   });

@@ -1502,7 +1502,7 @@ stationSetupRouter.delete(
 stationSetupRouter.put(
   '/shift-templates/:id',
   writePolicyGuard('PUT /setup/shift-templates/:id'),
-  validateParams(z.object({ id: z.string().guid() })),
+  validateParams(z.object({ id: z.string().uuid() })),
   async (c) => {
     const user = c.var.user;
     const id = c.req.param('id');
@@ -1526,10 +1526,15 @@ stationSetupRouter.put(
   },
 );
 
+function isForeignKeyViolation(error: unknown): boolean {
+  const err = error as { code?: unknown; cause?: { code?: unknown } } | null;
+  return err?.code === '23503' || err?.cause?.code === '23503';
+}
+
 stationSetupRouter.delete(
   '/shift-templates/:id',
   writePolicyGuard('DELETE /setup/shift-templates/:id'),
-  validateParams(z.object({ id: z.string().guid() })),
+  validateParams(z.object({ id: z.string().uuid() })),
   async (c) => {
     const user = c.var.user;
     const id = c.req.param('id');
@@ -1542,13 +1547,31 @@ stationSetupRouter.delete(
         403,
       );
     }
-    const result = await runInTransaction(c.var.db, (tx, events) =>
-      new DeleteShiftTemplate({
-        repository: new DrizzleShiftTemplateRepository(tx),
-        events,
-      }).execute({ id }, buildContext(user)),
-    );
-    return sendResult(c, result);
+    try {
+      const result = await runInTransaction(c.var.db, (tx, events) =>
+        new DeleteShiftTemplate({
+          repository: new DrizzleShiftTemplateRepository(tx),
+          events,
+        }).execute({ id }, buildContext(user)),
+      );
+      return sendResult(c, result);
+    } catch (error) {
+      if (isForeignKeyViolation(error)) {
+        return c.json(
+          {
+            success: false,
+            error: {
+              code: 'CONFLICT',
+              message:
+                'This shift template is used by existing shifts and cannot be deleted. Deactivate it instead.',
+              details: { shiftTemplateId: id },
+            },
+          },
+          409,
+        );
+      }
+      throw error;
+    }
   },
 );
 

@@ -22,6 +22,9 @@ class InMemoryTemplates implements ShiftTemplateRepository {
   async findById(id: string, organizationId: string) {
     return this.rows.find((r) => r.id === id && r.organizationId === organizationId) ?? null;
   }
+  async findByIdForUpdate(id: string, organizationId: string) {
+    return this.findById(id, organizationId);
+  }
   async save(t: ShiftTemplate) {
     const idx = this.rows.findIndex((r) => r.id === t.id && r.organizationId === t.organizationId);
     if (idx >= 0) this.rows[idx] = t;

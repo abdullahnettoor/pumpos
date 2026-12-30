@@ -229,4 +229,21 @@ describe('ShiftTemplates — 12h display, edit, and deactivate (#884)', () => {
     fireEvent.click(screen.getByText('Morning Shift'));
     expect(screen.queryByText('Edit shift template')).toBeNull();
   });
+
+  it('shows updated toast (not deactivated) when editing an already-inactive template', async () => {
+    updateTemplate.mockResolvedValue({ ...NIGHT, name: 'Late Night Shift' });
+    renderWithProviders(<ShiftTemplates />);
+
+    fireEvent.click(screen.getByText('Night Shift'));
+    const drawerTitle = await screen.findByText('Edit shift template');
+    const drawer = drawerTitle.closest('.drawer-container') as HTMLElement;
+    fireEvent.change(within(drawer).getByLabelText(/Shift name/), {
+      target: { value: 'Late Night Shift' },
+    });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => expect(updateTemplate).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByText('Shift template updated.')).toBeDefined());
+    expect(screen.queryByText('Shift template deactivated.')).toBeNull();
+  });
 });

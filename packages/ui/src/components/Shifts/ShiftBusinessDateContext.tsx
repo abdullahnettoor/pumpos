@@ -2,6 +2,7 @@ import React from 'react';
 import { CalendarRange, Clock3, Info } from 'lucide-react';
 import { formatStationDateTime, historicalShiftMessage } from '@pump/shared';
 import { formatDate } from '../../utils/format.js';
+import { formatTimeRange12h } from '../../pump-ds/index.js';
 
 export interface ShiftBusinessDateContextProps {
   businessDate: string;
@@ -55,7 +56,8 @@ export const ShiftBusinessDateContext: React.FC<ShiftBusinessDateContextProps> =
               color: 'var(--text-muted)',
             }}
           >
-            <Clock3 size={13} /> Scheduled shift window · {scheduledStartTime}–{scheduledEndTime}
+            <Clock3 size={13} /> Scheduled shift window ·{' '}
+            {formatTimeRange12h(scheduledStartTime, scheduledEndTime)}
           </span>
         )}
         {openedAt && (

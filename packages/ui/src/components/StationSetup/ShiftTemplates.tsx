@@ -11,7 +11,7 @@ import {
   InteractiveTable,
   SectionHeader,
   TimeInput,
-  formatTime12h,
+  formatTimeRange12h,
   type TableColumn,
 } from '../../pump-ds/index.js';
 import { Drawer } from '../Drawer.js';
@@ -30,9 +30,6 @@ import { useCreateRequest, type CreateRequestProps } from './useCreateRequest.js
 
 const templateService = new CloudShiftTemplateService();
 
-const formatRange12h = (startTime: string, endTime: string) =>
-  `${formatTime12h(startTime) || startTime} – ${formatTime12h(endTime) || endTime}`;
-
 const columns: TableColumn<ShiftTemplate>[] = [
   {
     id: 'name',
@@ -45,9 +42,9 @@ const columns: TableColumn<ShiftTemplate>[] = [
     id: 'hours',
     header: 'Operating hours',
     kind: 'text',
-    value: (t) => formatRange12h(t.startTime, t.endTime),
+    value: (t) => formatTimeRange12h(t.startTime, t.endTime),
     cell: (t) => (
-      <span className="font-mono tabular-nums">{formatRange12h(t.startTime, t.endTime)}</span>
+      <span className="font-mono tabular-nums">{formatTimeRange12h(t.startTime, t.endTime)}</span>
     ),
   },
   {
@@ -139,9 +136,9 @@ export const ShiftTemplates: React.FC<ShiftTemplatesProps> = ({
       refreshAfterMutation();
       toast.success(
         isEdit
-          ? body.isActive
-            ? 'Shift template updated.'
-            : 'Shift template deactivated.'
+          ? editingTemplate.isActive && !body.isActive
+            ? 'Shift template deactivated.'
+            : 'Shift template updated.'
           : 'Shift template created.',
       );
     } catch (err: any) {

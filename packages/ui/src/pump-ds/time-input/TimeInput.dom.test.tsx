@@ -2,7 +2,13 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { TimeInput, formatTime12To24, formatTime12h, parseTime24To12 } from './index.js';
+import {
+  TimeInput,
+  formatTime12To24,
+  formatTime12h,
+  formatTimeRange12h,
+  parseTime24To12,
+} from './index.js';
 
 describe('time conversion helpers', () => {
   it.each([
@@ -28,6 +34,12 @@ describe('time conversion helpers', () => {
       expect(parseTime24To12(bad)).toBeNull();
       expect(formatTime12h(bad)).toBe('');
     }
+  });
+
+  it('formats 12-hour ranges with raw fallback for unparseable values', () => {
+    expect(formatTimeRange12h('06:00', '14:00')).toBe('06:00 AM – 02:00 PM');
+    expect(formatTimeRange12h('22:00', '06:00')).toBe('10:00 PM – 06:00 AM');
+    expect(formatTimeRange12h('bad', '14:00')).toBe('bad – 02:00 PM');
   });
 });
 

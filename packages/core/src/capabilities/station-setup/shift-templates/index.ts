@@ -27,6 +27,7 @@ export interface ShiftTemplate {
 }
 
 export interface ShiftTemplateRepository extends TenantRepository<ShiftTemplate> {
+  findByIdForUpdate(id: string, organizationId: string): Promise<ShiftTemplate | null>;
   deleteById(id: string, organizationId: string): Promise<boolean>;
   isReferencedByShifts(id: string, organizationId: string): Promise<boolean>;
   listByOrganization(organizationId: string): Promise<ShiftTemplate[]>;
@@ -179,7 +180,7 @@ export class UpdateShiftTemplate implements UseCase<UpdateShiftTemplateCommand, 
 export class DeleteShiftTemplate implements UseCase<{ id: string }, ShiftTemplate> {
   constructor(private readonly deps: ShiftTemplateDeps) {}
   async execute(input: { id: string }, ctx: ExecutionContext): Promise<Result<ShiftTemplate>> {
-    const existing = await this.deps.repository.findById(input.id, ctx.organizationId);
+    const existing = await this.deps.repository.findByIdForUpdate(input.id, ctx.organizationId);
     if (!existing || existing.organizationId !== ctx.organizationId)
       return err(notFoundError('ShiftTemplate', input.id));
     if (await this.deps.repository.isReferencedByShifts(existing.id, ctx.organizationId)) {

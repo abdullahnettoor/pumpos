@@ -60,3 +60,12 @@ export function formatTime12h(hhmm: string | null | undefined): string {
   if (!parts) return '';
   return `${parts.hour}:${parts.minute} ${parts.period}`;
 }
+
+/**
+ * Format a `start – end` range of canonical 24-hour `HH:MM` strings in
+ * 12-hour AM/PM form (`06:00 AM – 02:00 PM`), falling back to the raw value
+ * when unparseable.
+ */
+export function formatTimeRange12h(startTime: string, endTime: string): string {
+  return `${formatTime12h(startTime) || startTime} – ${formatTime12h(endTime) || endTime}`;
+}
