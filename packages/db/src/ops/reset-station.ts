@@ -1,5 +1,7 @@
-import { sql } from 'drizzle-orm';
-import type { DrizzleDb } from '../client.js';
+import crypto from 'node:crypto';
+import { isUuid } from '@pump/shared';
+import { type SQL, sql } from 'drizzle-orm';
+import type { DbTransaction, DrizzleDb } from '../client.js';
 
 /**
  * Tables intentionally preserved during a station transactional reset.
@@ -89,8 +91,6 @@ export const WIPE_TABLES = [
 
 export type WipeTableName = (typeof WIPE_TABLES)[number];
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export interface ResetStationOptions {
   stationId: string;
   confirmStationCode: string;
@@ -120,12 +120,26 @@ export interface ResetStationResult {
     documentSequences: number;
   };
   skippedOrgScoped: string[];
+  auditEventId: string | null;
 }
 
-function whereClauseForTable(table: WipeTableName, stationId: string) {
-  const shiftIds = sql`(SELECT id FROM shifts WHERE station_id = ${stationId}::uuid)`;
-  const businessDayIds = sql`(SELECT id FROM business_days WHERE station_id = ${stationId}::uuid)`;
-  const saleIds = sql`(SELECT s.id FROM sales s JOIN business_days bd ON bd.id = s.business_day_id WHERE bd.station_id = ${stationId}::uuid)`;
+function orgOrStationScope(orgId: string, stationId: string, isMultiStationOrg: boolean): SQL {
+  return isMultiStationOrg
+    ? sql`organization_id = ${orgId}::uuid AND station_id = ${stationId}::uuid`
+    : sql`organization_id = ${orgId}::uuid AND (station_id = ${stationId}::uuid OR station_id IS NULL)`;
+}
+
+function whereClauseForTable(
+  table: WipeTableName,
+  orgId: string,
+  stationId: string,
+  isMultiStationOrg: boolean,
+  resetOpeningBalances: boolean,
+): SQL {
+  const shiftIds = sql`(SELECT id FROM shifts WHERE organization_id = ${orgId}::uuid AND station_id = ${stationId}::uuid)`;
+  const businessDayIds = sql`(SELECT id FROM business_days WHERE organization_id = ${orgId}::uuid AND station_id = ${stationId}::uuid)`;
+  const saleIds = sql`(SELECT s.id FROM sales s JOIN business_days bd ON bd.id = s.business_day_id WHERE bd.organization_id = ${orgId}::uuid AND bd.station_id = ${stationId}::uuid)`;
+  const purchaseIds = sql`(SELECT id FROM purchases WHERE organization_id = ${orgId}::uuid AND station_id = ${stationId}::uuid)`;
 
   switch (table) {
     case 'shift_summaries':
@@ -140,21 +154,56 @@ function whereClauseForTable(table: WipeTableName, stationId: string) {
     case 'customer_transactions':
       return sql`business_day_id IN ${businessDayIds}`;
     case 'purchase_items':
-      return sql`purchase_id IN (SELECT id FROM purchases WHERE station_id = ${stationId}::uuid)`;
+      return sql`purchase_id IN ${purchaseIds}`;
     case 'invoices':
-      return sql`station_id = ${stationId}::uuid OR sale_id IN ${saleIds}`;
-    case 'ledger_entries':
-      return sql`station_id = ${stationId}::uuid OR business_day_id IN ${businessDayIds} OR shift_id IN ${shiftIds}`;
+      return sql`organization_id = ${orgId}::uuid AND (station_id = ${stationId}::uuid OR sale_id IN ${saleIds})`;
+    case 'ledger_entries': {
+      const scope = isMultiStationOrg
+        ? sql`organization_id = ${orgId}::uuid AND (station_id = ${stationId}::uuid OR business_day_id IN ${businessDayIds} OR shift_id IN ${shiftIds})`
+        : sql`organization_id = ${orgId}::uuid AND (station_id = ${stationId}::uuid OR station_id IS NULL OR business_day_id IN ${businessDayIds} OR shift_id IN ${shiftIds})`;
+      return resetOpeningBalances ? scope : sql`(${scope}) AND source_type <> 'OPENING'`;
+    }
     case 'events':
-      return sql`station_id = ${stationId}::uuid OR business_day_id IN ${businessDayIds}`;
+      return sql`organization_id = ${orgId}::uuid AND (station_id = ${stationId}::uuid OR business_day_id IN ${businessDayIds})`;
     default:
-      return sql`station_id = ${stationId}::uuid`;
+      return sql`organization_id = ${orgId}::uuid AND station_id = ${stationId}::uuid`;
   }
 }
 
 function extractCount(rows: unknown): number {
   const first = (rows as Array<{ count?: string | number }> | undefined)?.[0];
   return Number(first?.count ?? 0);
+}
+
+async function countOrDelete(
+  tx: DbTransaction,
+  dryRun: boolean,
+  tableName: string,
+  whereClause: SQL,
+): Promise<number> {
+  const tableIdent = sql.raw(`"${tableName}"`);
+  const rows = dryRun
+    ? await tx.execute(sql`SELECT count(*)::int AS count FROM ${tableIdent} WHERE ${whereClause}`)
+    : await tx.execute(
+        sql`WITH deleted AS (DELETE FROM ${tableIdent} WHERE ${whereClause} RETURNING 1) SELECT count(*)::int AS count FROM deleted`,
+      );
+  return extractCount(rows);
+}
+
+async function countOrUpdate(
+  tx: DbTransaction,
+  dryRun: boolean,
+  tableName: string,
+  setClause: SQL,
+  whereClause: SQL,
+): Promise<number> {
+  const tableIdent = sql.raw(`"${tableName}"`);
+  const rows = dryRun
+    ? await tx.execute(sql`SELECT count(*)::int AS count FROM ${tableIdent} WHERE ${whereClause}`)
+    : await tx.execute(
+        sql`WITH updated AS (UPDATE ${tableIdent} SET ${setClause} WHERE ${whereClause} RETURNING 1) SELECT count(*)::int AS count FROM updated`,
+      );
+  return extractCount(rows);
 }
 
 export async function resetStation(
@@ -167,7 +216,7 @@ export async function resetStation(
   const resetDocumentSequences = options.resetDocumentSequences ?? false;
   const resetOpeningBalances = options.resetOpeningBalances ?? true;
 
-  if (!stationId || !UUID_RE.test(stationId)) {
+  if (!stationId || !isUuid(stationId)) {
     throw new Error('stationId must be a valid UUID');
   }
   if (!confirmStationCode) {
@@ -175,11 +224,24 @@ export async function resetStation(
   }
 
   return db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL lock_timeout = '10s'`);
+    await tx.execute(sql`SET LOCAL statement_timeout = '120s'`);
+
+    // Lock org first, then station (parent -> child) so concurrent writes or
+    // second-station inserts cannot race our multi-station check and wipe.
+    await tx.execute(sql`
+      SELECT id
+      FROM organizations
+      WHERE id = (SELECT organization_id FROM stations WHERE id = ${stationId}::uuid)
+      FOR UPDATE
+    `);
+
     const stationRows = (await tx.execute(sql`
       SELECT id, organization_id, name, code
       FROM stations
       WHERE id = ${stationId}::uuid
       LIMIT 1
+      FOR UPDATE
     `)) as Array<{ id: string; organization_id: string; name: string; code: string }>;
 
     const station = stationRows[0];
@@ -206,20 +268,14 @@ export async function resetStation(
 
     // 1. Wipe / count transactional & snapshot tables in FK child -> parent order.
     for (const table of WIPE_TABLES) {
-      const whereClause = whereClauseForTable(table, stationId);
-      const tableIdent = sql.raw(`"${table}"`);
-
-      if (dryRun) {
-        const rows = await tx.execute(
-          sql`SELECT count(*)::int AS count FROM ${tableIdent} WHERE ${whereClause}`,
-        );
-        tableCounts[table] = extractCount(rows);
-      } else {
-        const rows = await tx.execute(
-          sql`WITH deleted AS (DELETE FROM ${tableIdent} WHERE ${whereClause} RETURNING 1) SELECT count(*)::int AS count FROM deleted`,
-        );
-        tableCounts[table] = extractCount(rows);
-      }
+      const whereClause = whereClauseForTable(
+        table,
+        orgId,
+        stationId,
+        isMultiStationOrg,
+        resetOpeningBalances,
+      );
+      tableCounts[table] = await countOrDelete(tx, dryRun, table, whereClause);
     }
 
     // 2. Fuel prices: keep the latest row per product_id for this station.
@@ -232,7 +288,7 @@ export async function resetStation(
             ORDER BY effective_from DESC, created_at DESC, id DESC
           ) AS rn
         FROM fuel_prices
-        WHERE station_id = ${stationId}::uuid
+        WHERE organization_id = ${orgId}::uuid AND station_id = ${stationId}::uuid
       ) ranked
       WHERE rn = 1
     `;
@@ -240,48 +296,23 @@ export async function resetStation(
       sql`SELECT count(*)::int AS count FROM (${fuelPricesKeepCte}) kept`,
     );
     const fuelPricesKept = extractCount(keptRows);
-
-    if (dryRun) {
-      const rows = await tx.execute(sql`
-        SELECT count(*)::int AS count
-        FROM fuel_prices
-        WHERE station_id = ${stationId}::uuid
-          AND id NOT IN (${fuelPricesKeepCte})
-      `);
-      tableCounts.fuel_prices = extractCount(rows);
-    } else {
-      const rows = await tx.execute(sql`
-        WITH deleted AS (
-          DELETE FROM fuel_prices
-          WHERE station_id = ${stationId}::uuid
-            AND id NOT IN (${fuelPricesKeepCte})
-          RETURNING 1
-        )
-        SELECT count(*)::int AS count FROM deleted
-      `);
-      tableCounts.fuel_prices = extractCount(rows);
-    }
+    tableCounts.fuel_prices = await countOrDelete(
+      tx,
+      dryRun,
+      'fuel_prices',
+      sql`organization_id = ${orgId}::uuid AND station_id = ${stationId}::uuid AND id NOT IN (${fuelPricesKeepCte})`,
+    );
 
     // 3. Idempotency keys (org-scoped).
     if (isMultiStationOrg) {
       skippedOrgScoped.push('idempotency_keys');
-    } else if (dryRun) {
-      const rows = await tx.execute(sql`
-        SELECT count(*)::int AS count
-        FROM idempotency_keys
-        WHERE organization_id = ${orgId}::uuid
-      `);
-      tableCounts.idempotency_keys = extractCount(rows);
     } else {
-      const rows = await tx.execute(sql`
-        WITH deleted AS (
-          DELETE FROM idempotency_keys
-          WHERE organization_id = ${orgId}::uuid
-          RETURNING 1
-        )
-        SELECT count(*)::int AS count FROM deleted
-      `);
-      tableCounts.idempotency_keys = extractCount(rows);
+      tableCounts.idempotency_keys = await countOrDelete(
+        tx,
+        dryRun,
+        'idempotency_keys',
+        sql`organization_id = ${orgId}::uuid`,
+      );
     }
 
     // 4. Document sequences (org-scoped, opt-in).
@@ -289,24 +320,14 @@ export async function resetStation(
     if (resetDocumentSequences) {
       if (isMultiStationOrg) {
         skippedOrgScoped.push('document_sequences');
-      } else if (dryRun) {
-        const rows = await tx.execute(sql`
-          SELECT count(*)::int AS count
-          FROM document_sequences
-          WHERE organization_id = ${orgId}::uuid AND last_number > 0
-        `);
-        documentSequencesReset = extractCount(rows);
       } else {
-        const rows = await tx.execute(sql`
-          WITH updated AS (
-            UPDATE document_sequences
-            SET last_number = 0
-            WHERE organization_id = ${orgId}::uuid AND last_number > 0
-            RETURNING 1
-          )
-          SELECT count(*)::int AS count FROM updated
-        `);
-        documentSequencesReset = extractCount(rows);
+        documentSequencesReset = await countOrUpdate(
+          tx,
+          dryRun,
+          'document_sequences',
+          sql`last_number = 0`,
+          sql`organization_id = ${orgId}::uuid AND last_number > 0`,
+        );
       }
     }
 
@@ -316,75 +337,76 @@ export async function resetStation(
     let financialAccountsReset = 0;
 
     if (resetOpeningBalances) {
-      const accountScope = isMultiStationOrg
-        ? sql`station_id = ${stationId}::uuid`
-        : sql`organization_id = ${orgId}::uuid AND (station_id = ${stationId}::uuid OR station_id IS NULL)`;
-      const customerScope = isMultiStationOrg
-        ? sql`station_id = ${stationId}::uuid`
-        : sql`organization_id = ${orgId}::uuid AND (station_id = ${stationId}::uuid OR station_id IS NULL)`;
+      const sharedAwareScope = orgOrStationScope(orgId, stationId, isMultiStationOrg);
 
       if (isMultiStationOrg) {
         skippedOrgScoped.push('shared customers.prepaid_balance (station_id IS NULL)');
         skippedOrgScoped.push('shared financial_accounts.opening_balance (station_id IS NULL)');
       }
 
-      if (dryRun) {
-        nozzlesReset = extractCount(
-          await tx.execute(sql`
-            SELECT count(*)::int AS count
-            FROM nozzles
-            WHERE station_id = ${stationId}::uuid AND current_reading <> 0
-          `),
-        );
-        customersReset = extractCount(
-          await tx.execute(sql`
-            SELECT count(*)::int AS count
-            FROM customers
-            WHERE (${customerScope}) AND prepaid_balance <> 0
-          `),
-        );
-        financialAccountsReset = extractCount(
-          await tx.execute(sql`
-            SELECT count(*)::int AS count
-            FROM financial_accounts
-            WHERE (${accountScope}) AND (opening_balance <> 0 OR opening_date IS NOT NULL)
-          `),
-        );
-      } else {
-        nozzlesReset = extractCount(
-          await tx.execute(sql`
-            WITH updated AS (
-              UPDATE nozzles
-              SET current_reading = 0, updated_at = now()
-              WHERE station_id = ${stationId}::uuid AND current_reading <> 0
-              RETURNING 1
-            )
-            SELECT count(*)::int AS count FROM updated
-            `),
-        );
-        customersReset = extractCount(
-          await tx.execute(sql`
-            WITH updated AS (
-              UPDATE customers
-              SET prepaid_balance = 0, updated_at = now()
-              WHERE (${customerScope}) AND prepaid_balance <> 0
-              RETURNING 1
-            )
-            SELECT count(*)::int AS count FROM updated
-            `),
-        );
-        financialAccountsReset = extractCount(
-          await tx.execute(sql`
-            WITH updated AS (
-              UPDATE financial_accounts
-              SET opening_balance = 0, opening_date = NULL, updated_at = now()
-              WHERE (${accountScope}) AND (opening_balance <> 0 OR opening_date IS NOT NULL)
-              RETURNING 1
-            )
-            SELECT count(*)::int AS count FROM updated
-            `),
-        );
-      }
+      nozzlesReset = await countOrUpdate(
+        tx,
+        dryRun,
+        'nozzles',
+        sql`current_reading = 0, updated_at = now()`,
+        sql`organization_id = ${orgId}::uuid AND station_id = ${stationId}::uuid AND current_reading <> 0`,
+      );
+      customersReset = await countOrUpdate(
+        tx,
+        dryRun,
+        'customers',
+        sql`prepaid_balance = 0, updated_at = now()`,
+        sql`(${sharedAwareScope}) AND prepaid_balance <> 0`,
+      );
+      financialAccountsReset = await countOrUpdate(
+        tx,
+        dryRun,
+        'financial_accounts',
+        sql`opening_balance = 0, opening_date = NULL, updated_at = now()`,
+        sql`(${sharedAwareScope}) AND (opening_balance <> 0 OR opening_date IS NOT NULL)`,
+      );
+    }
+
+    // 6. Record a post-wipe audit event so the reset itself is traceable in-DB.
+    let auditEventId: string | null = null;
+    if (!dryRun) {
+      auditEventId = crypto.randomUUID();
+      const deletedTotal = Object.values(tableCounts).reduce((sum, n) => sum + n, 0);
+      const payload = JSON.stringify({
+        stationCode: station.code,
+        deletedTotal,
+        fuelPricesKept,
+        resetOpeningBalances,
+        resetDocumentSequences,
+        isMultiStationOrg,
+        resetColumns: {
+          nozzles: nozzlesReset,
+          customers: customersReset,
+          financialAccounts: financialAccountsReset,
+          documentSequences: documentSequencesReset,
+        },
+      });
+      await tx.execute(sql`
+        INSERT INTO events (
+          event_id,
+          event_type,
+          organization_id,
+          station_id,
+          aggregate_type,
+          aggregate_id,
+          occurred_at,
+          payload
+        ) VALUES (
+          ${auditEventId}::uuid,
+          'STATION_TRANSACTIONAL_DATA_RESET',
+          ${orgId}::uuid,
+          ${stationId}::uuid,
+          'station',
+          ${stationId}::uuid,
+          now(),
+          ${payload}::jsonb
+        )
+      `);
     }
 
     return {
@@ -408,6 +430,7 @@ export async function resetStation(
         documentSequences: documentSequencesReset,
       },
       skippedOrgScoped,
+      auditEventId,
     };
   });
 }

@@ -79,6 +79,13 @@ jobs:
     environment: production
     steps:
       - uses: actions/checkout@v7
+      - name: Confirm dispatch is on main
+        run: |
+          git fetch origin main
+          if [ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]; then
+            echo "::error::Production station reset must be dispatched from the latest main commit."
+            exit 1
+          fi
       - uses: actions/setup-node@v7
         with:
           node-version: 22

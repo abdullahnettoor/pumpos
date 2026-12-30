@@ -4,7 +4,7 @@
  * infrastructure, products, latest fuel prices, customers, suppliers, and
  * financial accounts.
  *
- * Dry-run by default. Pass `--apply` (or `DRY_RUN=false`) to execute.
+ * Dry-run by default (fails closed). Pass `--apply` (or `DRY_RUN=false`) to execute.
  *
  * Usage:
  *   DIRECT_DATABASE_URL=... npm run db:reset-station -w @pump/db -- \
@@ -21,9 +21,16 @@ function readFlagValue(args, flag) {
   return args[idx + 1];
 }
 
-function parseBoolEnv(value, fallback) {
-  if (value === undefined || value === '') return fallback;
-  return value.toLowerCase() === 'true';
+/** Fail-closed parser for safety-critical flags that default to true (e.g. DRY_RUN). */
+function parseDefaultTrueEnv(value) {
+  if (value === undefined) return true;
+  return value.trim().toLowerCase() !== 'false';
+}
+
+/** Fail-closed parser for opt-in flags that default to false (e.g. RESET_DOCUMENT_SEQUENCES). */
+function parseDefaultFalseEnv(value) {
+  if (value === undefined) return false;
+  return value.trim().toLowerCase() === 'true';
 }
 
 const args = process.argv.slice(2);
@@ -34,12 +41,12 @@ const confirmStationCode =
   readFlagValue(args, '--confirm-code') ?? process.env.CONFIRM_STATION_CODE ?? '';
 
 const applyFlag = args.includes('--apply');
-const dryRun = applyFlag ? false : parseBoolEnv(process.env.DRY_RUN, true);
+const dryRun = applyFlag ? false : parseDefaultTrueEnv(process.env.DRY_RUN);
 const resetDocumentSequences =
-  args.includes('--reset-sequences') || parseBoolEnv(process.env.RESET_DOCUMENT_SEQUENCES, false);
+  args.includes('--reset-sequences') || parseDefaultFalseEnv(process.env.RESET_DOCUMENT_SEQUENCES);
 const resetOpeningBalances = args.includes('--keep-opening-balances')
   ? false
-  : parseBoolEnv(process.env.RESET_OPENING_BALANCES, true);
+  : parseDefaultTrueEnv(process.env.RESET_OPENING_BALANCES);
 
 const url = process.env.DIRECT_DATABASE_URL || process.env.DATABASE_URL;
 if (!url) {
@@ -66,12 +73,13 @@ function buildMarkdownSummary(result) {
     `- **Organization stations:** ${result.organizationStationCount}${result.isMultiStationOrg ? ' (multi-station org — org-shared resets skipped)' : ''}`,
     `- **Total transactional rows ${result.dryRun ? 'matched' : 'deleted'}:** ${totalRows}`,
     `- **Latest fuel prices kept:** ${result.fuelPricesKept}`,
-    '',
-    '### Row counts by table',
-    '',
-    '| Table | Rows |',
-    '| --- | ---: |',
   ];
+
+  if (result.auditEventId) {
+    lines.push(`- **Audit event ID:** \`${result.auditEventId}\``);
+  }
+
+  lines.push('', '### Row counts by table', '', '| Table | Rows |', '| --- | ---: |');
 
   if (nonZeroEntries.length === 0) {
     lines.push('| _(none — already clean)_ | 0 |');
@@ -87,7 +95,7 @@ function buildMarkdownSummary(result) {
     '',
     `- \`nozzles.current_reading\`: ${result.resetColumns.nozzles}`,
     `- \`customers.prepaid_balance\`: ${result.resetColumns.customers}`,
-    `- \`financial_accounts.opening_balance\`: ${result.resetColumns.financialAccounts}`,
+    `- \`financial_accounts.opening_balance / opening_date\`: ${result.resetColumns.financialAccounts}`,
     `- \`document_sequences.last_number\`: ${result.resetColumns.documentSequences}`,
   );
 
