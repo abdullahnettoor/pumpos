@@ -384,7 +384,8 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
         {error && <Banner severity="danger">{error}</Banner>}
 
         {duList.map((du) => {
-          const duLabelText = `Dispenser ${dispenserLabel({ duCode: du.code, duName: du.name })}`;
+          const duLabelText =
+            dispenserLabel({ duCode: du.code, duName: du.name }) ?? du.code ?? du.name ?? '';
           const row = assignments.find((a) => a.duId === du.id);
           const openingFloat = row?.openingFloat ?? 0;
           const isRunning = runningByDu[du.id] !== false;

@@ -81,6 +81,35 @@ describe('OpenShiftForm', () => {
     restoreConsole();
   });
 
+  it('labels each dispenser card with its DU code without a "Dispenser" prefix', () => {
+    renderForm({ dispensers: [{ id: 'du-1', code: 'DU-1', name: 'Dispenser 1' }] });
+    expect(screen.getByRole('group', { name: 'DU-1' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: /Dispenser DU-1/i })).toBeNull();
+  });
+
+  it('renders shift-wide POS as compact toggle pills with a bulk select action', () => {
+    const onToggleTerminal = vi.fn();
+    const onToggleAllSharedTerminals = vi.fn();
+    renderForm({
+      terminals: [
+        { id: 'pos-1', label: 'Paytm POS 1', supportedModes: ['CARD', 'UPI'] },
+        { id: 'pos-2', label: 'PhonePe POS 1', supportedModes: ['CARD', 'UPI'] },
+      ],
+      terminalAssignments: [],
+      onToggleTerminal,
+      onToggleAllSharedTerminals,
+    });
+    const posGroup = screen.getByRole('group', { name: 'Shift-wide POS' });
+    expect(within(posGroup).queryAllByRole('switch')).toHaveLength(0);
+    expect(within(posGroup).getByText('0 of 2 selected')).toBeTruthy();
+    const pill = within(posGroup).getByRole('button', { name: /Paytm POS 1/ });
+    expect(pill.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(pill);
+    expect(onToggleTerminal).toHaveBeenCalledWith('pos-1', true);
+    fireEvent.click(within(posGroup).getByRole('button', { name: 'Select all' }));
+    expect(onToggleAllSharedTerminals).toHaveBeenCalledWith(['pos-1', 'pos-2'], true);
+  });
+
   it('renders the open-shift form', () => {
     renderForm();
     expect(screen.getByText('Shift details')).toBeDefined();

@@ -81,7 +81,7 @@ export interface TopBarProps {
   pageLabel?: string;
   /** Global search click/shortcut handler. Opens command palette. */
   onOpenSearch?: () => void;
-  /** Search button placeholder text. Defaults to "Search customers, suppliers, products…". */
+  /** Search button placeholder text. Defaults to "Search pages, reports, customers, suppliers…". */
   searchPlaceholder?: string;
   /** Quick-create actions shown in the "+ New" menu. */
   quickCreate?: QuickCreateAction[];
@@ -260,7 +260,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   stationSwitcher = null,
   pageLabel,
   onOpenSearch,
-  searchPlaceholder = 'Search customers, suppliers, products\u2026',
+  searchPlaceholder = 'Search pages, reports, customers, suppliers\u2026',
   quickCreate = [],
   notifications = [],
   userInitials,

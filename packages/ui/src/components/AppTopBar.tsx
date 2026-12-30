@@ -25,9 +25,14 @@ import {
   type SyncStatus,
   PumpOSLockup,
   ConceptIcon,
-  Icon,
 } from '../pump-ds/index.js';
-import { useCustomers, useStationSuppliers, useProducts } from '../query/hooks.js';
+import {
+  useCustomers,
+  useFinancialAccounts,
+  useProducts,
+  useStationSuppliers,
+} from '../query/hooks.js';
+import { buildNavigationCommandGroups } from './commandPaletteGroups.js';
 import { useStationAlerts } from '../query/useStationAlerts.js';
 import { inr } from '../utils/format.js';
 import { useRunTask } from '../utils/runTask.js';
@@ -95,6 +100,7 @@ export const AppTopBar: React.FC<AppTopBarProps> = ({
   // `null` in the browser, where the top bar renders exactly as before.
   const titleBar = useDesktopTitleBar();
   const canSeeFinancials = can(principalFor(userRole), 'reports.view');
+  const canSeeAccounts = can(principalFor(userRole), 'pages.accounts');
   const stationId = selectedStation?.id;
 
   const { data: customers } = useCustomers(true, { enabled: canSeeFinancials });
@@ -105,6 +111,10 @@ export const AppTopBar: React.FC<AppTopBarProps> = ({
     enabled: canSeeFinancials,
   });
   const { data: products } = useProducts();
+  // Operational tier: only fetch accounts once the palette is opened.
+  const { data: financialAccounts } = useFinancialAccounts(stationId, {
+    enabled: open && stationReady && canSeeAccounts,
+  });
   const stationAlerts = useStationAlerts(stationId, stationReady && canSeeFinancials);
 
   // --- station breadcrumb: a dropdown only when more than one station is reachable ---
@@ -346,19 +356,16 @@ export const AppTopBar: React.FC<AppTopBarProps> = ({
       });
     }
 
-    // Go to (from nav)
-    groups.push({
-      heading: 'Go to',
-      items: navItems
-        .filter((n) => !n.permission || can(principalFor(userRole), n.permission))
-        .map<CommandItem>((n) => ({
-          id: `nav-${n.path}`,
-          label: n.label,
-          icon: <Icon name={n.icon} />,
-          keywords: ['open', 'go'],
-          onSelect: () => onNavigate(n.path),
-        })),
-    });
+    // Navigation: accounts, top-level pages, sub-views/tabs, and reports
+    groups.push(
+      ...buildNavigationCommandGroups({
+        navItems,
+        userRole,
+        stationReady,
+        accounts: financialAccounts,
+        onNavigate,
+      }),
+    );
 
     return groups;
   }, [
@@ -366,8 +373,10 @@ export const AppTopBar: React.FC<AppTopBarProps> = ({
     customers,
     suppliers,
     products,
+    financialAccounts,
     navItems,
     userRole,
+    stationReady,
     canSeeFinancials,
     onNavigate,
   ]);

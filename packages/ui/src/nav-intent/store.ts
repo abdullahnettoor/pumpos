@@ -24,7 +24,14 @@ export interface NavIntent {
   /** Focus a specific supplier (opens their statement drawer). */
   focusSupplierId?: string;
   /** Focus a specific inventory tab + entity (tank card / merchandise row). */
-  focusInventoryTab?: 'tanks' | 'items' | 'density' | 'decantations';
+  focusInventoryTab?:
+    | 'tanks'
+    | 'dips'
+    | 'density'
+    | 'items'
+    | 'movements'
+    | 'variances'
+    | 'decantations';
   focusInventoryId?: string;
   /**
    * Open a drawer immediately on arrival at the destination page.

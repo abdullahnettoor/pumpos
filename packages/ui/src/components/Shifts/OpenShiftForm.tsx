@@ -2,7 +2,15 @@ import React, { useId, useMemo, useState } from 'react';
 import { cn } from '../../pump-ds/lib/cn.js';
 import { Controller } from 'react-hook-form';
 import { Info, Play } from 'lucide-react';
-import { Panel, Button, Chip, DatePickerButton, Form, SectionHeader } from '../../pump-ds/index.js';
+import {
+  Panel,
+  Button,
+  Chip,
+  DatePickerButton,
+  Form,
+  Icon,
+  SectionHeader,
+} from '../../pump-ds/index.js';
 import { Field, Select, NumberInput } from '../primitives/Field.js';
 import { InfoTip } from '../primitives/InfoTip.js';
 import { Switch } from '../primitives/Toggle.js';
@@ -53,6 +61,7 @@ interface OpenShiftFormProps {
   terminalAssignments: { terminalId: string; duId: string }[];
   onTerminalAssignmentChange: (terminalId: string, duId: string) => void;
   onToggleTerminal?: (terminalId: string, included: boolean) => void;
+  onToggleAllSharedTerminals?: (terminalIds: string[], included: boolean) => void;
   selectedTemplateId: string;
   businessDate: string;
   currentBusinessDate: string;
@@ -163,7 +172,7 @@ const DispenserAssignmentCard: React.FC<{
   onTerminalAssignmentChange,
 }) => {
   const floatWarning = openingFloatWarning(openingFloat, previousFloat);
-  const label = `Dispenser ${dispenserLabel({ duCode: du.code, duName: du.name })}`;
+  const label = dispenserLabel({ duCode: du.code, duName: du.name }) ?? du.code ?? du.name ?? '';
   const duIdOf = (terminalId: string) =>
     terminalAssignments.find((t) => t.terminalId === terminalId)?.duId ?? '';
   const mine = terminals.filter(
@@ -324,6 +333,7 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
   terminalAssignments,
   onTerminalAssignmentChange,
   onToggleTerminal,
+  onToggleAllSharedTerminals,
   selectedTemplateId,
   businessDate,
   currentBusinessDate,
@@ -383,7 +393,6 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
   const allIdleRunning =
     idleDispensers.length > 0 && activeDispensers.length === idleDispensers.length;
   const allDispensersOff = activeDispensers.length === 0;
-  const isPartialShift = activeDispensers.length < (dispensers?.length ?? 0);
   const unattendedDispensers = useMemo(
     () =>
       activeDispensers.filter((du: DispenserOption) => {
@@ -757,43 +766,94 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
           </section>
         )}
 
-        {sharedTerminals.length > 0 && (
-          <Panel
-            title="Shift-wide POS"
-            titleAddon={
-              <InfoTip label="About shift-wide POS" placement="bottom">
-                Not tied to a pump. Any attendant can declare these at handover — attach one to a
-                dispenser above if only that pump uses it.
-              </InfoTip>
-            }
-            role="group"
-            aria-label="Shift-wide POS"
-          >
-            <div className="flex flex-wrap gap-1.5">
-              {sharedTerminals.map((term: TerminalOption) => {
-                const owner = busyResources?.terminalIds[term.id];
-                const included = terminalAssignments.some((t) => t.terminalId === term.id);
-                if (!owner && onToggleTerminal && (isPartialShift || !included)) {
-                  return (
-                    <Switch
-                      key={term.id}
-                      id={`use-terminal-${term.id}`}
-                      checked={included}
-                      label={`Use ${terminalLabel(term)}`}
-                      onChange={(event) => onToggleTerminal(term.id, event.target.checked)}
-                    />
-                  );
+        {sharedTerminals.length > 0 &&
+          (() => {
+            const selectableShared = sharedTerminals.filter(
+              (term: TerminalOption) => !busyResources?.terminalIds[term.id],
+            );
+            const selectedSharedCount = selectableShared.filter((term: TerminalOption) =>
+              terminalAssignments.some((t) => t.terminalId === term.id),
+            ).length;
+            const allSharedSelected =
+              selectableShared.length > 0 && selectedSharedCount === selectableShared.length;
+            const handleBulkShared = () => {
+              const ids = selectableShared.map((t: TerminalOption) => t.id);
+              if (onToggleAllSharedTerminals) {
+                onToggleAllSharedTerminals(ids, !allSharedSelected);
+              } else if (onToggleTerminal) {
+                for (const id of ids) onToggleTerminal(id, !allSharedSelected);
+              }
+            };
+            return (
+              <Panel
+                title="Shift-wide POS"
+                titleAddon={
+                  <InfoTip label="About shift-wide POS" placement="bottom">
+                    Not tied to a pump. Select any shared terminals this shift will use — any
+                    attendant can declare them at handover. Attach a POS to a dispenser above if
+                    only that pump uses it.
+                  </InfoTip>
                 }
-                return (
-                  <Chip key={term.id} size="sm" tone="neutral" variant="soft">
-                    {terminalLabel(term)}
-                    {owner ? ` — In Shift ${owner.shiftLabel}` : ''}
-                  </Chip>
-                );
-              })}
-            </div>
-          </Panel>
-        )}
+                action={
+                  selectableShared.length > 1 && onToggleTerminal ? (
+                    <div className="flex items-center gap-2">
+                      <span className="text-[12px] text-ink-muted tabular-nums">
+                        {selectedSharedCount} of {selectableShared.length} selected
+                      </span>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="xs"
+                        onClick={handleBulkShared}
+                      >
+                        {allSharedSelected ? 'Deselect all' : 'Select all'}
+                      </Button>
+                    </div>
+                  ) : undefined
+                }
+                role="group"
+                aria-label="Shift-wide POS"
+              >
+                <div className="flex flex-wrap gap-1.5">
+                  {sharedTerminals.map((term: TerminalOption) => {
+                    const owner = busyResources?.terminalIds[term.id];
+                    const included = terminalAssignments.some((t) => t.terminalId === term.id);
+                    if (!owner && onToggleTerminal) {
+                      return (
+                        <button
+                          key={term.id}
+                          type="button"
+                          aria-pressed={included}
+                          onClick={() => onToggleTerminal(term.id, !included)}
+                          className={
+                            included
+                              ? 'inline-flex cursor-pointer items-center gap-1 rounded-chip border border-brand bg-brand/10 px-2.5 py-1 text-[12px] font-medium text-ink transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand'
+                              : 'inline-flex cursor-pointer items-center gap-1 rounded-chip border border-border-soft bg-surface px-2.5 py-1 text-[12px] text-ink-muted transition-colors hover:bg-surface-alt hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand'
+                          }
+                        >
+                          {included && (
+                            <Icon
+                              name="check"
+                              size="xs"
+                              className="text-brand"
+                              aria-hidden="true"
+                            />
+                          )}
+                          {terminalLabel(term)}
+                        </button>
+                      );
+                    }
+                    return (
+                      <Chip key={term.id} size="sm" tone="neutral" variant="soft">
+                        {terminalLabel(term)}
+                        {owner ? ` — In Shift ${owner.shiftLabel}` : ''}
+                      </Chip>
+                    );
+                  })}
+                </div>
+              </Panel>
+            );
+          })()}
 
         {changesDuringShift.length > 0 && (
           <Banner severity="warning">

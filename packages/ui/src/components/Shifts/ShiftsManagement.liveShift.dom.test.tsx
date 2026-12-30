@@ -421,6 +421,12 @@ describe('concurrent Shifts', () => {
     expect(
       (screen.getByRole('switch', { name: 'Running this shift' }) as HTMLInputElement).checked,
     ).toBe(true);
+    // Idle shift-wide POS terminals default to off until explicitly selected.
+    const pos2Pill = screen.getByRole('button', { name: /Idle POS/ });
+    expect(pos2Pill.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(pos2Pill);
+    expect(pos2Pill.getAttribute('aria-pressed')).toBe('true');
+
     fireEvent.change(attendant, { target: { value: 'u2' } });
     fireEvent.click(screen.getByRole('button', { name: /Start shift operations/ }));
     await waitFor(() =>
