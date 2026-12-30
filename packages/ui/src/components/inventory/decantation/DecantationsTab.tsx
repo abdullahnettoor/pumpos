@@ -169,6 +169,8 @@ export const DecantationsTab: React.FC<DecantationsTabProps> = ({ station, userR
     stationId,
     fuelProducts.map((p) => p.id),
   );
+  const awaitingHasError = purchaseQs.some((q) => q.isError);
+  const awaitingLoading = purchaseQs.some((q) => q.isPending && q.fetchStatus !== 'idle');
   const awaitingPurchases = useMemo(() => {
     const items: Array<{
       purchaseId: string;
@@ -402,58 +404,71 @@ export const DecantationsTab: React.FC<DecantationsTabProps> = ({ station, userR
             chamber not emptied.
           </Banner>
         )}
-        {awaitingPurchases.length > 0 && (
+        {(awaitingHasError || awaitingLoading || awaitingPurchases.length > 0) && (
           <section className="flex flex-col gap-2" aria-label="Awaiting decantation">
             <SectionHeader
               title="Awaiting decantation"
-              subtitle={countOf(awaitingPurchases.length, 'invoice', 'invoices')}
+              subtitle={
+                awaitingPurchases.length > 0
+                  ? countOf(awaitingPurchases.length, 'invoice', 'invoices')
+                  : undefined
+              }
             />
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {awaitingPurchases.map((p) => (
-                <div
-                  key={p.purchaseId}
-                  className="flex flex-col justify-between gap-2 rounded-card border border-border-soft bg-surface p-3"
-                >
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[13px] font-semibold text-ink">{p.productName}</span>
-                        <span className="font-mono text-[12px] text-ink-muted">{p.label}</span>
-                      </div>
-                      <span className="whitespace-nowrap font-mono text-[13px] font-medium tabular-nums text-ink">
-                        {formatQuantity(p.invoiceQty, 'L')}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 text-[12px] text-ink-muted">
-                      <span className="truncate">
-                        {p.supplierName ?? '—'} · {formatDate(p.entryDate)}
-                      </span>
-                      {p.invoiceDensity != null && (
-                        <span className="whitespace-nowrap font-mono tabular-nums">
-                          {formatDensity(p.invoiceDensity)} kg/m³
+            <DataSection
+              title="awaiting fuel purchases"
+              query={purchaseQs}
+              placeholderHeight={96}
+              isEmpty={awaitingPurchases.length === 0}
+            >
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {awaitingPurchases.map((p) => (
+                  <div
+                    key={`${p.purchaseId}-${p.productId}`}
+                    className="flex flex-col justify-between gap-2 rounded-card border border-border-soft bg-surface p-3"
+                  >
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[13px] font-semibold text-ink">
+                            {p.productName}
+                          </span>
+                          <span className="font-mono text-[12px] text-ink-muted">{p.label}</span>
+                        </div>
+                        <span className="whitespace-nowrap font-mono text-[13px] font-medium tabular-nums text-ink">
+                          {formatQuantity(p.invoiceQty, 'L')}
                         </span>
-                      )}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[12px] text-ink-muted">
+                        <span className="truncate">
+                          {p.supplierName ?? '—'} · {formatDate(p.entryDate)}
+                        </span>
+                        {p.invoiceDensity != null && (
+                          <span className="whitespace-nowrap font-mono tabular-nums">
+                            {formatDensity(p.invoiceDensity)} kg/m³
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <StatusChip status="awaiting-decantation" size="md" />
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        leftIcon={<Icon name="truck" size="xs" />}
+                        onClick={() =>
+                          setDrawer({
+                            decantation: null,
+                            initialLinks: { [p.productId]: p.purchaseId },
+                          })
+                        }
+                      >
+                        Start decantation
+                      </Button>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <StatusChip status="awaiting-decantation" size="md" />
-                    <Button
-                      variant="secondary"
-                      size="xs"
-                      leftIcon={<Icon name="truck" size="xs" />}
-                      onClick={() =>
-                        setDrawer({
-                          decantation: null,
-                          initialLinks: { [p.productId]: p.purchaseId },
-                        })
-                      }
-                    >
-                      Start decantation
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            </DataSection>
           </section>
         )}
         <section className="flex flex-col gap-2">

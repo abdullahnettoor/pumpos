@@ -4,5 +4,7 @@ export { StatusChip } from './StatusChip.js';
 export type { StatusChipProps } from './StatusChip.js';
 export { VarianceChip } from './VarianceChip.js';
 export type { VarianceChipProps } from './VarianceChip.js';
+export { ToggleChip } from './ToggleChip.js';
+export type { ToggleChipProps } from './ToggleChip.js';
 export { STATUS_MAP } from './status-map.js';
 export type { PumpStatus, StatusMeta } from './status-map.js';

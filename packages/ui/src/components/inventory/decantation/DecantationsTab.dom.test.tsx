@@ -51,6 +51,8 @@ const visit = (over: Partial<DecantationView>): DecantationView => ({
 
 let decantations: DecantationView[] = [];
 let linkableByProduct: Record<string, Array<Record<string, unknown>>> = {};
+let linkableError: Error | null = null;
+const refetchLinkable = vi.fn();
 vi.mock('../../../query/hooks.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useDecantations: () => ({
@@ -62,7 +64,14 @@ vi.mock('../../../query/hooks.js', async (importOriginal) => ({
   }),
   useInventoryStatus: () => ({ data: tanks }),
   useLinkablePurchases: (_stationId: string | null, productIds: string[]) =>
-    productIds.map((id) => ({ data: linkableByProduct[id] ?? [], isLoading: false })),
+    productIds.map((id) => ({
+      data: linkableError ? undefined : (linkableByProduct[id] ?? []),
+      isPending: false,
+      isError: !!linkableError,
+      fetchStatus: 'idle' as const,
+      error: linkableError,
+      refetch: refetchLinkable,
+    })),
   useInvalidateOperational: () => async () => {},
 }));
 vi.mock('./DecantationDrawer.js', () => ({
@@ -90,6 +99,8 @@ const open = (role: 'Owner' | 'Manager' = 'Owner') =>
 
 beforeEach(() => {
   linkableByProduct = {};
+  linkableError = null;
+  refetchLinkable.mockClear();
   decantations = [
     visit({
       id: 'a',
@@ -257,5 +268,14 @@ describe('DecantationsTab', () => {
     expect(within(awaiting).getByText('14,000.00 L')).toBeTruthy();
     fireEvent.click(within(awaiting).getByRole('button', { name: /Start decantation/ }));
     expect(screen.getByTestId('drawer').textContent).toBe('new:{"p-ms":"pur-petrol-1"}');
+  });
+
+  it('surfaces a failed awaiting-purchases query with Retry instead of hiding the section', () => {
+    linkableError = new Error('network down');
+    open();
+    const awaiting = screen.getByRole('region', { name: 'Awaiting decantation' });
+    expect(within(awaiting).getByText(/Couldn't load awaiting fuel purchases/i)).toBeTruthy();
+    fireEvent.click(within(awaiting).getByRole('button', { name: 'Retry' }));
+    expect(refetchLinkable).toHaveBeenCalled();
   });
 });

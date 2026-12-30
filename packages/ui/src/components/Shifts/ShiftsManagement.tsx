@@ -707,18 +707,12 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
       new Set(dispensersList.filter((du) => !assignedSnapshotDuIds.has(du.id)).map((du) => du.id)),
     );
 
-    const termById = new Map(snapshot.terminalLinks.map((l) => [l.terminalId, l.duId ?? '']));
-    const terminalsList = (data?.terminals ?? []) as Array<{ id: string }>;
-    const mergedTerminals = terminalsList.map((t) => ({
-      terminalId: t.id,
-      duId: termById.get(t.id) ?? '',
-    }));
-    for (const link of snapshot.terminalLinks) {
-      if (!mergedTerminals.some((t) => t.terminalId === link.terminalId)) {
-        mergedTerminals.push({ terminalId: link.terminalId, duId: link.duId ?? '' });
-      }
-    }
-    setTerminalAssignments(mergedTerminals);
+    setTerminalAssignments(
+      snapshot.terminalLinks.map((link) => ({
+        terminalId: link.terminalId,
+        duId: link.duId ?? '',
+      })),
+    );
 
     setSelectedSubTab('today');
     setOpenFormVisible(true);

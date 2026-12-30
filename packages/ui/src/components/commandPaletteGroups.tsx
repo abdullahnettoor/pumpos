@@ -27,6 +27,7 @@ import {
   type Concept,
 } from '../pump-ds/index.js';
 import { inr } from '../utils/format.js';
+import { isDesktopApp } from '../utils/platform.js';
 
 /** Extra search synonyms for top-level sidebar pages so operators find moved or grouped features. */
 const PAGE_KEYWORDS: Partial<Record<string, string[]>> = {
@@ -228,7 +229,7 @@ export function buildNavigationCommandGroups(params: {
       keywords: ['download', 'installer', 'tauri', 'mac', 'windows'],
       path: ROUTES.organization,
       intent: { openOrganizationTab: 'desktop' },
-      visible: canViewOrg,
+      visible: canViewOrg && !isDesktopApp(),
     },
   ];
 

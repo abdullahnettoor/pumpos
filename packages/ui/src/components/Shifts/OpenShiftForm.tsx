@@ -2,15 +2,8 @@ import React, { useId, useMemo, useState } from 'react';
 import { cn } from '../../pump-ds/lib/cn.js';
 import { Controller } from 'react-hook-form';
 import { Info, Play } from 'lucide-react';
-import {
-  Panel,
-  Button,
-  Chip,
-  DatePickerButton,
-  Form,
-  Icon,
-  SectionHeader,
-} from '../../pump-ds/index.js';
+import { Panel, Button, Chip, DatePickerButton, Form, SectionHeader } from '../../pump-ds/index.js';
+import { ShiftWidePosPanel, terminalLabel } from './ShiftWidePosPanel.js';
 import { Field, Select, NumberInput } from '../primitives/Field.js';
 import { InfoTip } from '../primitives/InfoTip.js';
 import { Switch } from '../primitives/Toggle.js';
@@ -117,14 +110,6 @@ interface StaffOption {
   fullName: string;
   email?: string | null;
   role?: string | null;
-}
-
-/** "POS A (Card + UPI)" — the rails matter when deciding which pump it belongs to. */
-function terminalLabel(term: TerminalOption): string {
-  const rails = [term.supportsCard ? 'Card' : null, term.supportsUpi ? 'UPI' : null]
-    .filter(Boolean)
-    .join(' + ');
-  return `${term.label}${rails ? ` (${rails})` : ''}`;
 }
 
 /**
@@ -766,94 +751,13 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
           </section>
         )}
 
-        {sharedTerminals.length > 0 &&
-          (() => {
-            const selectableShared = sharedTerminals.filter(
-              (term: TerminalOption) => !busyResources?.terminalIds[term.id],
-            );
-            const selectedSharedCount = selectableShared.filter((term: TerminalOption) =>
-              terminalAssignments.some((t) => t.terminalId === term.id),
-            ).length;
-            const allSharedSelected =
-              selectableShared.length > 0 && selectedSharedCount === selectableShared.length;
-            const handleBulkShared = () => {
-              const ids = selectableShared.map((t: TerminalOption) => t.id);
-              if (onToggleAllSharedTerminals) {
-                onToggleAllSharedTerminals(ids, !allSharedSelected);
-              } else if (onToggleTerminal) {
-                for (const id of ids) onToggleTerminal(id, !allSharedSelected);
-              }
-            };
-            return (
-              <Panel
-                title="Shift-wide POS"
-                titleAddon={
-                  <InfoTip label="About shift-wide POS" placement="bottom">
-                    Not tied to a pump. Select any shared terminals this shift will use — any
-                    attendant can declare them at handover. Attach a POS to a dispenser above if
-                    only that pump uses it.
-                  </InfoTip>
-                }
-                action={
-                  selectableShared.length > 1 && onToggleTerminal ? (
-                    <div className="flex items-center gap-2">
-                      <span className="text-[12px] text-ink-muted tabular-nums">
-                        {selectedSharedCount} of {selectableShared.length} selected
-                      </span>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="xs"
-                        onClick={handleBulkShared}
-                      >
-                        {allSharedSelected ? 'Deselect all' : 'Select all'}
-                      </Button>
-                    </div>
-                  ) : undefined
-                }
-                role="group"
-                aria-label="Shift-wide POS"
-              >
-                <div className="flex flex-wrap gap-1.5">
-                  {sharedTerminals.map((term: TerminalOption) => {
-                    const owner = busyResources?.terminalIds[term.id];
-                    const included = terminalAssignments.some((t) => t.terminalId === term.id);
-                    if (!owner && onToggleTerminal) {
-                      return (
-                        <button
-                          key={term.id}
-                          type="button"
-                          aria-pressed={included}
-                          onClick={() => onToggleTerminal(term.id, !included)}
-                          className={
-                            included
-                              ? 'inline-flex cursor-pointer items-center gap-1 rounded-chip border border-brand bg-brand/10 px-2.5 py-1 text-[12px] font-medium text-ink transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand'
-                              : 'inline-flex cursor-pointer items-center gap-1 rounded-chip border border-border-soft bg-surface px-2.5 py-1 text-[12px] text-ink-muted transition-colors hover:bg-surface-alt hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand'
-                          }
-                        >
-                          {included && (
-                            <Icon
-                              name="check"
-                              size="xs"
-                              className="text-brand"
-                              aria-hidden="true"
-                            />
-                          )}
-                          {terminalLabel(term)}
-                        </button>
-                      );
-                    }
-                    return (
-                      <Chip key={term.id} size="sm" tone="neutral" variant="soft">
-                        {terminalLabel(term)}
-                        {owner ? ` — In Shift ${owner.shiftLabel}` : ''}
-                      </Chip>
-                    );
-                  })}
-                </div>
-              </Panel>
-            );
-          })()}
+        <ShiftWidePosPanel
+          terminals={sharedTerminals}
+          terminalAssignments={terminalAssignments}
+          busyResources={busyResources}
+          onToggleTerminal={onToggleTerminal}
+          onToggleAllSharedTerminals={onToggleAllSharedTerminals}
+        />
 
         {changesDuringShift.length > 0 && (
           <Banner severity="warning">
