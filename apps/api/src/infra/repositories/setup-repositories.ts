@@ -329,6 +329,19 @@ export class DrizzleShiftTemplateRepository implements ShiftTemplateRepository {
       .returning({ id: schema.shiftTemplates.id });
     return rows.length > 0;
   }
+  async isReferencedByShifts(id: string, organizationId: string): Promise<boolean> {
+    const [r] = await this.db
+      .select({ id: schema.shifts.id })
+      .from(schema.shifts)
+      .where(
+        and(
+          eq(schema.shifts.shiftTemplateId, id),
+          eq(schema.shifts.organizationId, organizationId),
+        ),
+      )
+      .limit(1);
+    return Boolean(r);
+  }
   async listByOrganization(organizationId: string): Promise<ShiftTemplate[]> {
     const rows = await this.db
       .select()

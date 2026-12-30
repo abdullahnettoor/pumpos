@@ -1516,12 +1516,12 @@ stationSetupRouter.put(
       );
     }
     const body = await c.req.json().catch(() => ({}));
-    const db = c.var.db;
-    const useCase = new UpdateShiftTemplate({
-      repository: new DrizzleShiftTemplateRepository(db),
-      events: createDispatcher(db),
-    });
-    const result = await useCase.execute({ ...body, id }, buildContext(user));
+    const result = await runInTransaction(c.var.db, (tx, events) =>
+      new UpdateShiftTemplate({
+        repository: new DrizzleShiftTemplateRepository(tx),
+        events,
+      }).execute({ ...body, id }, buildContext(user)),
+    );
     return sendResult(c, result);
   },
 );
@@ -1542,12 +1542,12 @@ stationSetupRouter.delete(
         403,
       );
     }
-    const db = c.var.db;
-    const useCase = new DeleteShiftTemplate({
-      repository: new DrizzleShiftTemplateRepository(db),
-      events: createDispatcher(db),
-    });
-    const result = await useCase.execute({ id }, buildContext(user));
+    const result = await runInTransaction(c.var.db, (tx, events) =>
+      new DeleteShiftTemplate({
+        repository: new DrizzleShiftTemplateRepository(tx),
+        events,
+      }).execute({ id }, buildContext(user)),
+    );
     return sendResult(c, result);
   },
 );

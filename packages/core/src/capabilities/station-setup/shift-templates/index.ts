@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   BusinessEvents,
+  conflictError,
   err,
   eventFromContext,
   notFoundError,
@@ -27,6 +28,7 @@ export interface ShiftTemplate {
 
 export interface ShiftTemplateRepository extends TenantRepository<ShiftTemplate> {
   deleteById(id: string, organizationId: string): Promise<boolean>;
+  isReferencedByShifts(id: string, organizationId: string): Promise<boolean>;
   listByOrganization(organizationId: string): Promise<ShiftTemplate[]>;
 }
 
@@ -180,6 +182,14 @@ export class DeleteShiftTemplate implements UseCase<{ id: string }, ShiftTemplat
     const existing = await this.deps.repository.findById(input.id, ctx.organizationId);
     if (!existing || existing.organizationId !== ctx.organizationId)
       return err(notFoundError('ShiftTemplate', input.id));
+    if (await this.deps.repository.isReferencedByShifts(existing.id, ctx.organizationId)) {
+      return err(
+        conflictError(
+          'This shift template is used by existing shifts and cannot be deleted. Deactivate it instead.',
+          { shiftTemplateId: existing.id },
+        ),
+      );
+    }
     await this.deps.repository.deleteById(existing.id, ctx.organizationId);
     await this.deps.events.publish([
       eventFromContext(ctx, {
