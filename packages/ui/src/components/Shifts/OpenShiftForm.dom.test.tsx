@@ -92,8 +92,8 @@ describe('OpenShiftForm', () => {
     const onToggleAllSharedTerminals = vi.fn();
     renderForm({
       terminals: [
-        { id: 'pos-1', label: 'Paytm POS 1', supportedModes: ['CARD', 'UPI'] },
-        { id: 'pos-2', label: 'PhonePe POS 1', supportedModes: ['CARD', 'UPI'] },
+        { id: 'pos-1', label: 'Paytm POS 1', supportsCard: true, supportsUpi: true },
+        { id: 'pos-2', label: 'PhonePe POS 1', supportsCard: true, supportsUpi: true },
       ],
       terminalAssignments: [],
       onToggleTerminal,

@@ -166,10 +166,8 @@ const DispenserAssignmentCard: React.FC<{
   const attachable = terminals.filter(
     (term) => duIdOf(term.id) !== du.id && !busyResources?.terminalIds[term.id],
   );
-  const allPosBusy =
-    attachable.length === 0 &&
-    mine.length === 0 &&
-    terminals.some((term) => !!busyResources?.terminalIds[term.id]);
+  const hasBusyPos = terminals.some((term) => !!busyResources?.terminalIds[term.id]);
+  const noAttachablePos = attachable.length === 0;
   const nameOfDu = (duId: string) => {
     const other = dispensers.find((d) => d.id === duId);
     return other ? dispenserLabel({ duCode: other.code, duName: other.name }) : null;
@@ -270,14 +268,16 @@ const DispenserAssignmentCard: React.FC<{
                 <Select
                   id={`attach-pos-${du.id}`}
                   value=""
-                  disabled={allPosBusy}
+                  disabled={noAttachablePos}
                   onChange={(e) => {
                     if (e.target.value) onTerminalAssignmentChange(e.target.value, du.id);
                   }}
                 >
                   <option value="">
-                    {allPosBusy
-                      ? 'All POS in use by another shift'
+                    {noAttachablePos
+                      ? mine.length === 0 && hasBusyPos
+                        ? 'All POS in use by another shift'
+                        : 'No other POS available'
                       : mine.length > 0
                         ? '— Attach another POS —'
                         : '— No POS attached —'}

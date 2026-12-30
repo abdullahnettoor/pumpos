@@ -24,12 +24,13 @@ export function terminalLabel(
 export function summarizeBusyTerminals(
   terminals: readonly { id: string }[],
   busyResources?: BusyShiftResources,
+  excludeShiftId?: string,
 ): Array<{ shiftLabel: string; count: number }> {
   if (!busyResources) return [];
   const counts = new Map<string, number>();
   for (const term of terminals) {
     const owner = busyResources.terminalIds[term.id];
-    if (!owner) continue;
+    if (!owner || (excludeShiftId && owner.shiftId === excludeShiftId)) continue;
     counts.set(owner.shiftLabel, (counts.get(owner.shiftLabel) ?? 0) + 1);
   }
   return [...counts].map(([shiftLabel, count]) => ({ shiftLabel, count }));

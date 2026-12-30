@@ -6,7 +6,8 @@ import { Field, NumberInput, Select, Textarea } from '../primitives/Field.js';
 import { Checkbox, Switch } from '../primitives/Toggle.js';
 import { Tooltip } from '../primitives/Tooltip.js';
 import { useToast } from '../primitives/ToastProvider.js';
-import { Button, Chip, Form, Icon, Panel } from '../../pump-ds/index.js';
+import { Button, Chip, Form, Icon, Panel, ToggleChip } from '../../pump-ds/index.js';
+import { summarizeBusyTerminals, terminalLabel } from './ShiftWidePosPanel.js';
 import { useUpdateOpenShiftSetupMutation } from '../../query/hooks.js';
 import { useKeyedSave } from '../../office-records/useKeyedSave.js';
 import type { UpdateOpenShiftSetupPayload } from '../../services/cloud.js';
@@ -80,13 +81,6 @@ export interface EditShiftSetupDrawerProps {
   lastShift?: any;
   lastShiftSummary?: any;
   onSaved?: () => void;
-}
-
-function terminalLabel(term: TerminalOption): string {
-  const rails = [term.supportsCard ? 'Card' : null, term.supportsUpi ? 'UPI' : null]
-    .filter(Boolean)
-    .join(' + ');
-  return `${term.label}${rails ? ` (${rails})` : ''}`;
 }
 
 export const EditShiftSetupDrawer: React.FC<EditShiftSetupDrawerProps> = (props) =>
@@ -407,7 +401,14 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
           const floatWarning = openingFloatWarning(openingFloat, prevFloat);
 
           const mine = terminals.filter((t) => terminalDuOf(t.id) === du.id);
-          const attachable = terminals.filter((t) => terminalDuOf(t.id) !== du.id);
+          const attachable = terminals.filter(
+            (t) =>
+              terminalDuOf(t.id) !== du.id && !otherShiftLabel(busyResources?.terminalIds[t.id]),
+          );
+          const hasOtherShiftPos = terminals.some(
+            (t) => !!otherShiftLabel(busyResources?.terminalIds[t.id]),
+          );
+          const noAttachablePos = attachable.length === 0;
 
           return (
             <Panel
@@ -530,16 +531,22 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
                         <Select
                           id={`setup-pos-${du.id}`}
                           value=""
+                          disabled={noAttachablePos}
                           onChange={(e) => {
                             if (e.target.value) handleTerminalChange(e.target.value, du.id);
                           }}
                         >
                           <option value="">
-                            {mine.length > 0 ? '— Attach another POS —' : '— No POS attached —'}
+                            {noAttachablePos
+                              ? mine.length === 0 && hasOtherShiftPos
+                                ? 'All POS in use by another shift'
+                                : 'No other POS available'
+                              : mine.length > 0
+                                ? '— Attach another POS —'
+                                : '— No POS attached —'}
                           </option>
                           {attachable.map((term) => {
                             const heldBy = duNameOf(terminalDuOf(term.id));
-                            const owner = otherShiftLabel(busyResources?.terminalIds[term.id]);
                             const moveBlocked = isTerminalMoveBlocked(
                               term.id,
                               currentDuOf(term.id),
@@ -547,17 +554,9 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
                               blockedTerminals,
                             );
                             return (
-                              <option
-                                key={term.id}
-                                value={term.id}
-                                disabled={!!owner || moveBlocked}
-                              >
+                              <option key={term.id} value={term.id} disabled={moveBlocked}>
                                 {terminalLabel(term)}
-                                {owner
-                                  ? ` — In Shift ${owner}`
-                                  : heldBy
-                                    ? ` — on ${heldBy}`
-                                    : ' — shared'}
+                                {heldBy ? ` — on ${heldBy}` : ' — shared'}
                                 {moveBlocked ? ' (clear handover entries first)' : ''}
                               </option>
                             );
@@ -572,44 +571,61 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
           );
         })}
 
-        {sharedTerminals.length > 0 && (
-          <Panel title="Shift-wide (shared) POS" role="group" aria-label="Shift-wide POS">
-            <p className="mb-2 text-[12px] text-ink-muted">
-              Shared terminals can be declared on any handover. Attach one to a dispenser above to
-              assign it exclusively.
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {sharedTerminals.map((term) => {
-                const owner = otherShiftLabel(busyResources?.terminalIds[term.id]);
-                const included = terminalLinks.some((link) => link.terminalId === term.id);
-                const hasHandoverEntries = blockedTerminals.has(term.id);
-                return (
-                  <div key={term.id} className="flex items-center gap-1.5">
-                    <Switch
-                      id={`setup-use-terminal-${term.id}`}
-                      checked={included}
-                      disabled={!!owner || hasHandoverEntries}
-                      label={`Use ${terminalLabel(term)}`}
-                      onChange={(event) =>
-                        handleTerminalChange(term.id, event.target.checked ? '' : null)
-                      }
-                    />
-                    {owner && (
-                      <Chip size="sm" tone="neutral" variant="soft">
-                        In Shift {owner}
-                      </Chip>
-                    )}
-                    {hasHandoverEntries && (
-                      <Chip size="sm" tone="neutral" variant="soft">
-                        Has saved handover entries
-                      </Chip>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </Panel>
-        )}
+        {sharedTerminals.length > 0 &&
+          (() => {
+            const selectableShared = sharedTerminals.filter(
+              (term) => !otherShiftLabel(busyResources?.terminalIds[term.id]),
+            );
+            const busyGroups = summarizeBusyTerminals(sharedTerminals, busyResources, shift.id);
+            return (
+              <Panel title="Shift-wide (shared) POS" role="group" aria-label="Shift-wide POS">
+                <p className="mb-2 text-[12px] text-ink-muted">
+                  Shared terminals can be declared on any handover. Attach one to a dispenser above
+                  to assign it exclusively.
+                </p>
+                <div className="flex flex-col gap-2">
+                  {selectableShared.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectableShared.map((term) => {
+                        const included = terminalLinks.some((link) => link.terminalId === term.id);
+                        const hasHandoverEntries = blockedTerminals.has(term.id);
+                        return (
+                          <div key={term.id} className="flex items-center gap-1.5">
+                            <ToggleChip
+                              pressed={included}
+                              disabled={hasHandoverEntries}
+                              onClick={() => handleTerminalChange(term.id, included ? null : '')}
+                            >
+                              {terminalLabel(term)}
+                            </ToggleChip>
+                            {hasHandoverEntries && (
+                              <Chip size="sm" tone="neutral" variant="soft">
+                                Has saved handover entries
+                              </Chip>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {busyGroups.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-ink-muted">
+                      <span>
+                        {selectableShared.length === 0
+                          ? 'All POS terminals are in use'
+                          : 'In use by another shift'}
+                      </span>
+                      {busyGroups.map((g) => (
+                        <Chip key={g.shiftLabel} size="sm" tone="neutral" variant="soft">
+                          {g.count} POS · Shift {g.shiftLabel}
+                        </Chip>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </Panel>
+            );
+          })()}
 
         {pendingReassignments.length > 0 && (
           <Banner severity="warning" title="Existing records will be re-attributed">

@@ -3,6 +3,7 @@ import { Button, Chip, Icon, StatusChip } from '../../../pump-ds/index.js';
 import { cn } from '../../../pump-ds/lib/cn.js';
 import type { LinkablePurchase } from '@pump/shared';
 import { formatDate, formatDensity, formatQuantity } from '../../../utils/format.js';
+import { countOf } from '../../../utils/ledgerWindow.js';
 
 const PurchaseCard: React.FC<{
   purchase: LinkablePurchase;
@@ -20,18 +21,20 @@ const PurchaseCard: React.FC<{
       on ? 'border-brand bg-brand/10' : 'border-border-soft bg-surface hover:bg-surface-alt',
     )}
   >
-    <div className="flex justify-between gap-2 font-semibold">
-      <span className="inline-flex items-center gap-1">
+    <div className="flex justify-between gap-2">
+      <span className="inline-flex items-center gap-1 font-semibold">
         {on && <Icon name="check" size="xs" className="text-brand" aria-hidden="true" />}
         {p.invoiceNumber || p.documentNumber}
       </span>
-      <span className="tabular-nums">{formatQuantity(p.invoiceQty, 'L')}</span>
+      <span className="font-mono font-medium tabular-nums">
+        {formatQuantity(p.invoiceQty, 'L')}
+      </span>
     </div>
     <div className="flex justify-between gap-2 text-ink-muted">
       <span>
         {p.supplierName ?? '—'} · {formatDate(p.entryDate)}
       </span>
-      <span className="tabular-nums">
+      <span className="font-mono tabular-nums">
         {p.invoiceDensity != null ? `${formatDensity(p.invoiceDensity)} kg/m³` : 'no density'}
       </span>
     </div>
@@ -99,7 +102,7 @@ export const PurchaseCards: React.FC<{
           <Button type="button" variant="ghost" size="xs" onClick={() => setShowLinked((v) => !v)}>
             {showLinked
               ? 'Hide already-linked invoices'
-              : `Show ${alreadyLinked.length} already-linked ${alreadyLinked.length === 1 ? 'invoice' : 'invoices'}`}
+              : `Show ${countOf(alreadyLinked.length, 'already-linked invoice', 'already-linked invoices')}`}
           </Button>
           {showLinked && (
             <div className="grid w-full grid-cols-2 gap-1.5">

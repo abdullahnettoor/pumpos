@@ -153,16 +153,10 @@ describe('EditShiftSetupDrawer', () => {
       true,
     );
     expect(screen.getByRole('option', { name: /Abu Huraira/ })).toHaveProperty('disabled', false);
-    expect(screen.getByRole('option', { name: /POS B.*In Shift 20260912-2/ })).toHaveProperty(
-      'disabled',
-      true,
-    );
+    expect(screen.queryByRole('option', { name: /POS B/ })).toBeNull();
     const shared = screen.getByRole('group', { name: 'Shift-wide POS' });
-    expect(within(shared).getByRole('switch', { name: /Use POS B/ })).toHaveProperty(
-      'disabled',
-      true,
-    );
-    expect(within(shared).getByText('In Shift 20260912-2')).toBeDefined();
+    expect(within(shared).queryByRole('button', { name: /POS B/ })).toBeNull();
+    expect(within(shared).getByText('1 POS · Shift 20260912-2')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'Save setup' }));
     await waitFor(() => expect(updateShiftSetup).toHaveBeenCalledTimes(1));
     expect(updateShiftSetup.mock.calls[0][1].terminalLinks).toEqual([
@@ -174,7 +168,9 @@ describe('EditShiftSetupDrawer', () => {
     const [linked] = defaultShift().terminalLinks;
     mount(defaultShift({ isZeroState: true, handovers: [], terminalLinks: [linked] }));
 
-    expect(screen.getByRole('switch', { name: /Use POS B/ })).toHaveProperty('checked', false);
+    expect(screen.getByRole('button', { name: /POS B/ }).getAttribute('aria-pressed')).toBe(
+      'false',
+    );
     fireEvent.change(document.getElementById('setup-float-du-1')!, { target: { value: '2500' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save setup' }));
 
@@ -197,10 +193,10 @@ describe('EditShiftSetupDrawer', () => {
         }),
       );
 
-      const toggle = screen.getByRole('switch', { name: /Use POS B/ });
-      expect(toggle).toHaveProperty('checked', included);
+      const toggle = screen.getByRole('button', { name: /POS B/ });
+      expect(toggle.getAttribute('aria-pressed')).toBe(String(included));
       fireEvent.click(toggle);
-      expect(toggle).toHaveProperty('checked', !included);
+      expect(toggle.getAttribute('aria-pressed')).toBe(String(!included));
       fireEvent.click(screen.getByRole('button', { name: 'Save setup' }));
 
       await waitFor(() => expect(updateShiftSetup).toHaveBeenCalledTimes(1));
