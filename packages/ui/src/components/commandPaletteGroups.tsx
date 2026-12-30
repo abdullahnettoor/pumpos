@@ -1,5 +1,5 @@
 import React from 'react';
-import { can, type OperatorRole } from '@pump/shared';
+import { can, num, type OperatorRole } from '@pump/shared';
 import { principalFor } from '../access/effectivePrincipal.js';
 import type { NavIntent, NavItem } from './AppShell.js';
 import {
@@ -48,7 +48,22 @@ const PAGE_KEYWORDS: Partial<Record<string, string[]>> = {
   [ROUTES.expenses]: ['spending', 'office expense', 'voucher'],
   [ROUTES.income]: ['other income', 'receipts'],
   [ROUTES.insights]: ['analytics', 'trends', 'charts'],
-  [ROUTES.reports]: ['dssr', 'dsr', 'gst', 'profit', 'loss', 'pnl', 'statement'],
+  [ROUTES.reports]: [
+    'dssr',
+    'dsr',
+    'gst',
+    'profit',
+    'loss',
+    'pnl',
+    'statement',
+    'ageing',
+    'debtors',
+    'creditors',
+    'invoices',
+    'day book',
+    'handovers',
+    'decantations',
+  ],
   [ROUTES.station]: ['setup', 'dispensers', 'nozzles', 'pos', 'terminals', 'templates', 'rules'],
   [ROUTES.organization]: ['team', 'users', 'staff', 'stations', 'billing', 'desktop', 'profile'],
 };
@@ -92,12 +107,12 @@ export function buildNavigationCommandGroups(params: {
     groups.push({
       heading: 'Accounts',
       items: accounts!.slice(0, 30).map<CommandItem>((a) => {
-        const bal = a.currentBalance != null ? Number(a.currentBalance) : null;
+        const hasBalance = a.currentBalance != null && a.currentBalance !== '';
         return {
           id: `acct-${a.id}`,
           label: a.name,
           icon: <ConceptIcon concept="accounts" />,
-          meta: bal != null && Number.isFinite(bal) ? inr(bal) : (a.accountType ?? ''),
+          meta: hasBalance ? inr(num(a.currentBalance)) : (a.accountType ?? ''),
           keywords: ['account', 'ledger', 'statement', a.accountType ?? ''].filter(Boolean),
           onSelect: () => onNavigate(accountRoute(a.id)),
         };

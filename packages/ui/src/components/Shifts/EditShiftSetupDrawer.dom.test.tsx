@@ -330,10 +330,7 @@ describe('EditShiftSetupDrawer', () => {
       expect(updateShiftSetup.mock.calls[0][1]).toMatchObject({
         reason: 'Closing DU-2 for low traffic',
         staffAssignments: [{ duId: 'du-1', userId: 'u-1', openingFloat: 2000 }],
-        terminalLinks: [
-          { terminalId: 't-1', duId: 'du-1' },
-          { terminalId: 't-2', duId: null },
-        ],
+        terminalLinks: [{ terminalId: 't-1', duId: 'du-1' }],
       });
     });
 

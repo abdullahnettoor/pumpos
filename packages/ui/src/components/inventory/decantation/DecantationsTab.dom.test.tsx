@@ -52,7 +52,9 @@ const visit = (over: Partial<DecantationView>): DecantationView => ({
 let decantations: DecantationView[] = [];
 let linkableByProduct: Record<string, Array<Record<string, unknown>>> = {};
 let linkableError: Error | null = null;
+let tanksError: Error | null = null;
 const refetchLinkable = vi.fn();
+const refetchTanks = vi.fn();
 vi.mock('../../../query/hooks.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useDecantations: () => ({
@@ -62,7 +64,14 @@ vi.mock('../../../query/hooks.js', async (importOriginal) => ({
     fetchStatus: 'idle',
     error: null,
   }),
-  useInventoryStatus: () => ({ data: tanks }),
+  useInventoryStatus: () => ({
+    data: tanksError ? undefined : tanks,
+    isPending: false,
+    isError: !!tanksError,
+    fetchStatus: 'idle' as const,
+    error: tanksError,
+    refetch: refetchTanks,
+  }),
   useLinkablePurchases: (_stationId: string | null, productIds: string[]) =>
     productIds.map((id) => ({
       data: linkableError ? undefined : (linkableByProduct[id] ?? []),
@@ -100,7 +109,9 @@ const open = (role: 'Owner' | 'Manager' = 'Owner') =>
 beforeEach(() => {
   linkableByProduct = {};
   linkableError = null;
+  tanksError = null;
   refetchLinkable.mockClear();
+  refetchTanks.mockClear();
   decantations = [
     visit({
       id: 'a',
@@ -277,5 +288,14 @@ describe('DecantationsTab', () => {
     expect(within(awaiting).getByText(/Couldn't load awaiting fuel purchases/i)).toBeTruthy();
     fireEvent.click(within(awaiting).getByRole('button', { name: 'Retry' }));
     expect(refetchLinkable).toHaveBeenCalled();
+  });
+
+  it('surfaces a failed tanks query in the awaiting section instead of hiding it', () => {
+    tanksError = new Error('tanks failed');
+    open();
+    const awaiting = screen.getByRole('region', { name: 'Awaiting decantation' });
+    expect(within(awaiting).getByText(/Couldn't load awaiting fuel purchases/i)).toBeTruthy();
+    fireEvent.click(within(awaiting).getByRole('button', { name: 'Retry' }));
+    expect(refetchTanks).toHaveBeenCalled();
   });
 });

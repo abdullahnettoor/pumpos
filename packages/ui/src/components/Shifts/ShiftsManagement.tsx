@@ -609,14 +609,24 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   };
 
   const handleTerminalAssignmentChange = (terminalId: string, duId: string) => {
+    if (!duId) {
+      setTerminalAssignments((prev) => prev.filter((t) => t.terminalId !== terminalId));
+      return;
+    }
     setTerminalAssignments((prev) => [
       ...prev.filter((t) => t.terminalId !== terminalId),
       { terminalId, duId },
     ]);
   };
   const handleToggleTerminal = (terminalId: string, included: boolean) => {
-    if (included) handleTerminalAssignmentChange(terminalId, '');
-    else setTerminalAssignments((prev) => prev.filter((t) => t.terminalId !== terminalId));
+    if (included) {
+      setTerminalAssignments((prev) => [
+        ...prev.filter((t) => t.terminalId !== terminalId),
+        { terminalId, duId: '' },
+      ]);
+    } else {
+      setTerminalAssignments((prev) => prev.filter((t) => t.terminalId !== terminalId));
+    }
   };
   const handleToggleAllSharedTerminals = (terminalIds: string[], included: boolean) => {
     const target = new Set(terminalIds);

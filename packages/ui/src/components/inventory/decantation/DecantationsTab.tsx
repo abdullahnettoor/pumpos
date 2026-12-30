@@ -169,8 +169,9 @@ export const DecantationsTab: React.FC<DecantationsTabProps> = ({ station, userR
     stationId,
     fuelProducts.map((p) => p.id),
   );
-  const awaitingHasError = purchaseQs.some((q) => q.isError);
-  const awaitingLoading = purchaseQs.some((q) => q.isPending && q.fetchStatus !== 'idle');
+  const awaitingQueries = useMemo(() => [tanksQ, ...purchaseQs], [tanksQ, purchaseQs]);
+  const awaitingHasError = awaitingQueries.some((q) => q.isError);
+  const awaitingLoading = awaitingQueries.some((q) => q.isPending && q.fetchStatus !== 'idle');
   const awaitingPurchases = useMemo(() => {
     const items: Array<{
       purchaseId: string;
@@ -416,7 +417,8 @@ export const DecantationsTab: React.FC<DecantationsTabProps> = ({ station, userR
             />
             <DataSection
               title="awaiting fuel purchases"
-              query={purchaseQs}
+              query={awaitingQueries}
+              shape="cards"
               placeholderHeight={96}
               isEmpty={awaitingPurchases.length === 0}
             >

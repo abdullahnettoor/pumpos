@@ -29,8 +29,8 @@ export const ToggleChip = forwardRef<HTMLButtonElement, ToggleChipProps>(functio
         'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
         'disabled:cursor-not-allowed disabled:opacity-50',
         pressed
-          ? 'border-brand bg-brand/10 font-medium text-ink'
-          : 'border-border-soft bg-surface text-ink-muted hover:bg-surface-alt hover:text-ink',
+          ? 'border-brand bg-brand/10 font-medium text-ink active:bg-brand/15'
+          : 'border-border-soft bg-surface text-ink-muted hover:bg-surface-alt hover:text-ink active:bg-surface-alt',
         className,
       )}
       {...rest}
