@@ -97,6 +97,7 @@ export interface ResetStationOptions {
   dryRun?: boolean;
   resetDocumentSequences?: boolean;
   resetOpeningBalances?: boolean;
+  actorLabel?: string;
 }
 
 export interface ResetStationResult {
@@ -156,7 +157,9 @@ function whereClauseForTable(
     case 'purchase_items':
       return sql`purchase_id IN ${purchaseIds}`;
     case 'invoices':
-      return sql`organization_id = ${orgId}::uuid AND (station_id = ${stationId}::uuid OR sale_id IN ${saleIds})`;
+      return isMultiStationOrg
+        ? sql`organization_id = ${orgId}::uuid AND (station_id = ${stationId}::uuid OR sale_id IN ${saleIds})`
+        : sql`organization_id = ${orgId}::uuid AND (station_id = ${stationId}::uuid OR station_id IS NULL OR sale_id IN ${saleIds})`;
     case 'ledger_entries': {
       const scope = isMultiStationOrg
         ? sql`organization_id = ${orgId}::uuid AND (station_id = ${stationId}::uuid OR business_day_id IN ${businessDayIds} OR shift_id IN ${shiftIds})`
@@ -227,22 +230,35 @@ export async function resetStation(
     await tx.execute(sql`SET LOCAL lock_timeout = '10s'`);
     await tx.execute(sql`SET LOCAL statement_timeout = '120s'`);
 
-    // Lock org first, then station (parent -> child) so concurrent writes or
-    // second-station inserts cannot race our multi-station check and wipe.
-    await tx.execute(sql`
-      SELECT id
-      FROM organizations
-      WHERE id = (SELECT organization_id FROM stations WHERE id = ${stationId}::uuid)
-      FOR UPDATE
-    `);
+    if (dryRun) {
+      await tx.execute(sql`SET LOCAL TRANSACTION READ ONLY`);
+    } else {
+      // Lock org first, then station (parent -> child) so concurrent writes or
+      // second-station inserts cannot race our multi-station check and wipe.
+      await tx.execute(sql`
+        SELECT id
+        FROM organizations
+        WHERE id = (SELECT organization_id FROM stations WHERE id = ${stationId}::uuid)
+        FOR UPDATE
+      `);
+    }
 
-    const stationRows = (await tx.execute(sql`
-      SELECT id, organization_id, name, code
-      FROM stations
-      WHERE id = ${stationId}::uuid
-      LIMIT 1
-      FOR UPDATE
-    `)) as Array<{ id: string; organization_id: string; name: string; code: string }>;
+    const stationRows = (await tx.execute(
+      dryRun
+        ? sql`
+            SELECT id, organization_id, name, code
+            FROM stations
+            WHERE id = ${stationId}::uuid
+            LIMIT 1
+          `
+        : sql`
+            SELECT id, organization_id, name, code
+            FROM stations
+            WHERE id = ${stationId}::uuid
+            LIMIT 1
+            FOR UPDATE
+          `,
+    )) as Array<{ id: string; organization_id: string; name: string; code: string }>;
 
     const station = stationRows[0];
     if (!station) {
@@ -265,6 +281,9 @@ export async function resetStation(
 
     const tableCounts: Record<string, number> = {};
     const skippedOrgScoped: string[] = [];
+    if (isMultiStationOrg) {
+      skippedOrgScoped.push('shared ledger_entries (station_id IS NULL)');
+    }
 
     // 1. Wipe / count transactional & snapshot tables in FK child -> parent order.
     for (const table of WIPE_TABLES) {
@@ -379,6 +398,7 @@ export async function resetStation(
         resetOpeningBalances,
         resetDocumentSequences,
         isMultiStationOrg,
+        skippedOrgScoped,
         resetColumns: {
           nozzles: nozzlesReset,
           customers: customersReset,
@@ -386,6 +406,7 @@ export async function resetStation(
           documentSequences: documentSequencesReset,
         },
       });
+      const metadata = JSON.stringify(options.actorLabel ? { actorLabel: options.actorLabel } : {});
       await tx.execute(sql`
         INSERT INTO events (
           event_id,
@@ -395,7 +416,8 @@ export async function resetStation(
           aggregate_type,
           aggregate_id,
           occurred_at,
-          payload
+          payload,
+          metadata
         ) VALUES (
           ${auditEventId}::uuid,
           'STATION_TRANSACTIONAL_DATA_RESET',
@@ -404,7 +426,8 @@ export async function resetStation(
           'station',
           ${stationId}::uuid,
           now(),
-          ${payload}::jsonb
+          ${payload}::jsonb,
+          ${metadata}::jsonb
         )
       `);
     }

@@ -8,6 +8,12 @@ name: Reset station transactional data
 # Always run with dry_run=true first and inspect the Step Summary before
 # re-running with dry_run=false.
 #
+# Known multi-station caveats (for future multi-station orgs):
+#   - Live apply takes an org-level FOR UPDATE lock (run in a low-traffic window;
+#     bounded by lock_timeout=10s / statement_timeout=120s). Dry runs are READ ONLY.
+#   - Deleting a station-owned transfer leg while preserving an org-shared
+#     (station_id IS NULL) leg can leave a one-sided transfer row on the shared account.
+#
 # Uses the same repo secrets as migrate.yml:
 #   DEV_DIRECT_DATABASE_URL
 #   PROD_DIRECT_DATABASE_URL

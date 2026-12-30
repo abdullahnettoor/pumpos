@@ -27,7 +27,10 @@ function createCapturingDb(options: { stationCount: number; stationCode?: string
     const rendered = pgDialect.sqlToQuery(query).sql;
     queries.push(rendered);
 
-    if (rendered.includes('FROM stations') && rendered.includes('FOR UPDATE')) {
+    if (
+      rendered.includes('SELECT id, organization_id, name, code') &&
+      rendered.includes('FROM stations')
+    ) {
       return [
         {
           id: SAMPLE_STATION_ID,
@@ -161,14 +164,12 @@ describe('resetStation validation and SQL safety', () => {
     expect(result.auditEventId).toBeNull();
     expect(queries[0]).toContain("SET LOCAL lock_timeout = '10s'");
     expect(queries[1]).toContain("SET LOCAL statement_timeout = '120s'");
-    expect(queries.some((q) => q.includes('FROM organizations') && q.includes('FOR UPDATE'))).toBe(
-      true,
-    );
-    expect(queries.some((q) => q.includes('FROM stations') && q.includes('FOR UPDATE'))).toBe(true);
+    expect(queries[2]).toContain('SET LOCAL TRANSACTION READ ONLY');
+    expect(queries.some((q) => q.includes('FOR UPDATE'))).toBe(false);
     expect(queries.some((q) => /\b(DELETE FROM|UPDATE "|INSERT INTO)\b/.test(q))).toBe(false);
   });
 
-  it('filters every DELETE and UPDATE by organization_id and emits audit event on apply', async () => {
+  it('acquires FOR UPDATE locks, filters by organization_id, and emits audit event on apply', async () => {
     const { db, queries } = createCapturingDb({ stationCount: 1 });
     const result = await resetStation(db, {
       stationId: SAMPLE_STATION_ID,
@@ -181,6 +182,10 @@ describe('resetStation validation and SQL safety', () => {
     expect(result.dryRun).toBe(false);
     expect(result.auditEventId).not.toBeNull();
     expect(isUuid(result.auditEventId!)).toBe(true);
+    expect(queries.some((q) => q.includes('FROM organizations') && q.includes('FOR UPDATE'))).toBe(
+      true,
+    );
+    expect(queries.some((q) => q.includes('FROM stations') && q.includes('FOR UPDATE'))).toBe(true);
 
     const deleteQueries = queries.filter((q) => q.includes('DELETE FROM'));
     const updateQueries = queries.filter((q) => q.includes('UPDATE '));

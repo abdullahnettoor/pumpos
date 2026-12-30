@@ -120,6 +120,7 @@ try {
     dryRun,
     resetDocumentSequences,
     resetOpeningBalances,
+    actorLabel: process.env.GITHUB_ACTOR || process.env.USER || undefined,
   });
 
   const summaryMd = buildMarkdownSummary(result);
