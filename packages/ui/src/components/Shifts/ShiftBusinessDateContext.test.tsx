@@ -74,7 +74,7 @@ describe('ShiftBusinessDateContext', () => {
       </QueryClientProvider>,
     );
     expect(html).toContain('Shift business date · 10 Sep 2026');
-    expect(html).toContain('Scheduled shift window · 06:00–14:00');
+    expect(html).toContain('Scheduled shift window · 06:00 AM – 02:00 PM');
     expect(html).toContain('Working on 10 Sep 2026. Actions are being recorded on 12 Sep 2026.');
     expect(html).toContain('10 Sep 2026 · Open');
     expect(html).toContain('13 Sep 2026 · Open · Unavailable (future)');

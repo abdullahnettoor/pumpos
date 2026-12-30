@@ -24,6 +24,7 @@ import {
   TANK_LEVEL_SETTINGS_KEY,
   tankLevelsChanged,
   tankRulesSettingsSchema,
+  updateShiftTemplateSchema,
   userSchema,
   userUpdateSchema,
 } from '@pump/shared';
@@ -1503,6 +1504,7 @@ stationSetupRouter.put(
   '/shift-templates/:id',
   writePolicyGuard('PUT /setup/shift-templates/:id'),
   validateParams(z.object({ id: z.string().guid() })),
+  validateJson(updateShiftTemplateSchema),
   async (c) => {
     const user = c.var.user;
     const id = c.req.param('id');
@@ -1515,16 +1517,21 @@ stationSetupRouter.put(
         403,
       );
     }
-    const body = await c.req.json().catch(() => ({}));
-    const db = c.var.db;
-    const useCase = new UpdateShiftTemplate({
-      repository: new DrizzleShiftTemplateRepository(db),
-      events: createDispatcher(db),
-    });
-    const result = await useCase.execute({ ...body, id }, buildContext(user));
+    const body = c.req.valid('json');
+    const result = await runInTransaction(c.var.db, (tx, events) =>
+      new UpdateShiftTemplate({
+        repository: new DrizzleShiftTemplateRepository(tx),
+        events,
+      }).execute({ ...body, id }, buildContext(user)),
+    );
     return sendResult(c, result);
   },
 );
+
+function isForeignKeyViolation(error: unknown): boolean {
+  const err = error as { code?: unknown; cause?: { code?: unknown } } | null;
+  return err?.code === '23503' || err?.cause?.code === '23503';
+}
 
 stationSetupRouter.delete(
   '/shift-templates/:id',
@@ -1542,13 +1549,31 @@ stationSetupRouter.delete(
         403,
       );
     }
-    const db = c.var.db;
-    const useCase = new DeleteShiftTemplate({
-      repository: new DrizzleShiftTemplateRepository(db),
-      events: createDispatcher(db),
-    });
-    const result = await useCase.execute({ id }, buildContext(user));
-    return sendResult(c, result);
+    try {
+      const result = await runInTransaction(c.var.db, (tx, events) =>
+        new DeleteShiftTemplate({
+          repository: new DrizzleShiftTemplateRepository(tx),
+          events,
+        }).execute({ id }, buildContext(user)),
+      );
+      return sendResult(c, result);
+    } catch (error) {
+      if (isForeignKeyViolation(error)) {
+        return c.json(
+          {
+            success: false,
+            error: {
+              code: 'CONFLICT',
+              message:
+                'This shift template is used by existing shifts and cannot be deleted. Deactivate it instead.',
+              details: { shiftTemplateId: id },
+            },
+          },
+          409,
+        );
+      }
+      throw error;
+    }
   },
 );
 

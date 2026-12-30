@@ -300,6 +300,20 @@ export class DrizzleShiftTemplateRepository implements ShiftTemplateRepository {
       .limit(1);
     return r ? this.toEntity(r) : null;
   }
+  async findByIdForUpdate(id: string, organizationId: string): Promise<ShiftTemplate | null> {
+    const [r] = await this.db
+      .select()
+      .from(schema.shiftTemplates)
+      .where(
+        and(
+          eq(schema.shiftTemplates.id, id),
+          eq(schema.shiftTemplates.organizationId, organizationId),
+        ),
+      )
+      .limit(1)
+      .for('update');
+    return r ? this.toEntity(r) : null;
+  }
   async save(t: ShiftTemplate): Promise<void> {
     await this.db
       .insert(schema.shiftTemplates)
@@ -328,6 +342,19 @@ export class DrizzleShiftTemplateRepository implements ShiftTemplateRepository {
       )
       .returning({ id: schema.shiftTemplates.id });
     return rows.length > 0;
+  }
+  async isReferencedByShifts(id: string, organizationId: string): Promise<boolean> {
+    const [r] = await this.db
+      .select({ id: schema.shifts.id })
+      .from(schema.shifts)
+      .where(
+        and(
+          eq(schema.shifts.shiftTemplateId, id),
+          eq(schema.shifts.organizationId, organizationId),
+        ),
+      )
+      .limit(1);
+    return Boolean(r);
   }
   async listByOrganization(organizationId: string): Promise<ShiftTemplate[]> {
     const rows = await this.db
