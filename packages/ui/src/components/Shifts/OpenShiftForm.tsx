@@ -164,8 +164,12 @@ const DispenserAssignmentCard: React.FC<{
     (term) => duIdOf(term.id) === du.id && !busyResources?.terminalIds[term.id],
   );
   const attachable = terminals.filter(
-    (term) => duIdOf(term.id) !== du.id || !!busyResources?.terminalIds[term.id],
+    (term) => duIdOf(term.id) !== du.id && !busyResources?.terminalIds[term.id],
   );
+  const allPosBusy =
+    attachable.length === 0 &&
+    mine.length === 0 &&
+    terminals.some((term) => !!busyResources?.terminalIds[term.id]);
   const nameOfDu = (duId: string) => {
     const other = dispensers.find((d) => d.id === duId);
     return other ? dispenserLabel({ duCode: other.code, duName: other.name }) : null;
@@ -266,26 +270,26 @@ const DispenserAssignmentCard: React.FC<{
                 <Select
                   id={`attach-pos-${du.id}`}
                   value=""
+                  disabled={allPosBusy}
                   onChange={(e) => {
                     if (e.target.value) onTerminalAssignmentChange(e.target.value, du.id);
                   }}
                 >
                   <option value="">
-                    {mine.length > 0 ? '— Attach another POS —' : '— No POS attached —'}
+                    {allPosBusy
+                      ? 'All POS in use by another shift'
+                      : mine.length > 0
+                        ? '— Attach another POS —'
+                        : '— No POS attached —'}
                   </option>
                   {attachable.map((term) => {
                     // A POS already on another pump is offered, but never silently:
                     // moving it is one step, and the option says where it is now.
-                    const owner = busyResources?.terminalIds[term.id];
                     const heldBy = nameOfDu(duIdOf(term.id));
                     return (
-                      <option key={term.id} value={term.id} disabled={!!owner}>
+                      <option key={term.id} value={term.id}>
                         {terminalLabel(term)}
-                        {owner
-                          ? ` — In Shift ${owner.shiftLabel}`
-                          : heldBy
-                            ? ` — on ${heldBy}`
-                            : ''}
+                        {heldBy ? ` — on ${heldBy}` : ''}
                       </option>
                     );
                   })}
