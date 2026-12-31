@@ -204,4 +204,36 @@ describe('VehicleImportDrawer', () => {
       (screen.getByRole('button', { name: 'Import 0 vehicles' }) as HTMLButtonElement).disabled,
     ).toBe(true);
   });
+
+  it('blocks import while products are loading, resolves fuel once loaded, and shows header errors inline', async () => {
+    const props = {
+      isOpen: true,
+      onClose: vi.fn(),
+      customers: CUSTOMERS,
+      existingVehicles: [],
+      onImported: vi.fn(),
+    };
+    const { rerender } = renderWithProviders(
+      <VehicleImportDrawer {...props} products={[]} productsPending />,
+    );
+
+    screen.getByText('Loading fuel products…');
+    uploadCsv('vehicles.csv', 'registrationNumber,vehicleType\nKL05XY7777,Car');
+    await screen.findByText(/The CSV must include customer and registrationNumber/);
+
+    uploadCsv(
+      'vehicles.csv',
+      'customer,registrationNumber,vehicleType,defaultProduct\nRTC Depot,KL05XY7777,Truck,HSD',
+    );
+    const table = await screen.findByRole('table');
+    expect(
+      (screen.getByRole('button', { name: 'Import 1 vehicle' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    rerender(<VehicleImportDrawer {...props} products={PRODUCTS} productsPending={false} />);
+    within(table).getByText('Diesel');
+    expect(
+      (screen.getByRole('button', { name: 'Import 1 vehicle' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+  });
 });

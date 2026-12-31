@@ -342,6 +342,7 @@ export const CustomersList: React.FC<CustomersListProps> = ({ selectedStation, u
         existingVehicles={vehiclesQ.data ?? []}
         existingVehiclesPending={vehiclesQ.isPending}
         existingVehiclesError={Boolean(vehiclesQ.error)}
+        productsPending={productsQ.isPending}
         productsError={Boolean(productsQ.error)}
         lockedCustomer={importCustomer}
         onImported={refreshVehicles}

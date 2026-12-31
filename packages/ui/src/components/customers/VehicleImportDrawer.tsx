@@ -16,7 +16,8 @@ import {
 } from '../../pump-ds/index.js';
 import { useToast, withNextStep } from '../primitives/ToastProvider.js';
 import { useRunTask } from '../../utils/runTask.js';
-import { officeSubmitKeys, sendKeyed } from '../../office-records/submitKeys.js';
+import { csvRowStatus, downloadCsv } from '../../utils/csvImport.js';
+import { useKeyedSave } from '../../office-records/useKeyedSave.js';
 import { CloudTransactionService } from '../../services/cloud.js';
 import {
   VEHICLE_IMPORT_COLUMNS,
@@ -34,9 +35,6 @@ const transactionService = new CloudTransactionService();
 type RowFilter = 'all' | 'errors' | 'warnings';
 
 const Faint: React.FC = () => <span className="text-ink-faint">—</span>;
-
-const rowStatus = (r: ParsedVehicleRow) =>
-  r.errors.length ? r.errors.join('; ') : r.warnings.length ? r.warnings.join('; ') : 'OK';
 
 const PREVIEW_COLUMNS: TableColumn<ParsedVehicleRow>[] = [
   {
@@ -86,7 +84,7 @@ const PREVIEW_COLUMNS: TableColumn<ParsedVehicleRow>[] = [
     header: 'Status',
     kind: 'text',
     width: '32%',
-    value: rowStatus,
+    value: csvRowStatus,
     cell: (r) => (
       <span
         className={
@@ -97,7 +95,7 @@ const PREVIEW_COLUMNS: TableColumn<ParsedVehicleRow>[] = [
               : 'text-success-fg'
         }
       >
-        {rowStatus(r)}
+        {csvRowStatus(r)}
       </span>
     ),
   },
@@ -116,6 +114,8 @@ export interface VehicleImportDrawerProps {
   existingVehiclesPending?: boolean;
   /** True when the existing-vehicles query failed (blocks import to avoid blind duplicates). */
   existingVehiclesError?: boolean;
+  /** True while the products query is still loading (blocks import so fuel codes aren't dropped). */
+  productsPending?: boolean;
   /** True when the products query failed (warns that fuel lookups are unavailable). */
   productsError?: boolean;
   /** When opened from a customer's statement, locks the import to this customer. */
@@ -149,12 +149,14 @@ const VehicleImportForm: React.FC<Omit<VehicleImportDrawerProps, 'isOpen'>> = ({
   existingVehicles,
   existingVehiclesPending = false,
   existingVehiclesError = false,
+  productsPending = false,
   productsError = false,
   lockedCustomer,
   onImported,
 }) => {
   const toast = useToast();
   const runTask = useRunTask();
+  const saveImport = useKeyedSave('transactions:vehicles:import');
   const fileRef = useRef<HTMLInputElement>(null);
   const [selectedCustomerId, setSelectedCustomerId] = useState(lockedCustomer?.id ?? '');
   const [fileName, setFileName] = useState('');
@@ -197,43 +199,23 @@ const VehicleImportForm: React.FC<Omit<VehicleImportDrawerProps, 'isOpen'>> = ({
     [eligibleCustomers],
   );
 
-  const rows = useMemo(
+  const parsed = useMemo(
     () =>
       rawCsvText === null
-        ? []
+        ? null
         : parseVehicleCsv(rawCsvText, {
             customers,
             products,
             existingRegistrations,
             lockedCustomer: activeCustomer,
-          }).rows,
+          }),
     [rawCsvText, customers, products, existingRegistrations, activeCustomer],
   );
-
-  const reportParseError = (text: string, targetCustomer: VehicleImportCustomer | null) => {
-    const parsed = parseVehicleCsv(text, {
-      customers,
-      products,
-      existingRegistrations,
-      lockedCustomer: targetCustomer,
-    });
-    setRowFilter('all');
-    if (parsed.error === 'empty') {
-      toast.error(
-        withNextStep('The CSV has no data rows', 'Add rows under the header and upload it again.'),
-      );
-    } else if (parsed.error === 'columns') {
-      const required = targetCustomer ? 'registrationNumber' : 'customer and registrationNumber';
-      toast.error(
-        withNextStep(
-          `The CSV must include ${required}`,
-          'Add the missing columns and upload it again.',
-        ),
-      );
-    }
-  };
+  const rows = useMemo(() => parsed?.rows ?? [], [parsed]);
+  const parseError = parsed?.error ?? null;
 
   const reset = () => {
+    saveImport.renew();
     setFileName('');
     setRawCsvText(null);
     setRowFilter('all');
@@ -243,34 +225,24 @@ const VehicleImportForm: React.FC<Omit<VehicleImportDrawerProps, 'isOpen'>> = ({
 
   const handleCustomerChange = (customerId: string) => {
     setSelectedCustomerId(customerId);
+    setRowFilter('all');
     setResult(null);
-    if (rawCsvText !== null) {
-      const nextCustomer = customerId
-        ? (eligibleCustomers.find((c) => c.id === customerId) ?? null)
-        : null;
-      reportParseError(rawCsvText, nextCustomer);
-    }
   };
 
   const handleFile = async (file: File) => {
     setResult(null);
+    setRowFilter('all');
     const text = await file.text();
     setFileName(file.name);
     setRawCsvText(text);
-    reportParseError(text, activeCustomer);
   };
 
   const downloadSample = () => {
     const sample = activeCustomer ? VEHICLE_SINGLE_SAMPLE_CSV : VEHICLE_SAMPLE_CSV;
-    const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = activeCustomer
-      ? 'pumpos_customer_vehicles_sample.csv'
-      : 'pumpos_vehicles_sample.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(
+      activeCustomer ? 'pumpos_customer_vehicles_sample.csv' : 'pumpos_vehicles_sample.csv',
+      sample,
+    );
   };
 
   const validRows = useMemo(() => rows.filter((r) => r.errors.length === 0 && r.payload), [rows]);
@@ -298,10 +270,8 @@ const VehicleImportForm: React.FC<Omit<VehicleImportDrawerProps, 'isOpen'>> = ({
     let res: Awaited<ReturnType<typeof transactionService.importVehicles>>;
     try {
       setImporting(true);
-      res = await sendKeyed(
-        officeSubmitKeys.session('transactions:vehicles:import'),
-        { vehicles: payloads },
-        (idempotencyKey) => transactionService.importVehicles(payloads, { idempotencyKey }),
+      res = await saveImport({ vehicles: payloads }, (idempotencyKey) =>
+        transactionService.importVehicles(payloads, { idempotencyKey }),
       );
     } catch (err: any) {
       toast.error(
@@ -351,12 +321,17 @@ const VehicleImportForm: React.FC<Omit<VehicleImportDrawerProps, 'isOpen'>> = ({
         </span>
       </div>
 
-      {existingVehiclesPending && !existingVehiclesError && (
+      {((existingVehiclesPending && !existingVehiclesError) ||
+        (productsPending && !productsError)) && (
         <div
           role="status"
           className="rounded-input bg-surface-alt px-3 py-2 text-[12px] text-ink-muted"
         >
-          Loading existing vehicles for duplicate detection…
+          {existingVehiclesPending && !existingVehiclesError && productsPending && !productsError
+            ? 'Loading existing vehicles and fuel products…'
+            : existingVehiclesPending && !existingVehiclesError
+              ? 'Loading existing vehicles for duplicate detection…'
+              : 'Loading fuel products…'}
         </div>
       )}
 
@@ -428,6 +403,17 @@ const VehicleImportForm: React.FC<Omit<VehicleImportDrawerProps, 'isOpen'>> = ({
         />
       </div>
 
+      {parseError && (
+        <div
+          role="alert"
+          className="rounded-input bg-danger-bg px-3 py-2 text-[12px] text-danger-fg"
+        >
+          {parseError === 'empty'
+            ? 'The CSV has no data rows. Add rows under the header and upload it again.'
+            : `The CSV must include ${activeCustomer ? 'registrationNumber' : 'customer and registrationNumber'}. Add the missing columns and upload it again.`}
+        </div>
+      )}
+
       {rows.length > 0 && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -498,7 +484,8 @@ const VehicleImportForm: React.FC<Omit<VehicleImportDrawerProps, 'isOpen'>> = ({
                 importing ||
                 validRows.length === 0 ||
                 existingVehiclesPending ||
-                existingVehiclesError
+                existingVehiclesError ||
+                productsPending
               }
               loading={importing}
             >
