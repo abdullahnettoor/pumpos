@@ -5,6 +5,11 @@ import { Field, TextInput, Select } from '../primitives/Field.js';
 import { Combobox } from '../primitives/Combobox.js';
 import { Checkbox } from '../primitives/Toggle.js';
 import { Button, Form } from '../../pump-ds/index.js';
+import {
+  VEHICLE_REGISTRATION_ERROR,
+  isValidVehicleRegistration,
+  normalizeVehicleRegistration,
+} from '@pump/shared';
 import { CloudTransactionService } from '../../services/cloud.js';
 import { useToast } from '../primitives/ToastProvider.js';
 
@@ -86,9 +91,14 @@ const VehicleForm: React.FC<Omit<VehicleDrawerProps, 'isOpen'>> = ({
       return;
     }
     try {
+      const registrationNumber = normalizeVehicleRegistration(form.registrationNumber);
+      if (!isValidVehicleRegistration(registrationNumber)) {
+        setError(`${VEHICLE_REGISTRATION_ERROR}.`);
+        return;
+      }
       setSubmitting(true);
       const payload = {
-        registrationNumber: form.registrationNumber.trim().toUpperCase(),
+        registrationNumber,
         vehicleType: form.vehicleType.trim(),
         defaultProductId: form.defaultProductId || null,
         isActive: form.isActive,

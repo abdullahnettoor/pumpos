@@ -62,6 +62,7 @@ export * from './utils/days-of-cover.js';
 export * from './utils/money.js';
 export * from './utils/day-book.js';
 export * from './utils/identifiers.js';
+export * from './utils/vehicle-registration.js';
 export * from './utils/stock-variance.js';
 export * from './utils/stock-statement.js';
 export * from './utils/dssr-omc-card.js';

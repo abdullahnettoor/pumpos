@@ -19,6 +19,8 @@ import {
   isAttendant,
   isAuthorizedForStation,
   isHandoverSelfScoped,
+  isUuid,
+  isVehicleEligibleCustomer,
   redactPurchaseCosts,
   redactSupplierBalances,
   type Role,
@@ -908,6 +910,127 @@ transactionsRouter.get('/vehicles', async (c) => {
     .orderBy(desc(schema.customerVehicles.updatedAt));
   return c.json({ success: true, data: rows });
 });
+
+const vehicleImportBodySchema = z.object({
+  vehicles: z
+    .array(z.unknown())
+    .min(1, 'No vehicles to import')
+    .max(2000, 'Import is limited to 2000 rows at a time'),
+});
+
+// POST /api/transactions/vehicles/import — bulk create vehicles from a
+// (frontend-validated) CSV import. Each row runs in its own transaction
+// sequentially so one bad row never rolls back the others and duplicate
+// registrations inside the same batch are caught deterministically.
+transactionsRouter.post(
+  '/vehicles/import',
+  writePolicyGuard('POST /transactions/vehicles/import'),
+  validateJson(vehicleImportBodySchema),
+  async (c) => {
+    const user = c.var.user;
+    if (!can(user, 'customers.manage')) {
+      return c.json(
+        {
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Insufficient permissions to import vehicles' },
+        },
+        403,
+      );
+    }
+    const { vehicles: rows } = c.req.valid('json');
+    const db = c.var.db;
+    const created: Array<{ id: string; customerId: string; registrationNumber: string }> = [];
+    const failed: Array<{ rowNumber?: number; registrationNumber?: string; error: string }> = [];
+    for (const rawRow of rows) {
+      const row = (rawRow && typeof rawRow === 'object' ? rawRow : {}) as Record<string, unknown>;
+      const rowNumber = typeof row.rowNumber === 'number' ? row.rowNumber : undefined;
+      const rawReg =
+        typeof row.registrationNumber === 'string'
+          ? row.registrationNumber.trim().toUpperCase()
+          : undefined;
+      const customerId = typeof row.customerId === 'string' ? row.customerId.trim() : '';
+      const rawProductId =
+        typeof row.defaultProductId === 'string' && row.defaultProductId.trim()
+          ? row.defaultProductId.trim()
+          : null;
+      if (!customerId || !isUuid(customerId)) {
+        failed.push({ rowNumber, registrationNumber: rawReg, error: 'Invalid customer ID' });
+        continue;
+      }
+      if (rawProductId && !isUuid(rawProductId)) {
+        failed.push({
+          rowNumber,
+          registrationNumber: rawReg,
+          error: 'Invalid default fuel product ID',
+        });
+        continue;
+      }
+      const result = await runInTransaction(db, async (tx, events) => {
+        const customers = new DrizzleCustomerRepository(tx);
+        const customer = await customers.findById(customerId, user.organizationId);
+        if (!customer || customer.organizationId !== user.organizationId) {
+          return err(notFoundError('Customer', customerId));
+        }
+        if (!isVehicleEligibleCustomer(customer)) {
+          return err(
+            validationError(
+              !customer.isActive
+                ? `Customer "${customer.name}" is inactive`
+                : `Only Credit or Fleet customers can own vehicles (${customer.name} is ${customer.customerType})`,
+            ),
+          );
+        }
+        if (rawProductId) {
+          const [product] = await tx
+            .select({
+              id: schema.products.id,
+              productType: schema.products.productType,
+              isActive: schema.products.isActive,
+            })
+            .from(schema.products)
+            .where(
+              and(
+                eq(schema.products.id, rawProductId),
+                eq(schema.products.organizationId, user.organizationId),
+              ),
+            )
+            .limit(1);
+          if (!product || product.productType !== 'FUEL' || !product.isActive) {
+            return err(validationError('Default product must be an active fuel product'));
+          }
+        }
+        return new AddVehicle({
+          references: new DrizzleTenantReferenceReader(tx),
+          repository: new DrizzleVehicleRepository(tx),
+          customers,
+          events,
+        }).execute(
+          {
+            customerId,
+            registrationNumber:
+              typeof row.registrationNumber === 'string' ? row.registrationNumber : '',
+            vehicleType: typeof row.vehicleType === 'string' ? row.vehicleType : '',
+            defaultProductId: rawProductId,
+          },
+          buildContext(user),
+        );
+      });
+      if (result.success) {
+        created.push({
+          id: result.data.id,
+          customerId: result.data.customerId,
+          registrationNumber: result.data.registrationNumber,
+        });
+      } else {
+        failed.push({ rowNumber, registrationNumber: rawReg, error: result.error.message });
+      }
+    }
+    return c.json({
+      success: true,
+      data: { total: rows.length, createdCount: created.length, created, failed },
+    });
+  },
+);
 
 transactionsRouter.post(
   '/customers/:id/vehicles',
