@@ -129,6 +129,114 @@ describe('DecantationDrawer stepper', () => {
     click('Chamber 1 Short');
     expect(short.getAttribute('aria-pressed')).toBe('false');
   });
+
+  it('uses the xwide drawer and prevents adding another tank while a row is unselected', async () => {
+    open();
+    expect(document.querySelector('.drawer-container--xwide')).toBeTruthy();
+
+    click('Continue to tanks');
+    await act(async () => {
+      click('Add tank');
+    });
+    // Row 1 is still unselected: stays at 1 row, warns, and focuses its select.
+    expect(screen.getAllByLabelText(/Tank, line /)).toHaveLength(1);
+    expect(screen.getByText(/Choose the tank/)).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByLabelText('Tank, line 1'));
+
+    fireEvent.change(screen.getByLabelText('Tank, line 1'), { target: { value: 't-hsd' } });
+    click('Add tank');
+    expect(screen.getAllByLabelText(/Tank, line /)).toHaveLength(2);
+
+    await act(async () => {
+      click('Add tank');
+    });
+    // Clicking again while row 2 is empty warns on row 2, focuses it, and does not add row 3.
+    expect(screen.getAllByLabelText(/Tank, line /)).toHaveLength(2);
+    expect(screen.getByText(/Choose the tank/)).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByLabelText('Tank, line 2'));
+  });
+
+  it('disables Add tank with a note when a linked product has no tanks', () => {
+    renderWithProviders(
+      <DecantationDrawer
+        isOpen
+        station={station}
+        initialLinks={{ 'p-unconfigured': 'pur-other' }}
+        onClose={onClose}
+      />,
+    );
+    click('Continue to tanks');
+    expect((screen.getByRole('button', { name: /Add tank/ }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(screen.getByText('No tanks for the linked product')).toBeTruthy();
+  });
+
+  it('filters tank options to linked purchase products and disables Add tank once all are added', () => {
+    open();
+    // Link HSD invoice first.
+    fireEvent.click(screen.getByRole('button', { name: /INV-77/ }));
+    click('Continue to tanks');
+
+    const line1Select = screen.getByLabelText('Tank, line 1') as HTMLSelectElement;
+    const optionValues = [...line1Select.options].map((o) => o.value);
+    expect(optionValues).toEqual(['', 't-hsd', 't-hsd2']);
+
+    fireEvent.change(line1Select, { target: { value: 't-hsd' } });
+    click('Add tank');
+    fireEvent.change(screen.getByLabelText('Tank, line 2'), { target: { value: 't-hsd2' } });
+    expect((screen.getByRole('button', { name: /Add tank/ }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(screen.getByText('All matching tanks added')).toBeTruthy();
+  });
+
+  it('keeps a previously selected tank visible if links are later changed to another product', () => {
+    open();
+    click('Continue to tanks');
+    fireEvent.change(screen.getByLabelText('Tank, line 1'), { target: { value: 't-ms' } });
+    fireEvent.click(header('Tanker & invoices'));
+    fireEvent.click(screen.getByRole('button', { name: /INV-77/ }));
+    click('Continue to tanks');
+
+    const line1Select = screen.getByLabelText('Tank, line 1') as HTMLSelectElement;
+    expect(line1Select.value).toBe('t-ms');
+    expect([...line1Select.options].map((o) => o.value)).toEqual(['', 't-ms', 't-hsd', 't-hsd2']);
+  });
+
+  it('uses clearable TimeInput for unloading start/end and formats the summary in 12-hour time', async () => {
+    open();
+    fireEvent.click(header('Unloading'));
+
+    const startGroup = screen.getByRole('group', { name: 'Unloading started' });
+    fireEvent.change(within(startGroup).getByLabelText('Unloading started hour'), {
+      target: { value: '02' },
+    });
+    fireEvent.change(within(startGroup).getByLabelText('Unloading started minute'), {
+      target: { value: '30' },
+    });
+    fireEvent.click(within(startGroup).getByRole('radio', { name: 'PM' }));
+
+    const endGroup = screen.getByRole('group', { name: 'Unloading ended' });
+    fireEvent.change(within(endGroup).getByLabelText('Unloading ended hour'), {
+      target: { value: '04' },
+    });
+    fireEvent.change(within(endGroup).getByLabelText('Unloading ended minute'), {
+      target: { value: '15' },
+    });
+    fireEvent.click(within(endGroup).getByRole('radio', { name: 'PM' }));
+
+    // Clear end time via clear button and confirm it resets to blank.
+    fireEvent.click(within(endGroup).getByRole('button', { name: 'Clear Unloading ended' }));
+    expect(
+      (within(endGroup).getByLabelText('Unloading ended hour') as HTMLSelectElement).value,
+    ).toBe('');
+
+    click('Continue to after unloading');
+    const card = screen.getByRole('region', { name: 'Unloading' });
+    expect(within(card).getByText('02:30 PM')).toBeTruthy();
+    expect(within(card).getByText('—')).toBeTruthy();
+  });
 });
 
 describe('DecantationDrawer save', () => {
@@ -228,7 +336,25 @@ describe('DecantationDrawer save', () => {
     fireEvent.click(header('After unloading'));
     fireEvent.click(screen.getByLabelText('Measure line 1 now'));
     type('After dip, line 1', '9000');
-    type('After dip time, line 1', '15:10');
+    const dipTime = screen.getByRole('group', { name: 'After dip time, line 1' });
+    fireEvent.change(within(dipTime).getByLabelText('After dip time, line 1 hour'), {
+      target: { value: '04' },
+    });
+    fireEvent.change(within(dipTime).getByLabelText('After dip time, line 1 minute'), {
+      target: { value: '00' },
+    });
+    fireEvent.click(within(dipTime).getByRole('button', { name: 'Clear After dip time, line 1' }));
+    expect(
+      (within(dipTime).getByLabelText('After dip time, line 1 hour') as HTMLSelectElement).value,
+    ).toBe('');
+
+    fireEvent.change(within(dipTime).getByLabelText('After dip time, line 1 hour'), {
+      target: { value: '03' },
+    });
+    fireEvent.change(within(dipTime).getByLabelText('After dip time, line 1 minute'), {
+      target: { value: '10' },
+    });
+    fireEvent.click(within(dipTime).getByRole('radio', { name: 'PM' }));
     type('Sales during, line 1', '50');
     expect(screen.getByText('5,050.00 L')).toBeTruthy();
     await save('Save decantation');

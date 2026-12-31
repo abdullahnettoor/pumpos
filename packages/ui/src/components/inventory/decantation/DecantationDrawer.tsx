@@ -76,8 +76,8 @@ const stepOfError = (errors: Record<string, unknown>): number => {
 };
 
 /**
- * Record / edit one tanker visit (Decantation, ADR 0007) as an accordion stepper in a
- * wide drawer. Finished steps collapse into compact cards; flags and variance preview
+ * Record / edit one tanker visit (Decantation, ADR 0007) as an accordion stepper in an
+ * extra-wide drawer. Finished steps collapse into compact cards; flags and variance preview
  * live and never block a save. `Drawer` renders nothing while closed, so the form
  * below is rebuilt from props on every open.
  */
@@ -344,7 +344,7 @@ const DecantationForm: React.FC<Omit<DecantationDrawerProps, 'isOpen'>> = ({
       isOpen
       onClose={onClose}
       title={decantation ? `Decantation ${decantation.documentNumber}` : 'New decantation'}
-      widthVariant="wide"
+      widthVariant="xwide"
       footer={footer}
     >
       {error && (

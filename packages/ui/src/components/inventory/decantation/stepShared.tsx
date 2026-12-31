@@ -1,6 +1,8 @@
 import React from 'react';
-import type { UseFormReturn } from 'react-hook-form';
+import { Controller, type UseFormReturn } from 'react-hook-form';
 import type { DecantationFlagResult, DecantationSettings } from '@pump/shared';
+import { TimeInput } from '../../../pump-ds/index.js';
+import { Field } from '../../primitives/Field.js';
 import type { DecantationFormValues } from './decantationForm.js';
 import type { reviewDecantation } from './decantationReview.js';
 
@@ -29,8 +31,33 @@ export interface StepProps {
 export const GRID = {
   2: 'grid grid-cols-2 gap-2.5',
   3: 'grid grid-cols-3 gap-2.5',
-  4: 'grid grid-cols-4 gap-2.5',
 } as const;
+
+/** Controlled, clearable 12-hour time field bound to a decantation form time path. */
+export const DecantationTimeField: React.FC<{
+  form: UseFormReturn<DecantationFormValues>;
+  name: 'unloadStart' | 'unloadEnd' | `lines.${number}.afterDipTime`;
+  id: string;
+  label: string;
+  ariaLabel?: string;
+}> = ({ form, name, id, label, ariaLabel }) => (
+  <Field label={label} htmlFor={id}>
+    <Controller
+      control={form.control}
+      name={name}
+      render={({ field }) => (
+        <TimeInput
+          id={id}
+          aria-label={ariaLabel ?? label}
+          value={field.value}
+          onChange={field.onChange}
+          onBlur={field.onBlur}
+          clearable
+        />
+      )}
+    />
+  </Field>
+);
 
 /**
  * Identity colours of the tank lines (dot + left rule), cycled by line index.

@@ -147,4 +147,47 @@ describe('TimeInput', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'PM' }));
     expect(onChange).toHaveBeenLastCalledWith('12:00');
   });
+
+  it('clears via the button or Backspace/Delete only when clearable', () => {
+    const onChange = vi.fn();
+    const onBlur = vi.fn();
+    const { rerender } = render(
+      <TimeInput aria-label="Unload time" value="14:30" onChange={onChange} onBlur={onBlur} />,
+    );
+    expect(screen.queryByRole('button', { name: 'Clear Unload time' })).toBeNull();
+    fireEvent.keyDown(screen.getByLabelText('Unload time hour'), { key: 'Backspace' });
+    fireEvent.keyDown(screen.getByLabelText('Unload time minute'), { key: 'Delete' });
+    expect(onChange).not.toHaveBeenCalled();
+
+    rerender(
+      <TimeInput
+        aria-label="Unload time"
+        value="14:30"
+        onChange={onChange}
+        onBlur={onBlur}
+        clearable
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Unload time' }));
+    expect(onChange).toHaveBeenLastCalledWith('');
+    expect(document.activeElement).toBe(screen.getByLabelText('Unload time hour'));
+    expect(onBlur).not.toHaveBeenCalled();
+
+    onChange.mockClear();
+    fireEvent.keyDown(screen.getByLabelText('Unload time minute'), { key: 'Backspace' });
+    expect(onChange).toHaveBeenCalledWith('');
+    expect(document.activeElement).toBe(screen.getByLabelText('Unload time hour'));
+
+    onChange.mockClear();
+    fireEvent.keyDown(screen.getByRole('radio', { name: 'PM' }), { key: 'Delete' });
+    expect(onChange).toHaveBeenCalledWith('');
+
+    rerender(<TimeInput aria-label="Unload time" value="" onChange={onChange} clearable />);
+    expect(screen.queryByRole('button', { name: 'Clear Unload time' })).toBeNull();
+
+    rerender(
+      <TimeInput aria-label="Unload time" value="14:30" onChange={onChange} clearable disabled />,
+    );
+    expect(screen.queryByRole('button', { name: 'Clear Unload time' })).toBeNull();
+  });
 });

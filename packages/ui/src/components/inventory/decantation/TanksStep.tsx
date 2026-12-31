@@ -13,9 +13,36 @@ import { GRID, lineBorder, lineLabel, tankOf, SummaryCard, type StepProps } from
 export const TanksStep: React.FC<
   StepProps & { invoiceDensityByProduct: Record<string, number | null | undefined> }
 > = ({ form, values, tanks, settings, flags, invoiceDensityByProduct }) => {
-  const { register, formState, setValue, control, getValues } = form;
+  const { register, formState, setValue, control, getValues, trigger, setFocus } = form;
   const { fields, append, remove } = useFieldArray({ control, name: 'lines' });
   const used = new Set(values.lines.map((l) => l.tankId));
+  const linkedProductIds = new Set(
+    Object.entries(values.links ?? {})
+      .filter(([, purchaseId]) => Boolean(purchaseId))
+      .map(([productId]) => productId),
+  );
+  const hasLinkedPurchase = linkedProductIds.size > 0;
+  const allowedTanks = hasLinkedPurchase
+    ? tanks.filter((t) => linkedProductIds.has(t.productId))
+    : tanks;
+  const noMatchingTanks = hasLinkedPurchase && allowedTanks.length === 0;
+  const emptyLineIndex = values.lines.findIndex((l) => !l.tankId);
+  const allAllowedTanksUsed = allowedTanks.length > 0 && allowedTanks.every((t) => used.has(t.id));
+  const addDisabled = noMatchingTanks || (allAllowedTanksUsed && emptyLineIndex < 0);
+
+  const addTank = () => {
+    if (noMatchingTanks) return;
+    // Keep one blank row at most: validate and focus it instead of appending another.
+    const emptyIdx = getValues('lines').findIndex((l) => !l.tankId);
+    if (emptyIdx >= 0) {
+      void trigger(`lines.${emptyIdx}.tankId`);
+      setFocus(`lines.${emptyIdx}.tankId`);
+      return;
+    }
+    if (allAllowedTanksUsed) return;
+    append(emptyLine());
+  };
+
   const removeLine = (i: number) => {
     // A Decantation keeps at least one tank line. Chambers on the removed line become unassigned.
     if (fields.length <= 1) return;
@@ -31,6 +58,10 @@ export const TanksStep: React.FC<
       {fields.map((field, i) => {
         const line = values.lines[i];
         const tank = tankOf(tanks, line?.tankId ?? '');
+        const lineTanks =
+          tank && !allowedTanks.some((t) => t.id === tank.id)
+            ? [tank, ...allowedTanks]
+            : allowedTanks;
         const invoiceDensity = tank ? invoiceDensityByProduct[tank.productId] : undefined;
         const errs = formState.errors.lines?.[i];
         const densityFlag = flags.flags.find(
@@ -63,7 +94,7 @@ export const TanksStep: React.FC<
                   {...register(`lines.${i}.tankId`)}
                 >
                   <option value="">Choose tank…</option>
-                  {tanks.map((t) => (
+                  {lineTanks.map((t) => (
                     <option
                       key={t.id}
                       value={t.id}
@@ -127,14 +158,26 @@ export const TanksStep: React.FC<
           </div>
         );
       })}
-      <Button
-        variant="outline"
-        size="xs"
-        leftIcon={<Icon name="plus" size="xs" />}
-        onClick={() => append(emptyLine())}
-      >
-        Add tank
-      </Button>
+      <div className="flex items-center gap-2">
+        <Button
+          variant="outline"
+          size="xs"
+          leftIcon={<Icon name="plus" size="xs" />}
+          disabled={addDisabled}
+          onClick={addTank}
+        >
+          Add tank
+        </Button>
+        {addDisabled && (
+          <span className="text-[12px] text-ink-muted">
+            {noMatchingTanks
+              ? 'No tanks for the linked product'
+              : hasLinkedPurchase
+                ? 'All matching tanks added'
+                : 'All tanks added'}
+          </span>
+        )}
+      </div>
     </>
   );
 };
