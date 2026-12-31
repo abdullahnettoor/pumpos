@@ -169,4 +169,39 @@ describe('VehicleImportDrawer', () => {
       ],
     });
   });
+
+  it('blocks import while existing vehicles are loading and re-checks duplicates when they arrive', async () => {
+    const props = {
+      isOpen: true,
+      onClose: vi.fn(),
+      customers: CUSTOMERS,
+      products: PRODUCTS,
+      lockedCustomer: CUSTOMERS[1],
+      onImported: vi.fn(),
+    };
+    const { rerender } = renderWithProviders(
+      <VehicleImportDrawer {...props} existingVehicles={[]} existingVehiclesPending />,
+    );
+
+    screen.getByText(/Loading existing vehicles for duplicate detection/);
+    uploadCsv('fleet.csv', 'registrationNumber,vehicleType\nKL05XY7777,Car');
+
+    const table = await screen.findByRole('table');
+    within(table).getByText('OK');
+    expect(
+      (screen.getByRole('button', { name: 'Import 1 vehicle' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    rerender(
+      <VehicleImportDrawer
+        {...props}
+        existingVehicles={[{ registrationNumber: 'KL-05-XY-7777' }]}
+        existingVehiclesPending={false}
+      />,
+    );
+    within(table).getByText(/already exists/);
+    expect(
+      (screen.getByRole('button', { name: 'Import 0 vehicles' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
 });

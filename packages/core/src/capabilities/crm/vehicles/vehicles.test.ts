@@ -56,11 +56,14 @@ class FakeVehicles implements VehicleRepository {
   }
 }
 
-const refs: TenantReferenceReader = {
-  async exists() {
+const refsFor = (fuelProductIds: readonly string[]): TenantReferenceReader => ({
+  async exists(_orgId, kind, id, scope) {
+    if (kind === 'Product' && scope?.productType === 'FUEL' && scope?.isActive === true) {
+      return fuelProductIds.includes(id);
+    }
     return true;
   },
-};
+});
 
 const customer: Customer = {
   id: 'cust-1',
@@ -92,14 +95,15 @@ const ctx = () =>
     ids: new SequentialIdGenerator('veh'),
   }) satisfies ExecutionContext;
 
-function setup() {
+function setup(opts: { customer?: Customer; fuelProductIds?: readonly string[] } = {}) {
   const repository = new FakeVehicles();
-  const customers = new FakeCustomers([customer]);
+  const customers = new FakeCustomers([opts.customer ?? customer]);
+  const references = refsFor(opts.fuelProductIds ?? ['fuel-1']);
   const events = new InProcessEventDispatcher({ store: new InMemoryEventStore() });
   return {
     repository,
-    add: new AddVehicle({ references: refs, repository, customers, events }),
-    update: new UpdateVehicle({ references: refs, repository, customers, events }),
+    add: new AddVehicle({ references, repository, customers, events }),
+    update: new UpdateVehicle({ references, repository, customers, events }),
   };
 }
 
@@ -156,5 +160,62 @@ describe('AddVehicle / UpdateVehicle registration normalization', () => {
     if (okLong.success) {
       expect(okLong.data.registrationNumber).toHaveLength(50);
     }
+  });
+
+  it('rejects inactive or Regular customers and non-FUEL/inactive default products on create and product change', async () => {
+    const inactive = setup({ customer: { ...customer, isActive: false } });
+    const r1 = await inactive.add.execute(
+      { customerId: customer.id, registrationNumber: 'KL07AB1234', vehicleType: 'Truck' },
+      ctx(),
+    );
+    expect(r1.success).toBe(false);
+    if (!r1.success) expect(r1.error.message).toMatch(/inactive/i);
+
+    const regular = setup({ customer: { ...customer, customerType: 'Regular' } });
+    const r2 = await regular.add.execute(
+      { customerId: customer.id, registrationNumber: 'KL07AB1234', vehicleType: 'Car' },
+      ctx(),
+    );
+    expect(r2.success).toBe(false);
+    if (!r2.success) expect(r2.error.message).toMatch(/Credit or Fleet/i);
+
+    const active = setup({ fuelProductIds: ['fuel-1'] });
+    const r3 = await active.add.execute(
+      {
+        customerId: customer.id,
+        registrationNumber: 'KL07AB1234',
+        vehicleType: 'Truck',
+        defaultProductId: 'lubricant-1',
+      },
+      ctx(),
+    );
+    expect(r3.success).toBe(false);
+    if (!r3.success) expect(r3.error.message).toMatch(/active fuel product/i);
+
+    const created = await active.add.execute(
+      {
+        customerId: customer.id,
+        registrationNumber: 'KL07AB1234',
+        vehicleType: 'Truck',
+        defaultProductId: 'fuel-1',
+      },
+      ctx(),
+    );
+    expect(created.success).toBe(true);
+    if (!created.success) return;
+
+    const badProdUpdate = await active.update.execute(
+      { id: created.data.id, defaultProductId: 'lubricant-1' },
+      ctx(),
+    );
+    expect(badProdUpdate.success).toBe(false);
+    if (!badProdUpdate.success) expect(badProdUpdate.error.message).toMatch(/active fuel product/i);
+
+    // Unrelated edits succeed when defaultProductId is unchanged.
+    const typeUpdate = await active.update.execute(
+      { id: created.data.id, vehicleType: 'Bus', defaultProductId: 'fuel-1' },
+      ctx(),
+    );
+    expect(typeUpdate.success).toBe(true);
   });
 });

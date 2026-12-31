@@ -3,6 +3,7 @@ import {
   isValidVehicleRegistration,
   isVehicleEligibleCustomer,
   normalizeVehicleRegistration,
+  vehicleEligibilityError,
 } from './vehicle-registration.js';
 
 describe('vehicle registration normalization', () => {
@@ -32,5 +33,14 @@ describe('vehicle registration normalization', () => {
     expect(isVehicleEligibleCustomer({ customerType: 'Credit' })).toBe(true);
     expect(isVehicleEligibleCustomer({ customerType: 'Fleet', isActive: false })).toBe(false);
     expect(isVehicleEligibleCustomer({ customerType: 'Regular', isActive: true })).toBe(false);
+    expect(
+      vehicleEligibilityError({ name: 'RTC', customerType: 'Fleet', isActive: true }),
+    ).toBeNull();
+    expect(vehicleEligibilityError({ name: 'Old', customerType: 'Fleet', isActive: false })).toBe(
+      'customer "Old" is inactive',
+    );
+    expect(vehicleEligibilityError({ name: 'Walk', customerType: 'Regular', isActive: true })).toBe(
+      'only Credit or Fleet customers can own vehicles ("Walk" is Regular)',
+    );
   });
 });

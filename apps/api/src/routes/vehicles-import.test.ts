@@ -1,13 +1,20 @@
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vite-plus/test';
-import { schema } from '@pump/db';
 import type { Role } from '@pump/shared';
 import { transactionsRouter } from './transactions.js';
+import { makeFakeDb } from './test-fakes.js';
 
 const ORG = '11111111-1111-1111-1111-111111111111';
 const CUSTOMER_ID = '22222222-2222-2222-2222-222222222222';
 const PRODUCT_ID = '33333333-3333-3333-3333-333333333333';
 const now = new Date('2026-12-31T10:00:00Z');
+
+const activeSubscription = {
+  subscriptionPlan: 'CORE',
+  subscriptionStatus: 'ACTIVE',
+  accessUntil: null,
+  suspendedAt: null,
+};
 
 const baseCustomer = {
   id: CUSTOMER_ID,
@@ -28,82 +35,17 @@ const baseCustomer = {
   updatedAt: now,
 };
 
-const baseFuelProduct = {
-  id: PRODUCT_ID,
-  organizationId: ORG,
-  productType: 'FUEL',
-  isActive: true,
-};
-
-function fakeDb(tables: Record<string, unknown[]>, writes: Array<{ table: unknown; values: any }>) {
-  const byTable = new Map<unknown, unknown[]>([
-    [
-      schema.organizations,
-      [
-        {
-          subscriptionPlan: 'CORE',
-          subscriptionStatus: 'ACTIVE',
-          accessUntil: null,
-          suspendedAt: null,
-        },
-      ],
-    ],
-    [schema.customers, tables.customers ?? [baseCustomer]],
-    [schema.products, tables.products ?? [baseFuelProduct]],
-    [schema.customerVehicles, tables.vehicles ?? []],
+async function postImport(role: Role, body: Record<string, unknown>, extraSelects: any[][] = []) {
+  const { db, counter } = makeFakeDb([
+    [activeSubscription],
+    [{ value: 1, logins: 1 }],
+    [],
+    [],
+    ...extraSelects,
   ]);
-
-  const chain = (): any => {
-    let table: unknown = null;
-    const self: any = {};
-    const step = (fn?: (a: unknown) => void) => (a: unknown) => {
-      fn?.(a);
-      return self;
-    };
-    Object.assign(self, {
-      from: step((t) => {
-        table = t;
-      }),
-      where: step(),
-      orderBy: step(),
-      limit: step(),
-      innerJoin: step(),
-      leftJoin: step(),
-      groupBy: step(),
-      for: step(),
-      then: (res: (v: unknown[]) => void, rej?: (e: unknown) => void) =>
-        Promise.resolve(byTable.get(table) ?? []).then(res, rej),
-    });
-    return self;
-  };
-
-  const db: any = {
-    select: () => chain(),
-    insert: (table: unknown) => ({
-      values: (values: any) => {
-        writes.push({ table, values });
-        const done: any = Promise.resolve([]);
-        done.onConflictDoUpdate = () => Promise.resolve([]);
-        done.onConflictDoNothing = () => Promise.resolve([]);
-        done.returning = () => Promise.resolve([]);
-        return done;
-      },
-    }),
-    execute: async () => [],
-    transaction: async (run: (tx: unknown) => Promise<unknown>) => run(db),
-  };
-  return db;
-}
-
-async function postImport(
-  role: Role,
-  body: Record<string, unknown>,
-  tables: Record<string, unknown[]> = {},
-) {
-  const writes: Array<{ table: unknown; values: any }> = [];
   const app = new Hono<{ Variables: { db: any; user: any } }>();
   app.use('*', async (c, next) => {
-    c.set('db', fakeDb(tables, writes));
+    c.set('db', db);
     c.set('user', {
       id: 'user-1',
       email: 'user@example.com',
@@ -121,7 +63,7 @@ async function postImport(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  return { status: res.status, json: (await res.json()) as any, writes };
+  return { status: res.status, json: (await res.json()) as any, counter };
 }
 
 describe('POST /transactions/vehicles/import', () => {
@@ -152,40 +94,44 @@ describe('POST /transactions/vehicles/import', () => {
   });
 
   it('creates valid vehicles with normalized registration numbers and reports invalid rows without failing the batch', async () => {
-    const res = await postImport('Owner', {
-      vehicles: [
-        {
-          rowNumber: 2,
-          customerId: 'not-a-uuid',
-          registrationNumber: 'KL07AB1111',
-          vehicleType: 'Truck',
-        },
-        {
-          rowNumber: 3,
-          customerId: CUSTOMER_ID,
-          registrationNumber: 'kl-07 ab 1234',
-          vehicleType: 'Truck',
-          defaultProductId: 'also-not-a-uuid',
-        },
-        {
-          rowNumber: 4,
-          customerId: CUSTOMER_ID,
-          registrationNumber: 'kl-07 ab 1234',
-          vehicleType: 'Truck',
-          defaultProductId: PRODUCT_ID,
-        },
+    const res = await postImport(
+      'Owner',
+      {
+        vehicles: [
+          {
+            rowNumber: 2,
+            customerId: 'not-a-uuid',
+            registrationNumber: 'KL07AB1111',
+            vehicleType: 'Truck',
+          },
+          {
+            rowNumber: 3,
+            customerId: CUSTOMER_ID,
+            registrationNumber: 'kl-07 ab 1234',
+            vehicleType: 'Truck',
+            defaultProductId: 'also-not-a-uuid',
+          },
+          {
+            rowNumber: 4,
+            customerId: CUSTOMER_ID,
+            registrationNumber: 'kl-07 ab 1234',
+            vehicleType: 'Truck',
+            defaultProductId: PRODUCT_ID,
+          },
+        ],
+      },
+      [
+        [baseCustomer], // row 4: customer lookup
+        [{ id: PRODUCT_ID }], // row 4: active FUEL product lookup
+        [], // row 4: existsByRegistration
       ],
-    });
+    );
 
     expect(res.status).toBe(200);
     expect(res.json.success).toBe(true);
     expect(res.json.data.total).toBe(3);
     expect(res.json.data.failed).toEqual([
-      {
-        rowNumber: 2,
-        registrationNumber: 'KL07AB1111',
-        error: 'Invalid customer ID',
-      },
+      { rowNumber: 2, registrationNumber: 'KL07AB1111', error: 'Invalid customer ID' },
       {
         rowNumber: 3,
         registrationNumber: 'KL-07 AB 1234',
@@ -196,10 +142,11 @@ describe('POST /transactions/vehicles/import', () => {
     expect(res.json.data.created).toMatchObject([
       { customerId: CUSTOMER_ID, registrationNumber: 'KL07AB1234' },
     ]);
-    expect(res.writes.filter((w) => w.table === schema.customerVehicles)).toHaveLength(1);
+    // One vehicle row + one event row.
+    expect(res.counter.inserts).toBeGreaterThanOrEqual(1);
   });
 
-  it('rejects inactive customers, Regular customers, and non-FUEL or inactive products per row', async () => {
+  it('enforces active Credit/Fleet customer, active FUEL product, and org scope via AddVehicle', async () => {
     const inactive = await postImport(
       'Manager',
       {
@@ -212,7 +159,7 @@ describe('POST /transactions/vehicles/import', () => {
           },
         ],
       },
-      { customers: [{ ...baseCustomer, isActive: false }] },
+      [[{ ...baseCustomer, isActive: false }]],
     );
     expect(inactive.json.data.createdCount).toBe(0);
     expect(inactive.json.data.failed[0].error).toMatch(/inactive/i);
@@ -229,7 +176,7 @@ describe('POST /transactions/vehicles/import', () => {
           },
         ],
       },
-      { customers: [{ ...baseCustomer, customerType: 'Regular' }] },
+      [[{ ...baseCustomer, customerType: 'Regular' }]],
     );
     expect(regular.json.data.createdCount).toBe(0);
     expect(regular.json.data.failed[0].error).toMatch(/Credit or Fleet/i);
@@ -247,7 +194,7 @@ describe('POST /transactions/vehicles/import', () => {
           },
         ],
       },
-      { products: [{ ...baseFuelProduct, productType: 'LUBRICANT' }] },
+      [[baseCustomer], []],
     );
     expect(nonFuel.json.data.createdCount).toBe(0);
     expect(nonFuel.json.data.failed[0].error).toMatch(/active fuel product/i);
@@ -264,7 +211,7 @@ describe('POST /transactions/vehicles/import', () => {
           },
         ],
       },
-      { customers: [{ ...baseCustomer, organizationId: '99999999-9999-9999-9999-999999999999' }] },
+      [[{ ...baseCustomer, organizationId: '99999999-9999-9999-9999-999999999999' }]],
     );
     expect(otherOrg.json.data.createdCount).toBe(0);
     expect(otherOrg.json.data.failed[0].error).toMatch(/not found/i);

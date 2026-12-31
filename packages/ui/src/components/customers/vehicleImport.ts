@@ -1,7 +1,8 @@
 import {
   isValidVehicleRegistration,
-  isVehicleEligibleCustomer,
+  vehicleEligibilityError,
   normalizeVehicleRegistration,
+  type VehicleImportRow,
 } from '@pump/shared';
 import { splitCsvLine, stripUtf8Bom } from '../../utils/csvImport.js';
 
@@ -126,13 +127,7 @@ export interface VehicleImportProduct {
   isActive: boolean;
 }
 
-export interface VehicleImportPayload {
-  rowNumber: number;
-  customerId: string;
-  registrationNumber: string;
-  vehicleType: string;
-  defaultProductId: string | null;
-}
+export type VehicleImportPayload = VehicleImportRow & { rowNumber: number };
 
 export interface ParsedVehicleRow {
   rowNumber: number;
@@ -189,7 +184,7 @@ function matchCustomer(
     return { customer: null, error: `customer "${raw}" not found` };
   }
 
-  const eligible = allMatches.filter(isVehicleEligibleCustomer);
+  const eligible = allMatches.filter((c) => vehicleEligibilityError(c) === null);
   if (eligible.length === 1) return { customer: eligible[0] };
   if (eligible.length > 1) {
     return {
@@ -199,13 +194,9 @@ function matchCustomer(
   }
 
   const inactive = allMatches.find((c) => !c.isActive);
-  if (inactive) {
-    return { customer: null, error: `customer "${inactive.name}" is inactive` };
-  }
-  const ineligible = allMatches[0];
   return {
     customer: null,
-    error: `only Credit or Fleet customers can own vehicles ("${ineligible.name}" is ${ineligible.customerType})`,
+    error: vehicleEligibilityError(inactive ?? allMatches[0])!,
   };
 }
 
@@ -283,18 +274,9 @@ export function parseVehicleCsv(
 
     let customer: VehicleImportCustomer | null = null;
     if (lockedCustomer) {
-      if (!lockedCustomer.isActive) {
-        errors.push(`customer "${lockedCustomer.name}" is inactive`);
-      } else if (
-        lockedCustomer.customerType !== 'Credit' &&
-        lockedCustomer.customerType !== 'Fleet'
-      ) {
-        errors.push(
-          `only Credit or Fleet customers can own vehicles ("${lockedCustomer.name}" is ${lockedCustomer.customerType})`,
-        );
-      } else {
-        customer = lockedCustomer;
-      }
+      const eligibilityErr = vehicleEligibilityError(lockedCustomer);
+      if (eligibilityErr) errors.push(eligibilityErr);
+      else customer = lockedCustomer;
     } else {
       const matched = matchCustomer(raw.customer, options.customers);
       customer = matched.customer;

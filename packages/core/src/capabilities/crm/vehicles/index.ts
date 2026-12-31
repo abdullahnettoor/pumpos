@@ -3,6 +3,7 @@ import {
   VEHICLE_REGISTRATION_ERROR,
   isValidVehicleRegistration,
   normalizeVehicleRegistration,
+  vehicleEligibilityError,
 } from '@pump/shared';
 import {
   BusinessEvents,
@@ -12,7 +13,6 @@ import {
   notFoundError,
   ok,
   validationError,
-  requireTenantReference,
 } from '../../../kernel/index.js';
 import type {
   EventPublisher,
@@ -94,13 +94,17 @@ export class AddVehicle implements UseCase<AddVehicleCommand, Vehicle> {
     const customer = await this.deps.customers.findById(p.data.customerId, ctx.organizationId);
     if (!customer || customer.organizationId !== ctx.organizationId)
       return err(notFoundError('Customer', p.data.customerId));
-    const product = await requireTenantReference(
-      this.deps.references,
-      ctx.organizationId,
-      'Product',
-      p.data.defaultProductId,
-    );
-    if (!product.success) return product;
+    const eligibilityError = vehicleEligibilityError(customer);
+    if (eligibilityError) return err(validationError(eligibilityError));
+    if (p.data.defaultProductId) {
+      const validFuel = await this.deps.references.exists(
+        ctx.organizationId,
+        'Product',
+        p.data.defaultProductId,
+        { productType: 'FUEL', isActive: true },
+      );
+      if (!validFuel) return err(validationError('Default product must be an active fuel product'));
+    }
     const registrationNumber = normalizeVehicleRegistration(p.data.registrationNumber);
     if (!isValidVehicleRegistration(registrationNumber)) {
       return err(
@@ -149,13 +153,15 @@ export class UpdateVehicle implements UseCase<UpdateVehicleCommand, Vehicle> {
     if (!existing) return err(notFoundError('Vehicle', p.data.id));
     if (existing.organizationId !== ctx.organizationId)
       return err(forbiddenError('Vehicle belongs to another organization'));
-    const product = await requireTenantReference(
-      this.deps.references,
-      ctx.organizationId,
-      'Product',
-      p.data.defaultProductId,
-    );
-    if (!product.success) return product;
+    if (p.data.defaultProductId != null && p.data.defaultProductId !== existing.defaultProductId) {
+      const validFuel = await this.deps.references.exists(
+        ctx.organizationId,
+        'Product',
+        p.data.defaultProductId,
+        { productType: 'FUEL', isActive: true },
+      );
+      if (!validFuel) return err(validationError('Default product must be an active fuel product'));
+    }
     const registrationNumber =
       p.data.registrationNumber !== undefined
         ? normalizeVehicleRegistration(p.data.registrationNumber)

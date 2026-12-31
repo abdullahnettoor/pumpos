@@ -1,5 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { isVehicleEligibleCustomer, normalizeVehicleRegistration } from '@pump/shared';
+import {
+  isVehicleEligibleCustomer,
+  normalizeVehicleRegistration,
+  type VehicleImportResult,
+} from '@pump/shared';
 import { Drawer } from '../Drawer.js';
 import { Field } from '../primitives/Field.js';
 import { Combobox } from '../primitives/Combobox.js';
@@ -108,6 +112,8 @@ export interface VehicleImportDrawerProps {
   products: VehicleImportProduct[];
   /** Existing vehicles across the organization (including inactive) for duplicate detection. */
   existingVehicles: { registrationNumber?: string | null }[];
+  /** True while the existing-vehicles query is still loading (blocks import to avoid blind duplicates). */
+  existingVehiclesPending?: boolean;
   /** True when the existing-vehicles query failed (blocks import to avoid blind duplicates). */
   existingVehiclesError?: boolean;
   /** True when the products query failed (warns that fuel lookups are unavailable). */
@@ -141,6 +147,7 @@ const VehicleImportForm: React.FC<Omit<VehicleImportDrawerProps, 'isOpen'>> = ({
   customers,
   products,
   existingVehicles,
+  existingVehiclesPending = false,
   existingVehiclesError = false,
   productsError = false,
   lockedCustomer,
@@ -152,14 +159,12 @@ const VehicleImportForm: React.FC<Omit<VehicleImportDrawerProps, 'isOpen'>> = ({
   const [selectedCustomerId, setSelectedCustomerId] = useState(lockedCustomer?.id ?? '');
   const [fileName, setFileName] = useState('');
   const [rawCsvText, setRawCsvText] = useState<string | null>(null);
-  const [rows, setRows] = useState<ParsedVehicleRow[]>([]);
   const [rowFilter, setRowFilter] = useState<RowFilter>('all');
   const [importing, setImporting] = useState(false);
-  const [result, setResult] = useState<{
-    total: number;
-    createdCount: number;
-    failed: { rowNumber?: number; registrationNumber?: string; error: string }[];
-  } | null>(null);
+  const [result, setResult] = useState<Pick<
+    VehicleImportResult,
+    'total' | 'createdCount' | 'failed'
+  > | null>(null);
 
   const eligibleCustomers = useMemo(() => customers.filter(isVehicleEligibleCustomer), [customers]);
 
@@ -192,14 +197,26 @@ const VehicleImportForm: React.FC<Omit<VehicleImportDrawerProps, 'isOpen'>> = ({
     [eligibleCustomers],
   );
 
-  const parseText = (text: string, targetCustomer: VehicleImportCustomer | null) => {
+  const rows = useMemo(
+    () =>
+      rawCsvText === null
+        ? []
+        : parseVehicleCsv(rawCsvText, {
+            customers,
+            products,
+            existingRegistrations,
+            lockedCustomer: activeCustomer,
+          }).rows,
+    [rawCsvText, customers, products, existingRegistrations, activeCustomer],
+  );
+
+  const reportParseError = (text: string, targetCustomer: VehicleImportCustomer | null) => {
     const parsed = parseVehicleCsv(text, {
       customers,
       products,
       existingRegistrations,
       lockedCustomer: targetCustomer,
     });
-    setRows(parsed.rows);
     setRowFilter('all');
     if (parsed.error === 'empty') {
       toast.error(
@@ -219,7 +236,6 @@ const VehicleImportForm: React.FC<Omit<VehicleImportDrawerProps, 'isOpen'>> = ({
   const reset = () => {
     setFileName('');
     setRawCsvText(null);
-    setRows([]);
     setRowFilter('all');
     setResult(null);
     if (fileRef.current) fileRef.current.value = '';
@@ -232,7 +248,7 @@ const VehicleImportForm: React.FC<Omit<VehicleImportDrawerProps, 'isOpen'>> = ({
       const nextCustomer = customerId
         ? (eligibleCustomers.find((c) => c.id === customerId) ?? null)
         : null;
-      parseText(rawCsvText, nextCustomer);
+      reportParseError(rawCsvText, nextCustomer);
     }
   };
 
@@ -241,7 +257,7 @@ const VehicleImportForm: React.FC<Omit<VehicleImportDrawerProps, 'isOpen'>> = ({
     const text = await file.text();
     setFileName(file.name);
     setRawCsvText(text);
-    parseText(text, activeCustomer);
+    reportParseError(text, activeCustomer);
   };
 
   const downloadSample = () => {
@@ -334,6 +350,15 @@ const VehicleImportForm: React.FC<Omit<VehicleImportDrawerProps, 'isOpen'>> = ({
           with a warning.
         </span>
       </div>
+
+      {existingVehiclesPending && !existingVehiclesError && (
+        <div
+          role="status"
+          className="rounded-input bg-surface-alt px-3 py-2 text-[12px] text-ink-muted"
+        >
+          Loading existing vehicles for duplicate detection…
+        </div>
+      )}
 
       {existingVehiclesError && (
         <div
@@ -469,7 +494,12 @@ const VehicleImportForm: React.FC<Omit<VehicleImportDrawerProps, 'isOpen'>> = ({
               type="button"
               variant="primary"
               onClick={() => runTask(runImport(), 'Could not import the vehicles.')}
-              disabled={importing || validRows.length === 0 || existingVehiclesError}
+              disabled={
+                importing ||
+                validRows.length === 0 ||
+                existingVehiclesPending ||
+                existingVehiclesError
+              }
               loading={importing}
             >
               {importing

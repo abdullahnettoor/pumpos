@@ -26,3 +26,16 @@ export function isVehicleEligibleCustomer(customer: {
     (customer.customerType === 'Credit' || customer.customerType === 'Fleet')
   );
 }
+
+/** Shared human-readable refusal reason when a customer cannot own vehicles. */
+export function vehicleEligibilityError(customer: {
+  name: string;
+  customerType: string;
+  isActive?: boolean;
+}): string | null {
+  if (customer.isActive === false) return `customer "${customer.name}" is inactive`;
+  if (customer.customerType !== 'Credit' && customer.customerType !== 'Fleet') {
+    return `only Credit or Fleet customers can own vehicles ("${customer.name}" is ${customer.customerType})`;
+  }
+  return null;
+}

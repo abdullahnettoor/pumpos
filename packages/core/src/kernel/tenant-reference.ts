@@ -29,6 +29,8 @@ export interface TenantReferenceScope {
   customerId?: string | null;
   productId?: string;
   tankId?: string | null;
+  productType?: string;
+  isActive?: boolean;
 }
 
 export async function requireTenantReference(
