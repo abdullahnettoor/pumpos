@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { can } from '@pump/shared';
+import { can, isVehicleEligibleCustomer } from '@pump/shared';
 import { principalFor } from '../access/effectivePrincipal.js';
 import { useNavIntent, clearNavIntent, getNavIntentState } from '../nav-intent/store.js';
 import { ROUTES } from '../nav-intent/routes.js';
 import { CloudTransactionService } from '../services/cloud.js';
 import { openQuickEntry } from '../quick-entry/store.js';
 import {
+  queryKeys,
   useCustomers,
   useProducts,
   useCollections,
@@ -20,6 +21,7 @@ import { useConfirm } from './primitives/ConfirmDialog.js';
 import { useToast, withNextStep } from './primitives/ToastProvider.js';
 import { CustomerFormDrawer } from './customers/CustomerFormDrawer.js';
 import { VehicleDrawer } from './customers/VehicleDrawer.js';
+import { VehicleImportDrawer } from './customers/VehicleImportDrawer.js';
 import { StatementDrawer } from './customers/StatementDrawer.js';
 import { CustomerListTab } from './customers/CustomerListTab.js';
 import { CreditSalesTab } from './customers/CreditSalesTab.js';
@@ -63,6 +65,7 @@ export const CustomersList: React.FC<CustomersListProps> = ({ selectedStation, u
   const stationId = selectedStation?.id ?? null;
   // Receivables are read by the Roles that see money (the API refuses Staff).
   const canReadReceivables = can(principalFor(userRole), 'accounts.manage');
+  const canManageCustomers = can(principalFor(userRole), 'customers.manage');
   const customersAllQ = useCustomers(false);
   const productsQ = useProducts();
   const collectionsQ = useCollections();
@@ -96,6 +99,7 @@ export const CustomersList: React.FC<CustomersListProps> = ({ selectedStation, u
   const eligibleCustomers = allCustomers.filter(
     (c: any) => c.customerType === 'Credit' || c.customerType === 'Fleet',
   );
+  const activeEligibleCustomers = eligibleCustomers.filter(isVehicleEligibleCustomer);
 
   // --- Customer form drawer ---
   const [customerDrawerOpen, setCustomerDrawerOpen] = useState(false);
@@ -117,6 +121,20 @@ export const CustomersList: React.FC<CustomersListProps> = ({ selectedStation, u
   // --- Vehicle drawer ---
   const [isVehicleDrawerOpen, setIsVehicleDrawerOpen] = useState(false);
   const [editingVehicle, setEditingVehicle] = useState<any | null>(null);
+  const [isVehicleImportOpen, setIsVehicleImportOpen] = useState(false);
+  const [importCustomer, setImportCustomer] = useState<any | null>(null);
+
+  const openVehicleImport = (customer: any | null = null) => {
+    setImportCustomer(customer);
+    setIsVehicleImportOpen(true);
+  };
+  const closeVehicleImport = () => {
+    setIsVehicleImportOpen(false);
+    setImportCustomer(null);
+  };
+  const refreshVehicles = () => {
+    void qc.invalidateQueries({ queryKey: queryKeys.vehiclesPrefix() });
+  };
 
   const openCreateVehicle = () => {
     setEditingVehicle(null);
@@ -275,6 +293,11 @@ export const CustomersList: React.FC<CustomersListProps> = ({ selectedStation, u
               onEdit={openEditVehicle}
               onDelete={(v) => runTask(onDeleteVehicle(v), 'Could not delete the vehicle.')}
               onAdd={eligibleCustomers.length > 0 ? openCreateVehicle : undefined}
+              onImport={
+                canManageCustomers && activeEligibleCustomers.length > 0
+                  ? () => openVehicleImport(null)
+                  : undefined
+              }
             />
           )}
         </div>
@@ -299,6 +322,7 @@ export const CustomersList: React.FC<CustomersListProps> = ({ selectedStation, u
           openEditCustomer(c);
         }}
         onRecordCollection={(c) => openCollectionDrawer(c)}
+        onImportVehicles={canManageCustomers ? (c) => openVehicleImport(c) : undefined}
       />
 
       <VehicleDrawer
@@ -308,6 +332,20 @@ export const CustomersList: React.FC<CustomersListProps> = ({ selectedStation, u
         eligibleCustomers={eligibleCustomers}
         fuelProducts={fuelProducts}
         onClose={() => setIsVehicleDrawerOpen(false)}
+      />
+
+      <VehicleImportDrawer
+        isOpen={isVehicleImportOpen}
+        onClose={closeVehicleImport}
+        customers={allCustomers}
+        products={productsQ.data ?? []}
+        existingVehicles={vehiclesQ.data ?? []}
+        existingVehiclesPending={vehiclesQ.isPending}
+        existingVehiclesError={Boolean(vehiclesQ.error)}
+        productsPending={productsQ.isPending}
+        productsError={Boolean(productsQ.error)}
+        lockedCustomer={importCustomer}
+        onImported={refreshVehicles}
       />
     </>
   );

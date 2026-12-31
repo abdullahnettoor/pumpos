@@ -4,6 +4,7 @@ import {
   RESERVED_FUEL_CATEGORY_ERROR,
   type ProductType,
 } from '@pump/shared';
+import { splitCsvLine } from '../../utils/csvImport.js';
 
 const aliases: Record<ProductType, string[]> = {
   FUEL: ['fuels', 'ms', 'hsd', 'petrol', 'diesel', 'cng'],
@@ -194,33 +195,6 @@ export interface ParsedRow {
   errors: string[];
   warnings: string[];
   payload: Record<string, unknown> | null;
-}
-
-/** Split a single CSV line, honoring double-quoted fields (with "" escapes). */
-function splitCsvLine(line: string): string[] {
-  const out: string[] = [];
-  let cur = '';
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (line[i + 1] === '"') {
-          cur += '"';
-          i++;
-        } else inQuotes = false;
-      } else cur += ch;
-    } else if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === ',') {
-      out.push(cur);
-      cur = '';
-    } else {
-      cur += ch;
-    }
-  }
-  out.push(cur);
-  return out.map((s) => s.trim());
 }
 
 export function parseProductCsv(

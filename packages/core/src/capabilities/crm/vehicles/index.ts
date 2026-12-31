@@ -1,13 +1,19 @@
 import { z } from 'zod';
 import {
+  VEHICLE_REGISTRATION_ERROR,
+  isValidVehicleRegistration,
+  normalizeVehicleRegistration,
+  vehicleEligibilityError,
+} from '@pump/shared';
+import {
   BusinessEvents,
   err,
   eventFromContext,
   forbiddenError,
   notFoundError,
   ok,
-  validationError,
   requireTenantReference,
+  validationError,
 } from '../../../kernel/index.js';
 import type {
   EventPublisher,
@@ -61,27 +67,41 @@ export interface UpdateVehicleCommand {
 
 const addSchema = z.object({
   customerId: z.string().min(1, 'customerId is required'),
-  registrationNumber: z.string().trim().min(3, 'registration number is required').max(50),
+  registrationNumber: z.string().trim().min(1, 'registration number is required'),
   vehicleType: z.string().trim().min(2, 'vehicle type is required').max(50),
   defaultProductId: z.string().nullish(),
 });
 const updateSchema = z.object({
   id: z.string().min(1),
-  registrationNumber: z.string().trim().min(3).max(50).optional(),
+  registrationNumber: z.string().trim().min(1).optional(),
   vehicleType: z.string().trim().min(2).max(50).optional(),
   defaultProductId: z.string().nullish(),
   isActive: z.boolean().optional(),
 });
-
-function normalizeReg(reg: string): string {
-  return reg.replace(/\s+/g, '').toUpperCase();
-}
 
 export interface VehicleDeps {
   references: TenantReferenceReader;
   repository: VehicleRepository;
   customers: CustomerRepository;
   events: EventPublisher;
+}
+
+async function requireActiveFuelProduct(
+  references: TenantReferenceReader,
+  organizationId: string,
+  productId: string | null | undefined,
+): Promise<Result<void>> {
+  // Check tenant existence first so foreign or missing products answer 404 NOT_FOUND.
+  const exists = await requireTenantReference(references, organizationId, 'Product', productId);
+  if (!exists.success) return exists;
+  if (productId) {
+    const validFuel = await references.exists(organizationId, 'Product', productId, {
+      productType: 'FUEL',
+      isActive: true,
+    });
+    if (!validFuel) return err(validationError('Default product must be an active fuel product'));
+  }
+  return ok(undefined);
 }
 
 export class AddVehicle implements UseCase<AddVehicleCommand, Vehicle> {
@@ -93,14 +113,22 @@ export class AddVehicle implements UseCase<AddVehicleCommand, Vehicle> {
     const customer = await this.deps.customers.findById(p.data.customerId, ctx.organizationId);
     if (!customer || customer.organizationId !== ctx.organizationId)
       return err(notFoundError('Customer', p.data.customerId));
-    const product = await requireTenantReference(
+    const eligibilityError = vehicleEligibilityError(customer);
+    if (eligibilityError) return err(validationError(eligibilityError));
+    const product = await requireActiveFuelProduct(
       this.deps.references,
       ctx.organizationId,
-      'Product',
       p.data.defaultProductId,
     );
     if (!product.success) return product;
-    const registrationNumber = normalizeReg(p.data.registrationNumber);
+    const registrationNumber = normalizeVehicleRegistration(p.data.registrationNumber);
+    if (!isValidVehicleRegistration(registrationNumber)) {
+      return err(
+        validationError(VEHICLE_REGISTRATION_ERROR, {
+          registrationNumber: p.data.registrationNumber,
+        }),
+      );
+    }
     if (await this.deps.repository.existsByRegistration(ctx.organizationId, registrationNumber)) {
       return err(
         validationError(`A vehicle ${registrationNumber} already exists`, { registrationNumber }),
@@ -141,17 +169,28 @@ export class UpdateVehicle implements UseCase<UpdateVehicleCommand, Vehicle> {
     if (!existing) return err(notFoundError('Vehicle', p.data.id));
     if (existing.organizationId !== ctx.organizationId)
       return err(forbiddenError('Vehicle belongs to another organization'));
-    const product = await requireTenantReference(
-      this.deps.references,
-      ctx.organizationId,
-      'Product',
-      p.data.defaultProductId,
-    );
-    if (!product.success) return product;
+    if (p.data.defaultProductId != null && p.data.defaultProductId !== existing.defaultProductId) {
+      const product = await requireActiveFuelProduct(
+        this.deps.references,
+        ctx.organizationId,
+        p.data.defaultProductId,
+      );
+      if (!product.success) return product;
+    }
     const registrationNumber =
       p.data.registrationNumber !== undefined
-        ? normalizeReg(p.data.registrationNumber)
+        ? normalizeVehicleRegistration(p.data.registrationNumber)
         : existing.registrationNumber;
+    if (
+      p.data.registrationNumber !== undefined &&
+      !isValidVehicleRegistration(registrationNumber)
+    ) {
+      return err(
+        validationError(VEHICLE_REGISTRATION_ERROR, {
+          registrationNumber: p.data.registrationNumber,
+        }),
+      );
+    }
     if (
       registrationNumber !== existing.registrationNumber &&
       (await this.deps.repository.existsByRegistration(

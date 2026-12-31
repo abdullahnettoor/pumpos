@@ -50,6 +50,7 @@ const CONFIGURATION: ReadonlyArray<[string, string, string]> = [
   ['PUT', '/transactions/customers/customer-1', 'counterparty master data'],
   ['DELETE', '/transactions/customers/customer-1', 'counterparty master data'],
   ['POST', '/transactions/customers/customer-1/vehicles', 'counterparty master data'],
+  ['POST', '/transactions/vehicles/import', 'counterparty master data'],
   ['PUT', '/transactions/vehicles/vehicle-1', 'counterparty master data'],
   ['DELETE', '/transactions/vehicles/vehicle-1', 'counterparty master data'],
   ['POST', '/transactions/suppliers', 'counterparty master data'],

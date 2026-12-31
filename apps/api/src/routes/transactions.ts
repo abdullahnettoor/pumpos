@@ -20,6 +20,11 @@ import {
   isAuthorizedForStation,
   isHandoverSelfScoped,
   redactPurchaseCosts,
+  vehicleImportRequestSchema,
+  vehicleImportRowSchema,
+  type VehicleImportCreated,
+  type VehicleImportFailure,
+  type VehicleImportResult,
   redactSupplierBalances,
   type Role,
 } from '@pump/shared';
@@ -908,6 +913,73 @@ transactionsRouter.get('/vehicles', async (c) => {
     .orderBy(desc(schema.customerVehicles.updatedAt));
   return c.json({ success: true, data: rows });
 });
+
+// POST /api/transactions/vehicles/import — bulk create vehicles from a
+// (frontend-validated) CSV import. Each row runs in its own transaction
+// sequentially so one bad row never rolls back the others and duplicate
+// registrations inside the same batch are caught deterministically.
+transactionsRouter.post(
+  '/vehicles/import',
+  writePolicyGuard('POST /transactions/vehicles/import'),
+  validateJson(vehicleImportRequestSchema),
+  async (c) => {
+    const user = c.var.user;
+    if (!can(user, 'customers.manage')) {
+      return c.json(
+        {
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Insufficient permissions to import vehicles' },
+        },
+        403,
+      );
+    }
+    const { vehicles: rows } = c.req.valid('json');
+    const db = c.var.db;
+    const created: VehicleImportCreated[] = [];
+    const failed: VehicleImportFailure[] = [];
+    for (const rawRow of rows) {
+      const record = (rawRow && typeof rawRow === 'object' ? rawRow : {}) as Record<
+        string,
+        unknown
+      >;
+      const rowNumber = typeof record.rowNumber === 'number' ? record.rowNumber : undefined;
+      const rawReg =
+        typeof record.registrationNumber === 'string'
+          ? record.registrationNumber.trim().toUpperCase()
+          : undefined;
+      const parsed = vehicleImportRowSchema.safeParse(rawRow);
+      if (!parsed.success) {
+        const message = parsed.error.issues[0]?.message ?? 'Invalid vehicle row';
+        failed.push({ rowNumber, registrationNumber: rawReg, error: message });
+        continue;
+      }
+      const result = await runInTransaction(db, (tx, events) =>
+        new AddVehicle({
+          references: new DrizzleTenantReferenceReader(tx),
+          repository: new DrizzleVehicleRepository(tx),
+          customers: new DrizzleCustomerRepository(tx),
+          events,
+        }).execute(parsed.data, buildContext(user)),
+      );
+      if (result.success) {
+        created.push({
+          id: result.data.id,
+          customerId: result.data.customerId,
+          registrationNumber: result.data.registrationNumber,
+        });
+      } else {
+        failed.push({ rowNumber, registrationNumber: rawReg, error: result.error.message });
+      }
+    }
+    const data: VehicleImportResult = {
+      total: rows.length,
+      createdCount: created.length,
+      created,
+      failed,
+    };
+    return c.json({ success: true, data });
+  },
+);
 
 transactionsRouter.post(
   '/customers/:id/vehicles',

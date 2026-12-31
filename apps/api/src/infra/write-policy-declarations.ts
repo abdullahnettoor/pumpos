@@ -303,6 +303,7 @@ export const WRITE_POLICY_DECLARATIONS: WritePolicyRegistry = declareWritePolici
       ['PUT /transactions/customers/:id', 'Master data is setup.'],
       ['DELETE /transactions/customers/:id', 'Master data is setup.'],
       ['POST /transactions/customers/:id/vehicles', 'Master data is setup.'],
+      ['POST /transactions/vehicles/import', 'Master data is setup.'],
       ['PUT /transactions/vehicles/:id', 'Master data is setup.'],
       ['DELETE /transactions/vehicles/:id', 'Master data is setup.'],
       ['POST /transactions/suppliers', 'Master data is setup.'],

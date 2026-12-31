@@ -3,6 +3,7 @@ import { Drawer } from '../Drawer.js';
 import { Button, Icon, InteractiveTable, type TableColumn } from '../../pump-ds/index.js';
 import { useToast, withNextStep } from '../primitives/ToastProvider.js';
 import { useRunTask } from '../../utils/runTask.js';
+import { csvRowStatus, downloadCsv } from '../../utils/csvImport.js';
 import { officeSubmitKeys, sendKeyed } from '../../office-records/submitKeys.js';
 import { CloudProductService } from '../../services/cloud.js';
 import type { Product } from '@pump/shared';
@@ -18,9 +19,6 @@ import {
 const productService = new CloudProductService();
 
 const Faint: React.FC = () => <span className="text-ink-faint">—</span>;
-
-const rowStatus = (r: ParsedRow) =>
-  r.errors.length ? r.errors.join('; ') : r.warnings.length ? r.warnings.join('; ') : 'OK';
 
 const PREVIEW_COLUMNS: TableColumn<ParsedRow>[] = [
   {
@@ -57,7 +55,7 @@ const PREVIEW_COLUMNS: TableColumn<ParsedRow>[] = [
     header: 'Status',
     kind: 'text',
     width: '40%',
-    value: rowStatus,
+    value: csvRowStatus,
     cell: (r) => (
       <span
         className={
@@ -68,7 +66,7 @@ const PREVIEW_COLUMNS: TableColumn<ParsedRow>[] = [
               : 'text-success-fg'
         }
       >
-        {rowStatus(r)}
+        {csvRowStatus(r)}
       </span>
     ),
   },
@@ -144,13 +142,7 @@ export const ProductImportDrawer: React.FC<ProductImportDrawerProps> = ({
   };
 
   const downloadSample = () => {
-    const blob = new Blob([SAMPLE_CSV], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'pumpos_products_sample.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv('pumpos_products_sample.csv', SAMPLE_CSV);
   };
 
   const runImport = async () => {
