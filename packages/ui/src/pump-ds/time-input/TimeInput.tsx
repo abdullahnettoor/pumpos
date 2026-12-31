@@ -1,5 +1,6 @@
 import React, { forwardRef, useRef, type FocusEvent, type KeyboardEvent } from 'react';
 import { cn } from '../lib/cn.js';
+import { Icon } from '../icon/Icon.js';
 import type { InputSize } from '../input/Input.js';
 import { formatTime12To24, parseTime24To12, type TimePeriod } from './time.js';
 
@@ -9,7 +10,7 @@ const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'))
 export interface TimeInputProps {
   /** Canonical 24-hour time value (`HH:MM`), or `''` when unset. */
   value: string;
-  /** Emits a canonical 24-hour time string (`HH:MM`). */
+  /** Emits a canonical 24-hour time string (`HH:MM`), or `''` when cleared via `clearable`. */
   onChange: (value: string) => void;
   /** Fires when focus leaves the entire control (hour, minute, and AM/PM). */
   onBlur?: (event: FocusEvent<HTMLDivElement>) => void;
@@ -20,6 +21,8 @@ export interface TimeInputProps {
   disabled?: boolean;
   invalid?: boolean;
   required?: boolean;
+  /** Show a clear button and allow Backspace/Delete to reset an optional value to `''`. */
+  clearable?: boolean;
   inputSize?: InputSize;
   'aria-label'?: string;
   'aria-labelledby'?: string;
@@ -34,8 +37,9 @@ export interface TimeInputProps {
  * on `en-IN` / `en-GB` systems.
  *
  * States: default, hover, focus-visible / focus-within, active, disabled, error.
- * Keyboard: Tab across Hour → Minute → AM/PM; arrows/typeahead on selects;
- * Left/Right arrows switch AM/PM.
+ * Keyboard: Tab across Hour → Minute → AM/PM (→ Clear when `clearable`);
+ * arrows/typeahead on selects; Left/Right arrows switch AM/PM; Backspace/Delete
+ * clears to `''` from within the control when `clearable`.
  */
 export const TimeInput = forwardRef<HTMLDivElement, TimeInputProps>(function TimeInput(
   {
@@ -47,6 +51,7 @@ export const TimeInput = forwardRef<HTMLDivElement, TimeInputProps>(function Tim
     disabled = false,
     invalid = false,
     required = false,
+    clearable = false,
     inputSize = 'md',
     'aria-label': ariaLabel,
     'aria-labelledby': ariaLabelledBy,
@@ -56,6 +61,7 @@ export const TimeInput = forwardRef<HTMLDivElement, TimeInputProps>(function Tim
   ref,
 ) {
   const groupRef = useRef<HTMLDivElement | null>(null);
+  const hourRef = useRef<HTMLSelectElement | null>(null);
   const amRef = useRef<HTMLButtonElement | null>(null);
   const pmRef = useRef<HTMLButtonElement | null>(null);
 
@@ -63,6 +69,7 @@ export const TimeInput = forwardRef<HTMLDivElement, TimeInputProps>(function Tim
   const hour = parsed?.hour ?? '';
   const minute = parsed?.minute ?? '';
   const period: TimePeriod = parsed?.period ?? 'AM';
+  const canClear = clearable && !disabled && value !== '';
 
   const setRef = (node: HTMLDivElement | null) => {
     groupRef.current = node;
@@ -76,6 +83,20 @@ export const TimeInput = forwardRef<HTMLDivElement, TimeInputProps>(function Tim
     const p = next.period ?? period;
     if (!h || !m) return;
     onChange(formatTime12To24({ hour: h, minute: m, period: p }));
+  };
+
+  const handleClear = () => {
+    if (!canClear) return;
+    onChange('');
+    hourRef.current?.focus();
+  };
+
+  const handleGroupKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!canClear) return;
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+      e.preventDefault();
+      handleClear();
+    }
   };
 
   const handleBlur = (e: FocusEvent<HTMLDivElement>) => {
@@ -130,6 +151,7 @@ export const TimeInput = forwardRef<HTMLDivElement, TimeInputProps>(function Tim
       aria-describedby={ariaDescribedBy}
       aria-invalid={invalid || undefined}
       onBlur={handleBlur}
+      onKeyDown={handleGroupKeyDown}
       className={cn(
         'inline-flex w-fit items-center gap-1 rounded-input border bg-surface px-1.5 font-sans text-ink-strong transition-colors',
         isSm ? 'h-7' : 'h-9',
@@ -143,6 +165,7 @@ export const TimeInput = forwardRef<HTMLDivElement, TimeInputProps>(function Tim
     >
       {name && <input type="hidden" name={name} value={value} />}
       <select
+        ref={hourRef}
         id={id}
         aria-label={ariaLabel ? `${ariaLabel} hour` : 'Hour'}
         aria-invalid={invalid || undefined}
@@ -224,6 +247,21 @@ export const TimeInput = forwardRef<HTMLDivElement, TimeInputProps>(function Tim
           PM
         </button>
       </div>
+      {canClear && (
+        <button
+          type="button"
+          aria-label={ariaLabel ? `Clear ${ariaLabel}` : 'Clear time'}
+          onClick={handleClear}
+          className={cn(
+            'ml-0.5 inline-flex shrink-0 cursor-pointer items-center justify-center rounded-button text-ink-muted transition-colors',
+            'hover:bg-surface-alt hover:text-ink-strong active:bg-surface-alt',
+            'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-brand',
+            isSm ? 'size-5' : 'size-6',
+          )}
+        >
+          <Icon name="x" size="xs" />
+        </button>
+      )}
     </div>
   );
 });

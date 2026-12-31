@@ -391,6 +391,20 @@ select:disabled {
   text-align: right;
 }
 
+/* Compact table-cell numeric input: tighter horizontal padding and no spinner
+ * arrows so full figures stay legible inside narrow grid columns. */
+.input.input-cell {
+  padding: 0 var(--space-2);
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.input.input-cell::-webkit-outer-spin-button,
+.input.input-cell::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
 /* The amount of an Office Record drawer: the figure beside its ₹, larger than the other inputs. */
 .record-amount {
   position: relative;

@@ -1,24 +1,30 @@
 import React from 'react';
-import { Field, TextInput } from '../../primitives/Field.js';
+import { formatTime12h } from '../../../pump-ds/index.js';
 import { KV } from './StepSection.js';
-import { GRID, type StepProps } from './stepShared.js';
+import { DecantationTimeField, GRID, type StepProps } from './stepShared.js';
 
 export const UnloadingStep: React.FC<StepProps> = ({ form }) => (
   <div className={GRID[2]}>
-    <Field label="Unloading started">
-      <TextInput type="time" aria-label="Unloading started" {...form.register('unloadStart')} />
-    </Field>
-    <Field label="Unloading ended">
-      <TextInput type="time" aria-label="Unloading ended" {...form.register('unloadEnd')} />
-    </Field>
+    <DecantationTimeField
+      form={form}
+      name="unloadStart"
+      id="decantation-unload-start"
+      label="Unloading started"
+    />
+    <DecantationTimeField
+      form={form}
+      name="unloadEnd"
+      id="decantation-unload-end"
+      label="Unloading ended"
+    />
   </div>
 );
 
 export const UnloadingSummary: React.FC<StepProps> = ({ values }) => (
   <KV
     items={[
-      ['Start', values.unloadStart || '—'],
-      ['End', values.unloadEnd || '—'],
+      ['Start', formatTime12h(values.unloadStart) || '—'],
+      ['End', formatTime12h(values.unloadEnd) || '—'],
     ]}
   />
 );
