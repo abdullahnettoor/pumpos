@@ -405,6 +405,46 @@ select:disabled {
   margin: 0;
 }
 
+/* Bare <select> slots inside pump-ds TimeInput: the outer group owns the input
+ * border, height and focus ring, so cancel the global unlayered `select` and
+ * `select:focus` surface here. */
+select.time-input-select {
+  width: auto;
+  height: 24px;
+  padding: 0 6px;
+  background-color: transparent;
+  border: 0;
+  border-radius: var(--radius-button);
+  box-shadow: none;
+  outline: none;
+  transition: background-color 0.1s ease;
+}
+
+select.time-input-select--sm {
+  height: 20px;
+}
+
+select.time-input-select:hover:not(:disabled) {
+  background-color: var(--bg-surface-alt);
+}
+
+select.time-input-select:focus {
+  border: 0;
+  box-shadow: none;
+  outline: none;
+  background-color: var(--bg-surface-alt);
+}
+
+select.time-input-select:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 0;
+}
+
+select.time-input-select:disabled {
+  background-color: transparent;
+  color: var(--text-muted);
+}
+
 /* The amount of an Office Record drawer: the figure beside its ₹, larger than the other inputs. */
 .record-amount {
   position: relative;

@@ -12,7 +12,7 @@ export interface TimeInputProps {
   value: string;
   /** Emits a canonical 24-hour time string (`HH:MM`), or `''` when cleared via `clearable`. */
   onChange: (value: string) => void;
-  /** Fires when focus leaves the entire control (hour, minute, and AM/PM). */
+  /** Fires when focus leaves the entire control (hour, minute, AM/PM, or clear button). */
   onBlur?: (event: FocusEvent<HTMLDivElement>) => void;
   /** Applied to the hour selector so `<Field htmlFor>` binds cleanly. */
   id?: string;
@@ -122,13 +122,13 @@ export const TimeInput = forwardRef<HTMLDivElement, TimeInputProps>(function Tim
   };
 
   const isSm = inputSize === 'sm';
+  // Surface/border/focus overrides live in unlayered index.css (`select.time-input-select`)
+  // so they beat the global unlayered `select` and `select:focus` rules.
   const selectCls = cn(
-    'h-full appearance-none rounded-button border-0 bg-transparent px-1.5 font-mono tabular-nums text-ink-strong',
-    'cursor-pointer transition-colors hover:bg-surface-alt',
-    'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-brand',
-    'active:bg-surface-alt',
-    'disabled:cursor-not-allowed disabled:text-ink-muted disabled:hover:bg-transparent',
-    isSm ? 'text-[12px]' : 'text-[13px]',
+    'time-input-select appearance-none font-mono tabular-nums text-ink-strong',
+    'cursor-pointer active:bg-surface-alt',
+    'disabled:cursor-not-allowed disabled:text-ink-muted',
+    isSm ? 'time-input-select--sm text-[12px]' : 'text-[13px]',
   );
 
   const periodBtnCls = (active: boolean) =>
