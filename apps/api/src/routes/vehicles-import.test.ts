@@ -122,6 +122,7 @@ describe('POST /transactions/vehicles/import', () => {
       },
       [
         [baseCustomer], // row 4: customer lookup
+        [{ id: PRODUCT_ID }], // row 4: requireTenantReference (exists in org)
         [{ id: PRODUCT_ID }], // row 4: active FUEL product lookup
         [], // row 4: existsByRegistration
       ],
@@ -194,7 +195,7 @@ describe('POST /transactions/vehicles/import', () => {
           },
         ],
       },
-      [[baseCustomer], []],
+      [[baseCustomer], [{ id: PRODUCT_ID }], []],
     );
     expect(nonFuel.json.data.createdCount).toBe(0);
     expect(nonFuel.json.data.failed[0].error).toMatch(/active fuel product/i);

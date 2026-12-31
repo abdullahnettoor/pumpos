@@ -56,10 +56,16 @@ class FakeVehicles implements VehicleRepository {
   }
 }
 
-const refsFor = (fuelProductIds: readonly string[]): TenantReferenceReader => ({
+const refsFor = (
+  fuelProductIds: readonly string[],
+  nonFuelProductIds: readonly string[] = ['lubricant-1'],
+): TenantReferenceReader => ({
   async exists(_orgId, kind, id, scope) {
-    if (kind === 'Product' && scope?.productType === 'FUEL' && scope?.isActive === true) {
-      return fuelProductIds.includes(id);
+    if (kind === 'Product') {
+      if (scope?.productType === 'FUEL' && scope?.isActive === true) {
+        return fuelProductIds.includes(id);
+      }
+      return fuelProductIds.includes(id) || nonFuelProductIds.includes(id);
     }
     return true;
   },
@@ -217,5 +223,23 @@ describe('AddVehicle / UpdateVehicle registration normalization', () => {
       ctx(),
     );
     expect(typeUpdate.success).toBe(true);
+
+    // Foreign or missing default products still return NOT_FOUND (not VALIDATION_ERROR).
+    const foreignAdd = await active.add.execute(
+      {
+        customerId: customer.id,
+        registrationNumber: 'KL07CD5678',
+        vehicleType: 'Truck',
+        defaultProductId: 'foreign-product',
+      },
+      ctx(),
+    );
+    expect(foreignAdd).toMatchObject({ success: false, error: { code: 'NOT_FOUND' } });
+
+    const foreignUpdate = await active.update.execute(
+      { id: created.data.id, defaultProductId: 'foreign-product' },
+      ctx(),
+    );
+    expect(foreignUpdate).toMatchObject({ success: false, error: { code: 'NOT_FOUND' } });
   });
 });

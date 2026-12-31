@@ -12,6 +12,7 @@ import {
   forbiddenError,
   notFoundError,
   ok,
+  requireTenantReference,
   validationError,
 } from '../../../kernel/index.js';
 import type {
@@ -85,6 +86,24 @@ export interface VehicleDeps {
   events: EventPublisher;
 }
 
+async function requireActiveFuelProduct(
+  references: TenantReferenceReader,
+  organizationId: string,
+  productId: string | null | undefined,
+): Promise<Result<void>> {
+  // Check tenant existence first so foreign or missing products answer 404 NOT_FOUND.
+  const exists = await requireTenantReference(references, organizationId, 'Product', productId);
+  if (!exists.success) return exists;
+  if (productId) {
+    const validFuel = await references.exists(organizationId, 'Product', productId, {
+      productType: 'FUEL',
+      isActive: true,
+    });
+    if (!validFuel) return err(validationError('Default product must be an active fuel product'));
+  }
+  return ok(undefined);
+}
+
 export class AddVehicle implements UseCase<AddVehicleCommand, Vehicle> {
   constructor(private readonly deps: VehicleDeps) {}
   async execute(input: AddVehicleCommand, ctx: ExecutionContext): Promise<Result<Vehicle>> {
@@ -96,15 +115,12 @@ export class AddVehicle implements UseCase<AddVehicleCommand, Vehicle> {
       return err(notFoundError('Customer', p.data.customerId));
     const eligibilityError = vehicleEligibilityError(customer);
     if (eligibilityError) return err(validationError(eligibilityError));
-    if (p.data.defaultProductId) {
-      const validFuel = await this.deps.references.exists(
-        ctx.organizationId,
-        'Product',
-        p.data.defaultProductId,
-        { productType: 'FUEL', isActive: true },
-      );
-      if (!validFuel) return err(validationError('Default product must be an active fuel product'));
-    }
+    const product = await requireActiveFuelProduct(
+      this.deps.references,
+      ctx.organizationId,
+      p.data.defaultProductId,
+    );
+    if (!product.success) return product;
     const registrationNumber = normalizeVehicleRegistration(p.data.registrationNumber);
     if (!isValidVehicleRegistration(registrationNumber)) {
       return err(
@@ -154,13 +170,12 @@ export class UpdateVehicle implements UseCase<UpdateVehicleCommand, Vehicle> {
     if (existing.organizationId !== ctx.organizationId)
       return err(forbiddenError('Vehicle belongs to another organization'));
     if (p.data.defaultProductId != null && p.data.defaultProductId !== existing.defaultProductId) {
-      const validFuel = await this.deps.references.exists(
+      const product = await requireActiveFuelProduct(
+        this.deps.references,
         ctx.organizationId,
-        'Product',
         p.data.defaultProductId,
-        { productType: 'FUEL', isActive: true },
       );
-      if (!validFuel) return err(validationError('Default product must be an active fuel product'));
+      if (!product.success) return product;
     }
     const registrationNumber =
       p.data.registrationNumber !== undefined
