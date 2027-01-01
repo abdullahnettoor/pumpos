@@ -638,7 +638,8 @@ export const OpenShiftForm: React.FC<OpenShiftFormProps> = ({
               <Info size={14} className="mt-0.25 shrink-0" />
               <span>
                 <strong>First operational shift:</strong> no previous history for this station, so
-                enter the initial opening readings for all nozzles.
+                enter the initial opening readings for all nozzles. Include decimals (e.g.
+                755053.260) — future shifts carry forward automatically.
               </span>
             </div>
             <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3.5">

@@ -58,3 +58,27 @@ export async function readShiftActivityCounts(
   )) as unknown as [Record<string, unknown> | undefined];
   return parseShiftActivityCounts(row?.activity);
 }
+
+/**
+ * Shared SQL predicate: true when `nozzleId` already appears on another
+ * `CLOSED` or `LOCKED` Shift in the same Organization and Station.
+ * `CANCELLED` shifts do not lock eligibility, and excluding `excludeShiftId`
+ * keeps a reopened first Shift eligible until a second Shift closes.
+ */
+export function hasPriorClosedShiftSql(
+  nozzleId: SQL,
+  organizationId: string,
+  stationId: string,
+  excludeShiftId: string | SQL,
+): SQL {
+  return sql`EXISTS (
+    SELECT 1
+    FROM nozzle_readings prev_nr
+    JOIN shifts prev_sh ON prev_sh.id = prev_nr.shift_id
+    WHERE prev_nr.nozzle_id = ${nozzleId}
+      AND prev_sh.organization_id = ${organizationId}
+      AND prev_sh.station_id = ${stationId}
+      AND prev_sh.id <> ${excludeShiftId}
+      AND prev_sh.status IN ('CLOSED', 'LOCKED')
+  )`;
+}

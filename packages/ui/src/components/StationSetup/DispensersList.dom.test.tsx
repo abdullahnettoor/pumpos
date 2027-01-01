@@ -288,6 +288,11 @@ describe('DispensersList — adding a dispenser with its nozzles (#591)', () => 
     await waitFor(() => expect(screen.getByText('Dispenser unit created.')).toBeDefined());
   });
 
+  it('allows decimal opening readings up to 3 places on nozzle inputs', () => {
+    openDual();
+    expect(readings().every((input) => input.getAttribute('step') === '0.001')).toBe(true);
+  });
+
   it('refreshes the shifts screen, which reads nozzles from shift status', async () => {
     createDispenserWithNozzles.mockResolvedValue({ dispenser: { id: 'du-new' }, nozzles: [] });
     openDual();

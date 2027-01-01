@@ -1,5 +1,12 @@
-import { round2 } from '@pump/shared';
-import { formatMoney } from '../../utils/format.js';
+import {
+  checkOpeningReadingBounds,
+  isUntouchedNozzleReading,
+  num,
+  openingReadingValueSchema,
+  round2,
+  roundQty,
+} from '@pump/shared';
+import { formatMoney, formatQuantity } from '../../utils/format.js';
 
 export interface DuActivitySummary {
   handoverExists: boolean;
@@ -247,4 +254,104 @@ export function openingFloatWarning(
     decimals: Number.isInteger(previousFloat) ? 0 : 2,
   });
   return `Usually ${formatted} — double-check for an extra zero`;
+}
+
+export interface ShiftSetupNozzleReadingInput {
+  id?: string | null;
+  nozzleId?: string | null;
+  nozzleName?: string | null;
+  productCode?: string | null;
+  unit?: string | null;
+  duId?: string | null;
+  openingReading?: number | string | null;
+  closingReading?: number | string | null;
+  testingVolume?: number | string | null;
+  hasPriorClosedShift?: boolean | null;
+}
+
+/** Format an opening reading draft without noisy trailing zeroes (e.g. 755053.000 → "755053"). */
+export function formatOpeningReadingDraft(value: number | string | null | undefined): string {
+  const n = Number(value ?? NaN);
+  if (!Number.isFinite(n)) return '';
+  return String(roundQty(n));
+}
+
+/**
+ * First-shift nozzles currently running in the shift that have no prior
+ * CLOSED/LOCKED shift. Absent `hasPriorClosedShift` stays non-editable (fail closed).
+ */
+export function editableFirstShiftReadings(
+  readings: ReadonlyArray<ShiftSetupNozzleReadingInput> | null | undefined,
+  activeDuIds: ReadonlySet<string>,
+): ShiftSetupNozzleReadingInput[] {
+  if (!readings) return [];
+  return readings.filter(
+    (r) =>
+      Boolean(r.nozzleId) &&
+      r.hasPriorClosedShift === false &&
+      (!r.duId || activeDuIds.has(r.duId)),
+  );
+}
+
+function toReadingBoundsInput(reading: ShiftSetupNozzleReadingInput) {
+  return {
+    openingReading: num(reading.openingReading),
+    closingReading: num(reading.closingReading),
+    testingVolume: num(reading.testingVolume),
+  };
+}
+
+/** Whether a nozzle reading already carries a closing/testing entry or belongs to a handed-over DU. */
+export function isNozzleReadingTouched(
+  reading: ShiftSetupNozzleReadingInput,
+  handedOverDuIds: ReadonlySet<string>,
+): boolean {
+  const hasHandover = Boolean(reading.duId && handedOverDuIds.has(reading.duId));
+  return !isUntouchedNozzleReading(toReadingBoundsInput(reading), hasHandover);
+}
+
+/** Validate a single edited opening reading draft against the shared server rules. */
+export function openingReadingEditError(
+  reading: ShiftSetupNozzleReadingInput,
+  rawDraft: string,
+  handedOverDuIds: ReadonlySet<string>,
+): string | null {
+  const trimmed = rawDraft.trim();
+  if (!trimmed) return 'Enter an opening reading.';
+  const parsed = openingReadingValueSchema.safeParse(trimmed);
+  if (!parsed.success) {
+    return parsed.error.issues[0]?.message ?? 'Enter a valid opening reading.';
+  }
+  const hasHandover = Boolean(reading.duId && handedOverDuIds.has(reading.duId));
+  const bounds = checkOpeningReadingBounds(toReadingBoundsInput(reading), parsed.data, hasHandover);
+  if (!bounds.ok) {
+    const unit = reading.unit || 'L';
+    if (bounds.reason === 'exceeds_closing') {
+      return `Cannot exceed closing reading (${formatQuantity(bounds.closingReading, unit, { decimals: 3 })}).`;
+    }
+    return `Leaves less than testing volume (${formatQuantity(bounds.testingVolume, unit, { decimals: 3 })}).`;
+  }
+  return null;
+}
+
+/** Return only first-shift nozzles whose opening reading actually changed (at 3 decimals). */
+export function changedOpeningReadings(
+  readings: ReadonlyArray<ShiftSetupNozzleReadingInput>,
+  drafts: Readonly<Record<string, string>>,
+): Array<{ nozzleId: string; openingReading: number }> {
+  const changes: Array<{ nozzleId: string; openingReading: number }> = [];
+  for (const r of readings) {
+    const nozzleId = r.nozzleId;
+    if (!nozzleId) continue;
+    const raw = drafts[nozzleId];
+    if (raw === undefined) continue;
+    const parsed = openingReadingValueSchema.safeParse(raw.trim());
+    if (!parsed.success) continue;
+    const next = roundQty(parsed.data);
+    const current = roundQty(num(r.openingReading));
+    if (next !== current) {
+      changes.push({ nozzleId, openingReading: next });
+    }
+  }
+  return changes;
 }

@@ -124,6 +124,7 @@ export interface UpdateOpenShiftSetupResult {
   recalculatedHandovers: Array<{
     id: string;
     openingFloat: string;
+    expectedSales?: string;
     expectedCash: string;
     varianceAmount: string;
   }>;
@@ -132,6 +133,13 @@ export interface UpdateOpenShiftSetupResult {
     sales: number;
     customerTransactions: number;
   };
+  updatedOpeningReadings: Array<{
+    id: string;
+    nozzleId: string;
+    openingReading: string;
+    closingReading: string;
+    volumeSold: string;
+  }>;
 }
 
 export type CancelShiftPayload = CancelShiftBody;

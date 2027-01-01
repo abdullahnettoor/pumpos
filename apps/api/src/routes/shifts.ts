@@ -38,6 +38,7 @@ import {
 import { buildContext } from '../infra/context.js';
 import { authorizeShiftStation } from '../infra/shift-station.js';
 import {
+  hasPriorClosedShiftSql,
   parseShiftActivityCounts,
   shiftActivityCountsJsonSql,
 } from '../infra/repositories/shift-activity-sql.js';
@@ -604,7 +605,8 @@ shiftsRouter.get('/status', async (c) => {
             'nz', ${rowJsonNullable(schema.nozzles, 'nz')},
             'prod', ${rowJsonNullable(schema.products, 'prod')},
             'tnk', ${rowJsonNullable(schema.tanks, 'tnk')},
-            'du', ${rowJsonNullable(schema.dispenserUnits, 'du')}
+            'du', ${rowJsonNullable(schema.dispenserUnits, 'du')},
+            'hasPriorClosedShift', ${hasPriorClosedShiftSql(sql`nr.nozzle_id`, orgId, stationId, sql`active.id`)}
           ) ORDER BY nr.created_at, nr.id)
           FROM nozzle_readings nr
           LEFT JOIN nozzles nz ON nz.id = nr.nozzle_id
@@ -786,7 +788,7 @@ shiftsRouter.get('/status', async (c) => {
     }
 
     const nozzleReadings = nozzleReadingRows
-      .map(({ nr, nz, prod, tnk, du }) => ({
+      .map(({ nr, nz, prod, tnk, du, hasPriorClosedShift }) => ({
         ...nr,
         nozzleName: nz?.name ?? 'Unknown',
         productId: nz?.productId ?? null,
@@ -797,6 +799,8 @@ shiftsRouter.get('/status', async (c) => {
         duId: nz?.duId ?? null,
         duName: du?.name ?? 'Unknown',
         duCode: du?.code ?? 'Unknown',
+        // Fail closed if the field is ever absent or null.
+        hasPriorClosedShift: hasPriorClosedShift !== false,
       }))
       // Unsorted, this is raw Postgres row order — nondeterministic, so the
       // handover drawer could list the same nozzles differently on each open.

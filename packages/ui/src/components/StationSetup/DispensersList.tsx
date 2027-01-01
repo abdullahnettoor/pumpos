@@ -478,8 +478,10 @@ export const DispensersList: React.FC<DispensersListProps> = ({
                       </Field>
                       <Field
                         label={`Opening reading (${products.find((p) => p.id === nozzle.productId)?.unit || 'L'})`}
+                        hint="Include decimals (e.g. 755053.260)."
                       >
                         <NumberInput
+                          step="0.001"
                           value={nozzle.currentReading ?? ''}
                           placeholder="Meter reading"
                           min="0"

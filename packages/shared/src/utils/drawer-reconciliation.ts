@@ -1,3 +1,5 @@
+import { roundQty } from './money.js';
+
 /**
  * Drawer reconciliation at Handover (ADR 0005): one formula shared by the API
  * use-case (`record-handover`) and the mobile handover form's live preview, so
@@ -8,6 +10,22 @@
  * the portion of metered fuel + merchandise cash
  * not settled by card, UPI, credit or OMC card.
  */
+
+/**
+ * Metered fuel volume and value for one nozzle reading, shared by
+ * `RecordHandover` and first-shift opening reading recalculation in
+ * `UpdateOpenShiftSetup`.
+ */
+export function nozzleFuelSales(input: {
+  openingReading: number;
+  closingReading: number;
+  testingVolume: number;
+  unitPrice: number;
+}): { grossVolume: number; netVolume: number; sales: number } {
+  const grossVolume = roundQty(input.closingReading - input.openingReading);
+  const netVolume = grossVolume - input.testingVolume;
+  return { grossVolume, netVolume, sales: netVolume * input.unitPrice };
+}
 
 export interface DrawerReconciliationInput {
   openingFloat: number;

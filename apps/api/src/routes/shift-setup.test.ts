@@ -148,6 +148,18 @@ function makePatchDb(opts: {
   }>;
   customerTxnDuIds?: string[];
   dirtyNozzleReadingDuIds?: string[];
+  nozzleReadings?: Array<{
+    id: string;
+    nozzleId: string;
+    duId: string;
+    nozzleName: string;
+    openingReading: number;
+    closingReading: number;
+    testingVolume: number;
+    unitPrice: number;
+    hasPriorClosedShift: boolean;
+  }>;
+  handovers?: Array<Record<string, unknown>>;
   /** Override select queues inside the transaction after gate.discover + listInServiceIds. */
   afterValidateSelects?: unknown[][];
 }) {
@@ -244,7 +256,8 @@ function makePatchDb(opts: {
             },
           ],
           terminal_links: [{ id: 'tl-1', terminalId: TERM1_ID, duId: DU1_ID }],
-          handovers: [],
+          handovers: opts.handovers ?? [],
+          nozzle_readings: opts.nozzleReadings ?? [],
           non_zero_terminal_entries: [],
           sales_counts: [],
           customer_txn_counts: [],
@@ -680,5 +693,228 @@ describe('GET /shifts/status zero-state and per-DU activity', () => {
       merchandiseSalesCount: 2,
       totalCount: 6,
     });
+  });
+
+  it('passes hasPriorClosedShift on active shift nozzle readings', async () => {
+    const selectQueue: unknown[][] = [...healthyAccessReads(), [{ id: STATION_ID }]];
+    const executeQueue: unknown[][] = [
+      [
+        {
+          business_day: { id: BD_ID, businessDate: '2026-08-22', status: 'OPEN' },
+          active_shifts: [
+            {
+              id: SHIFT_ID,
+              organizationId: 'org-1',
+              stationId: STATION_ID,
+              businessDayId: BD_ID,
+              businessDate: '2026-08-22',
+              shiftTemplateId: 'tpl-1',
+              status: 'OPEN',
+              openedBy: USER1_ID,
+              openedAt: '2026-08-22T06:00:00.000Z',
+            },
+          ],
+          last_shift: null,
+          recent_closed: [],
+        },
+      ],
+      [
+        {
+          shift_id: SHIFT_ID,
+          template: { id: 'tpl-1', name: 'Morning' },
+          opened_user: { id: USER1_ID, fullName: 'Asha' },
+          nozzle_readings: [
+            {
+              nr: {
+                id: 'nr-1',
+                nozzleId: 'nz-1',
+                openingReading: '100.000',
+                closingReading: '100.000',
+                volumeSold: '0.000',
+                testingVolume: '0.000',
+                unitPrice: '100.00',
+              },
+              nz: { id: 'nz-1', name: 'N1', duId: DU1_ID, productId: 'p-1' },
+              prod: { name: 'Diesel', code: 'HSD', unit: 'L' },
+              tnk: { name: 'Tank 1' },
+              du: { name: 'Pump 1', code: 'DU1' },
+              hasPriorClosedShift: false,
+            },
+            {
+              nr: {
+                id: 'nr-2',
+                nozzleId: 'nz-2',
+                openingReading: '200.000',
+                closingReading: '200.000',
+                volumeSold: '0.000',
+                testingVolume: '0.000',
+                unitPrice: '100.00',
+              },
+              nz: { id: 'nz-2', name: 'N2', duId: DU1_ID, productId: 'p-1' },
+              prod: { name: 'Diesel', code: 'HSD', unit: 'L' },
+              tnk: { name: 'Tank 1' },
+              du: { name: 'Pump 1', code: 'DU1' },
+            },
+          ],
+          attributed_sales: [],
+          credit_lines: [],
+          omc_lines: [],
+          assignments: [],
+          handovers: [],
+          handover_entries: [],
+          terminal_links: [],
+          merch_handovers: [],
+          merch_sales: [],
+          merch_items: [],
+          recon: { handover_cash: 0, handover_count: 0, sellers: [] },
+          activity: {
+            handovers: 0,
+            sales: 0,
+            customerTransactions: 0,
+            ledgerEntries: 0,
+            stockMovements: 0,
+          },
+          sales_counts_by_attendant: [],
+          ct_counts_by_user_du: [],
+        },
+      ],
+      [{ templates: [], nozzles: [], staff: [], dispensers: [], terminals: [] }],
+    ];
+    const db = {
+      select: () => chainable(selectQueue.shift() ?? []),
+      execute: async () => executeQueue.shift() ?? [],
+    };
+    const res = await makeTestApp({ role: 'Manager', db }).request(
+      `/shifts/status?stationId=${STATION_ID}`,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.data.activeShifts[0].nozzleReadings[0].hasPriorClosedShift).toBe(false);
+    expect(body.data.activeShifts[0].nozzleReadings[1].hasPriorClosedShift).toBe(true);
+  });
+});
+
+describe('PATCH /shifts/:id/setup openingReadings', () => {
+  const NZ_ID = '00000000-0000-4000-8000-000000000060';
+
+  it('rejects opening readings with more than 3 decimal places at the edge', async () => {
+    const { db, getTxCount } = makePatchDb({});
+    const res = await makeTestApp({ role: 'Manager', db }).request(`/shifts/${SHIFT_ID}/setup`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        openingReadings: [{ nozzleId: NZ_ID, openingReading: 100.1234 }],
+      }),
+    });
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as any;
+    expect(body.error.code).toBe('VALIDATION_ERROR');
+    expect(getTxCount()).toBe(0);
+  });
+
+  it('updates first-shift opening readings and returns recalculated handover totals', async () => {
+    const { db } = makePatchDb({
+      activity: {
+        handovers: 1,
+        sales: 0,
+        customerTransactions: 0,
+        ledgerEntries: 0,
+        stockMovements: 0,
+      },
+      handovers: [
+        {
+          id: 'ho-1',
+          attendantId: USER1_ID,
+          duId: DU1_ID,
+          openingFloat: 2000,
+          expectedSales: 1000,
+          cardHandedOver: 0,
+          upiHandedOver: 0,
+          creditHandedOver: 0,
+          cashDrops: 0,
+          drawerExpenseTotal: 0,
+          fuelOwnUseTotal: 0,
+          cashHandedOver: 3000,
+          expectedCash: 3000,
+          varianceAmount: 0,
+          omcCardSales: 0,
+          creditSales: 0,
+          merchandiseCash: 0,
+        },
+      ],
+      nozzleReadings: [
+        {
+          id: 'nr-1',
+          nozzleId: NZ_ID,
+          duId: DU1_ID,
+          nozzleName: 'N1',
+          openingReading: 100,
+          closingReading: 110,
+          testingVolume: 0,
+          unitPrice: 100,
+          hasPriorClosedShift: false,
+        },
+      ],
+      dirtyNozzleReadingDuIds: [DU1_ID],
+      afterValidateSelects: [[{ id: SHIFT_ID }]],
+    });
+    const res = await makeTestApp({ role: 'Manager', db }).request(`/shifts/${SHIFT_ID}/setup`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        reason: 'Fixed missing decimals on first shift',
+        openingReadings: [{ nozzleId: NZ_ID, openingReading: 100.25 }],
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.success).toBe(true);
+    expect(body.data.updatedOpeningReadings).toEqual([
+      {
+        id: 'nr-1',
+        nozzleId: NZ_ID,
+        openingReading: '100.250',
+        closingReading: '110.000',
+        volumeSold: '9.750',
+      },
+    ]);
+    expect(body.data.recalculatedHandovers).toEqual([
+      {
+        id: 'ho-1',
+        openingFloat: '2000',
+        expectedSales: '975',
+        expectedCash: '2975',
+        varianceAmount: '25',
+      },
+    ]);
+  });
+
+  it('refuses editing opening readings on a nozzle with a prior closed shift', async () => {
+    const { db } = makePatchDb({
+      nozzleReadings: [
+        {
+          id: 'nr-1',
+          nozzleId: NZ_ID,
+          duId: DU1_ID,
+          nozzleName: 'N1',
+          openingReading: 100,
+          closingReading: 100,
+          testingVolume: 0,
+          unitPrice: 100,
+          hasPriorClosedShift: true,
+        },
+      ],
+      afterValidateSelects: [],
+    });
+    const res = await makeTestApp({ role: 'Owner', db }).request(`/shifts/${SHIFT_ID}/setup`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        openingReadings: [{ nozzleId: NZ_ID, openingReading: 99.5 }],
+      }),
+    });
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as any;
+    expect(body.error.code).toBe('INVARIANT_VIOLATION');
   });
 });

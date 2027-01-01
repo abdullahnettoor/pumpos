@@ -120,6 +120,7 @@ beforeEach(() => {
     ],
     recalculatedHandovers: [],
     reattributedCounts: { handovers: 0, sales: 0, customerTransactions: 0 },
+    updatedOpeningReadings: [],
   });
   restoreConsole = muteExpectedConsoleErrors([/not wrapped in act/, /Warning:/]);
 });
@@ -368,6 +369,129 @@ describe('EditShiftSetupDrawer', () => {
           { duId: 'du-1', userId: 'u-1', openingFloat: 2000 },
           { duId: 'du-2', userId: 'u-2', openingFloat: 0 },
         ],
+      });
+    });
+  });
+
+  describe('first-shift opening readings', () => {
+    it('hides the opening readings section when every nozzle has a prior closed shift or lacks the flag', () => {
+      mount(
+        defaultShift({
+          nozzleReadings: [
+            {
+              id: 'nr-1',
+              nozzleId: 'n-1',
+              nozzleName: 'N1',
+              duId: 'du-1',
+              openingReading: '100.000',
+              closingReading: '110.000',
+              testingVolume: '0.000',
+              hasPriorClosedShift: true,
+            },
+            {
+              id: 'nr-2',
+              nozzleId: 'n-2',
+              nozzleName: 'N2',
+              duId: 'du-2',
+              openingReading: '200.000',
+              closingReading: '200.000',
+              testingVolume: '0.000',
+            },
+          ],
+        }),
+      );
+      expect(screen.queryByRole('group', { name: 'First-shift opening readings' })).toBeNull();
+    });
+
+    it('shows editable first-shift openings, validates closing - testing, and submits only changed nozzles', async () => {
+      mount(
+        defaultShift({
+          nozzleReadings: [
+            {
+              id: 'nr-3',
+              nozzleId: 'n-3',
+              nozzleName: 'N3',
+              productCode: 'HSD',
+              unit: 'L',
+              duId: 'du-1',
+              openingReading: '755053.000',
+              closingReading: '755116.620',
+              testingVolume: '10.000',
+              hasPriorClosedShift: false,
+            },
+            {
+              id: 'nr-4',
+              nozzleId: 'n-4',
+              nozzleName: 'N4',
+              productCode: 'HSD',
+              unit: 'L',
+              duId: 'du-1',
+              openingReading: '919290.000',
+              closingReading: '919702.960',
+              testingVolume: '10.000',
+              hasPriorClosedShift: false,
+            },
+          ],
+        }),
+      );
+
+      const n3 = document.getElementById('setup-opening-n-3') as HTMLInputElement;
+      const n4 = document.getElementById('setup-opening-n-4') as HTMLInputElement;
+      expect(n3.value).toBe('755053');
+      expect(n4.value).toBe('919290');
+      expect(n3.getAttribute('step')).toBe('0.001');
+      expect(screen.getByText(/Saved handovers recalculate on save/i)).toBeDefined();
+
+      // Above closing - testing blocks submit
+      fireEvent.change(n3, { target: { value: '755110' } });
+      expect(screen.getByText(/Leaves less than testing volume \(10\.000 L\)/i)).toBeDefined();
+      expect(
+        (screen.getByRole('button', { name: 'Save setup' }) as HTMLButtonElement).disabled,
+      ).toBe(true);
+
+      // Valid correction sends only the changed nozzle
+      fireEvent.change(n3, { target: { value: '755053.26' } });
+      fireEvent.change(document.getElementById('setup-reason-shift-1') as HTMLTextAreaElement, {
+        target: { value: 'Missing decimal digits' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save setup' }));
+
+      await waitFor(() => expect(updateShiftSetup).toHaveBeenCalledTimes(1));
+      expect(updateShiftSetup.mock.calls[0][1]).toMatchObject({
+        reason: 'Missing decimal digits',
+        openingReadings: [{ nozzleId: 'n-3', openingReading: 755053.26 }],
+      });
+    });
+
+    it('lets an untouched zero-state first-shift opening reading increase above its initial closing', async () => {
+      mount(
+        defaultShift({
+          isZeroState: true,
+          handovers: [],
+          nozzleReadings: [
+            {
+              id: 'nr-1',
+              nozzleId: 'n-1',
+              nozzleName: 'N1',
+              productCode: 'MS',
+              unit: 'L',
+              duId: 'du-1',
+              openingReading: '755053.000',
+              closingReading: '755053.000',
+              testingVolume: '0.000',
+              hasPriorClosedShift: false,
+            },
+          ],
+        }),
+      );
+
+      const n1 = document.getElementById('setup-opening-n-1') as HTMLInputElement;
+      fireEvent.change(n1, { target: { value: '755053.26' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save setup' }));
+
+      await waitFor(() => expect(updateShiftSetup).toHaveBeenCalledTimes(1));
+      expect(updateShiftSetup.mock.calls[0][1]).toMatchObject({
+        openingReadings: [{ nozzleId: 'n-1', openingReading: 755053.26 }],
       });
     });
   });
