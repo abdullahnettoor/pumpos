@@ -740,6 +740,21 @@ describe('GET /shifts/status zero-state and per-DU activity', () => {
               du: { name: 'Pump 1', code: 'DU1' },
               hasPriorClosedShift: false,
             },
+            {
+              nr: {
+                id: 'nr-2',
+                nozzleId: 'nz-2',
+                openingReading: '200.000',
+                closingReading: '200.000',
+                volumeSold: '0.000',
+                testingVolume: '0.000',
+                unitPrice: '100.00',
+              },
+              nz: { id: 'nz-2', name: 'N2', duId: DU1_ID, productId: 'p-1' },
+              prod: { name: 'Diesel', code: 'HSD', unit: 'L' },
+              tnk: { name: 'Tank 1' },
+              du: { name: 'Pump 1', code: 'DU1' },
+            },
           ],
           attributed_sales: [],
           credit_lines: [],
@@ -775,6 +790,7 @@ describe('GET /shifts/status zero-state and per-DU activity', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as any;
     expect(body.data.activeShifts[0].nozzleReadings[0].hasPriorClosedShift).toBe(false);
+    expect(body.data.activeShifts[0].nozzleReadings[1].hasPriorClosedShift).toBe(true);
   });
 });
 

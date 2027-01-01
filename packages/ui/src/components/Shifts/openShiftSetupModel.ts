@@ -1,4 +1,4 @@
-import { round2, roundQty } from '@pump/shared';
+import { hasAtMostThreeDecimals, MAX_METER_READING, round2, roundQty } from '@pump/shared';
 import { formatMoney, formatQuantity } from '../../utils/format.js';
 
 export interface DuActivitySummary {
@@ -308,8 +308,8 @@ export function openingReadingEditError(
   if (!trimmed) return 'Enter an opening reading.';
   const value = Number(trimmed);
   if (!Number.isFinite(value) || value < 0) return 'Enter a reading of 0 or more.';
-  if (value > 999_999_999_999.999) return 'Reading exceeds the supported meter value.';
-  if (Math.abs(value * 1000 - Math.round(value * 1000)) >= 1e-6) {
+  if (value > MAX_METER_READING) return 'Reading exceeds the supported meter value.';
+  if (!hasAtMostThreeDecimals(value)) {
     return 'Use at most 3 decimal places.';
   }
   if (isNozzleReadingTouched(reading, handedOverDuIds)) {

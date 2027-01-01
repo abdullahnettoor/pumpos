@@ -1,5 +1,20 @@
 import { z } from 'zod';
 
+/** Upper bound matching `numeric(15, 3)` on nozzle meter readings. */
+export const MAX_METER_READING = 999_999_999_999.999;
+
+/** True when a nozzle meter reading is finite, in range, and has at most 3 decimal places. */
+export function hasAtMostThreeDecimals(value: number): boolean {
+  return Number.isFinite(value) && Math.abs(value * 1000 - Math.round(value * 1000)) < 1e-6;
+}
+
+export const openingReadingValueSchema = z.coerce
+  .number()
+  .finite()
+  .min(0, 'openingReading must be >= 0')
+  .max(MAX_METER_READING, 'openingReading exceeds the supported meter value')
+  .refine(hasAtMostThreeDecimals, 'openingReading supports at most 3 decimal places');
+
 /**
  * Request body schema for `PATCH /api/shifts/:id/setup` (#843).
  * Shared across API edge validation, core use-case, and UI API client.
@@ -34,15 +49,7 @@ export const updateOpenShiftSetupBodySchema = z
       .array(
         z.object({
           nozzleId: z.string().trim().min(1, 'nozzleId is required'),
-          openingReading: z.coerce
-            .number()
-            .finite()
-            .min(0, 'openingReading must be >= 0')
-            .max(999_999_999_999.999, 'openingReading exceeds the supported meter value')
-            .refine(
-              (value) => Math.abs(value * 1000 - Math.round(value * 1000)) < 1e-6,
-              'openingReading supports at most 3 decimal places',
-            ),
+          openingReading: openingReadingValueSchema,
         }),
       )
       .optional(),

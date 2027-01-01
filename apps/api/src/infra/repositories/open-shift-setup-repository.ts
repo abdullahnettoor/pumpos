@@ -8,7 +8,11 @@ import type {
   ShiftSetupReattribution,
   ShiftSetupSnapshot,
 } from '@pump/core';
-import { parseShiftActivityCounts, shiftActivityCountsJsonSql } from './shift-activity-sql.js';
+import {
+  hasPriorClosedShiftSql,
+  parseShiftActivityCounts,
+  shiftActivityCountsJsonSql,
+} from './shift-activity-sql.js';
 
 /**
  * Drizzle adapter for {@link OpenShiftSetupRepository} (#843).
@@ -131,16 +135,7 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
             'closingReading', nr.closing_reading::float8,
             'testingVolume', nr.testing_volume::float8,
             'unitPrice', COALESCE(nr.unit_price, 0)::float8,
-            'hasPriorClosedShift', EXISTS (
-              SELECT 1
-              FROM nozzle_readings prev_nr
-              JOIN shifts prev_sh ON prev_sh.id = prev_nr.shift_id
-              WHERE prev_nr.nozzle_id = nr.nozzle_id
-                AND prev_sh.organization_id = ${organizationId}
-                AND prev_sh.station_id = ${stationId}
-                AND prev_sh.id <> ${shiftId}
-                AND prev_sh.status IN ('CLOSED', 'LOCKED')
-            )
+            'hasPriorClosedShift', ${hasPriorClosedShiftSql(sql`nr.nozzle_id`, organizationId, stationId, shiftId)}
           ) ORDER BY nz.name, nr.id)
           FROM nozzle_readings nr
           JOIN shifts sh ON sh.id = nr.shift_id AND sh.organization_id = ${organizationId} AND sh.station_id = ${stationId}

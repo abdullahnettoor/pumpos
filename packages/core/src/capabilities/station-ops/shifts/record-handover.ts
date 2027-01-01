@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   denominationCountSchema,
   drawerProductCash,
+  nozzleFuelSales,
   reconcileDrawer,
   handoverExpenseSchema,
   round2,
@@ -254,8 +255,12 @@ export class RecordHandover implements UseCase<RecordHandoverCommand, RecordHand
         );
       }
       const unitPrice = Number(persisted.unitPrice ?? 0);
-      const netVolume = grossVolume - acceptedTesting;
-      const nozzleSales = netVolume * unitPrice;
+      const { netVolume, sales: nozzleSales } = nozzleFuelSales({
+        openingReading,
+        closingReading,
+        testingVolume: acceptedTesting,
+        unitPrice,
+      });
       expectedFuelSales += nozzleSales;
       testingVolume += acceptedTesting;
       acceptedReadings.push({

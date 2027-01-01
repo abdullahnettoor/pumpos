@@ -38,7 +38,7 @@ We decided to allow correcting a Nozzle's opening reading **in place on an
 - **Atomic writes.** Under the existing Station → Business Day → Shift locks:
   - Untouched zero-state readings (`no handover on DU`, `closing = opening`,
     `testing = 0`) move both `opening_reading` and `closing_reading` to the new
-    value with `volume_sold = 0`, so upward corrections succeed.
+    value with `volume_sold = 0.000`, so upward corrections succeed.
   - Touched or handed-over readings keep `closing_reading`, enforce
     `0 <= newOpening <= closingReading - testingVolume`, write gross
     `volume_sold`, and recalculate affected `attendant_handovers`

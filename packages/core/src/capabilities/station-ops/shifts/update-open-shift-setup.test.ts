@@ -1274,7 +1274,7 @@ describe('UpdateOpenShiftSetup', () => {
           nozzleId: 'n-1',
           openingReading: '755053.260',
           closingReading: '755053.260',
-          volumeSold: '0',
+          volumeSold: '0.000',
         },
       ]);
       expect(setup.openingReadingUpdatedAt).toBe(NOW.toISOString());
@@ -1284,7 +1284,7 @@ describe('UpdateOpenShiftSetup', () => {
           nozzleId: 'n-1',
           openingReading: '755053.260',
           closingReading: '755053.260',
-          volumeSold: '0',
+          volumeSold: '0.000',
         },
       ]);
       expect(store.events).toHaveLength(1);
@@ -1700,6 +1700,28 @@ describe('UpdateOpenShiftSetup', () => {
       );
       expect(noReason.success).toBe(false);
       if (!noReason.success) expect(noReason.error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('fails closed when hasPriorClosedShift is absent', async () => {
+      const snapshot = zeroStateSnapshot({
+        nozzleReadings: [
+          {
+            ...firstShiftReadings()[0]!,
+            hasPriorClosedShift: undefined as unknown as boolean,
+          },
+        ],
+      });
+      const { useCase, setup } = buildUseCase({ snapshot });
+      const res = await useCase.execute(
+        {
+          shiftId: 'sh-1',
+          openingReadings: [{ nozzleId: 'n-3', openingReading: 755053.26 }],
+        },
+        makeCtx('Owner'),
+      );
+      expect(res.success).toBe(false);
+      if (!res.success) expect(res.error.code).toBe('INVARIANT_VIOLATION');
+      expect(setup.openingReadingUpdates).toEqual([]);
     });
   });
 });
