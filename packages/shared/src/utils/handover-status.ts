@@ -61,13 +61,7 @@ export function isHandoverDue(
     const dayStartMin = timeToMinutes(dayStartsAt) ?? 0;
     const { from: dayStartAt } = businessDayWindow(businessDate, { timeZone, dayStartsAt });
     const endAt = templateWindow(
-      {
-        id: '',
-        name: '',
-        startTime: scheduledStart,
-        endTime: scheduledEnd,
-        isActive: true,
-      },
+      { startTime: scheduledStart, endTime: scheduledEnd },
       dayStartAt,
       dayStartMin,
     ).endAt;

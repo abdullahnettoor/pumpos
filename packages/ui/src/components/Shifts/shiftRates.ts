@@ -46,7 +46,7 @@ export function plannedShiftWindow(
   clock: StationClock,
 ): { startAt: number; endAt: number } {
   const dayStartAt = localToInstant(businessDate, clock.dayStartsAt, clock.timeZone);
-  const w = templateWindow({ ...template, isActive: true }, dayStartAt, minutes(clock.dayStartsAt));
+  const w = templateWindow(template, dayStartAt, minutes(clock.dayStartsAt));
   return { startAt: w.startAt, endAt: w.endAt };
 }
 

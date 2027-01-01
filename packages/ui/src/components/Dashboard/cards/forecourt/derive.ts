@@ -182,7 +182,7 @@ function deriveLiveShift(shift: Row, input: DeriveInput, last: LastClosed | null
       openedAt: String(shift.openedAt),
       businessDate: shiftBusinessDate,
       scheduledStartTime: start,
-      scheduledEndTime: shift.scheduledEndTime,
+      scheduledEndTime: end,
       staffAssignments: assignments,
       handovers,
     },
@@ -225,7 +225,7 @@ function deriveLiveShift(shift: Row, input: DeriveInput, last: LastClosed | null
       shiftBusinessDate && businessDate && shiftBusinessDate !== businessDate
         ? formatDayMonth(shiftBusinessDate)
         : null,
-    pastEnd: isHandoverDue(String(shift.openedAt), now, shift.scheduledEndTime, timeZone, {
+    pastEnd: isHandoverDue(String(shift.openedAt), now, end, timeZone, {
       scheduledStart: start,
       businessDate: shiftBusinessDate,
       dayStartsAt,

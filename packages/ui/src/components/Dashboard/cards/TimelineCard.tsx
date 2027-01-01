@@ -42,14 +42,15 @@ function handoversDue(
   now: number,
   timeZone: string,
   dayStartsAt: string,
+  tpl?: TimelineTemplate,
 ): number | null {
   if (!shift) return null;
   const statuses = deriveDuHandoverStatuses(
     {
       openedAt: String(shift.openedAt),
       businessDate: shift.businessDate,
-      scheduledStartTime: shift.scheduledStartTime,
-      scheduledEndTime: shift.scheduledEndTime,
+      scheduledStartTime: shift.scheduledStartTime ?? tpl?.startTime,
+      scheduledEndTime: shift.scheduledEndTime ?? tpl?.endTime,
       staffAssignments: shift.staffAssignments ?? [],
       handovers: shift.handovers ?? [],
     },
@@ -89,16 +90,23 @@ export const TimelineCard: React.FC = () => {
     const { from: dayStartAt } = businessDayWindow(businessDate, { timeZone, dayStartsAt });
     const carryOvers = active.flatMap((shift) => {
       const carry = deriveCarryOver({ active: shift, lastShift: null, businessDate, dayStartAt });
+      const tpl = tplById.get(shift.shiftTemplateId);
       return carry
         ? [
             {
               id: shift.id as string,
               carry,
-              late: isHandoverDue(String(carry.openedAt), now, shift.scheduledEndTime, timeZone, {
-                scheduledStart: shift.scheduledStartTime,
-                businessDate: carry.businessDate,
-                dayStartsAt,
-              }),
+              late: isHandoverDue(
+                String(carry.openedAt),
+                now,
+                shift.scheduledEndTime ?? tpl?.endTime,
+                timeZone,
+                {
+                  scheduledStart: shift.scheduledStartTime ?? tpl?.startTime,
+                  businessDate: carry.businessDate,
+                  dayStartsAt,
+                },
+              ),
             },
           ]
         : [];
@@ -152,7 +160,7 @@ export const TimelineCard: React.FC = () => {
                 dayStartsAt,
               },
             ),
-          handoversDue: handoversDue(running, now, timeZone, dayStartsAt),
+          handoversDue: handoversDue(running, now, timeZone, dayStartsAt, tpl),
         };
       });
     const segments = scheduleSegments(templateList, timeline, dayStartsAt);

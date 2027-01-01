@@ -47,6 +47,41 @@ describe('isHandoverDue', () => {
     expect(isHandoverDue(openedLate, at('2027-01-01T14:29:00Z'), '20:00', tz, ctx)).toBe(false);
     expect(isHandoverDue(openedLate, at('2027-01-01T14:30:00Z'), '20:00', tz, ctx)).toBe(true);
   });
+  it('defaults dayStartsAt to 00:00 when omitted or null', () => {
+    const lateOpen = '2027-01-01T11:27:00.000Z'; // 4:57 pm IST
+    const checked = at('2027-01-01T15:07:00.000Z'); // 8:37 pm IST
+    expect(
+      isHandoverDue(lateOpen, checked, '14:00', tz, {
+        scheduledStart: '06:00',
+        businessDate: '2027-01-01',
+      }),
+    ).toBe(true);
+    expect(
+      isHandoverDue(lateOpen, checked, '14:00', tz, {
+        scheduledStart: '06:00',
+        businessDate: '2027-01-01',
+        dayStartsAt: null,
+      }),
+    ).toBe(true);
+  });
+  it('falls back to the next-occurrence rule when businessDate is missing or invalid', () => {
+    const lateOpen = '2027-01-01T11:27:00.000Z'; // 4:57 pm IST
+    const checked = at('2027-01-01T15:07:00.000Z'); // 8:37 pm IST
+    expect(
+      isHandoverDue(lateOpen, checked, '14:00', tz, {
+        scheduledStart: '06:00',
+        businessDate: null,
+        dayStartsAt: '06:00',
+      }),
+    ).toBe(false);
+    expect(
+      isHandoverDue(lateOpen, checked, '14:00', tz, {
+        scheduledStart: '06:00',
+        businessDate: 'not-a-date',
+        dayStartsAt: '06:00',
+      }),
+    ).toBe(false);
+  });
 });
 
 describe('handoverStatus', () => {
