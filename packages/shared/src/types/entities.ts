@@ -398,6 +398,8 @@ export interface ShiftOpenPayload {
   openingCash: number;
   /** Business day this shift anchors to (YYYY-MM-DD). Defaults to today. */
   businessDate?: string;
+  /** Originating Shift Plan id when opening via the 1-click Planning bridge (#902/#903). */
+  planId?: string;
   staffAssignments?: { userId: string; duId: string }[];
   initialReadings?: { nozzleId: string; openingReading: number }[];
 }
