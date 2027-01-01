@@ -50,6 +50,20 @@
       "when": 1798547813661,
       "tag": "0006_open_shift_locks_rls_and_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798826168105,
+      "tag": "0007_add_shift_plans",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798826168668,
+      "tag": "0008_shift_plans_rls",
+      "breakpoints": true
     }
   ]
 }
