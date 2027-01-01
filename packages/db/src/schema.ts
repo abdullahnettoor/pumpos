@@ -409,6 +409,96 @@ export const shiftTerminalLinks = pgTable('shift_terminal_links', {
   assignedAt: timestamp('assigned_at').defaultNow().notNull(),
 });
 
+// Phase 2 (#901): Shift Planning (Roster) — decoupled from operational execution.
+export const shiftPlans = pgTable(
+  'shift_plans',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    organizationId: uuid('organization_id')
+      .references(() => organizations.id)
+      .notNull(),
+    stationId: uuid('station_id')
+      .references(() => stations.id)
+      .notNull(),
+    businessDate: varchar('business_date', { length: 10 }).notNull(), // YYYY-MM-DD
+    shiftTemplateId: uuid('shift_template_id')
+      .references(() => shiftTemplates.id)
+      .notNull(),
+    status: varchar('status', { length: 20 }).default('PLANNED').notNull(), // 'PLANNED' | 'OPENED' | 'SKIPPED'
+    openedShiftId: uuid('opened_shift_id').references(() => shifts.id, {
+      onDelete: 'set null',
+    }),
+    notes: text('notes'),
+    createdBy: uuid('created_by')
+      .references(() => users.id)
+      .notNull(),
+    updatedBy: uuid('updated_by').references(() => users.id),
+    archivedAt: timestamp('archived_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => ({
+    slotUniq: uniqueIndex('shift_plans_station_date_template_uniq')
+      .on(t.organizationId, t.stationId, t.businessDate, t.shiftTemplateId)
+      .where(sql`${t.archivedAt} IS NULL`),
+    stationDateIdx: index('shift_plans_station_date_idx').on(
+      t.organizationId,
+      t.stationId,
+      t.businessDate,
+    ),
+    openedShiftIdx: index('shift_plans_opened_shift_idx').on(t.openedShiftId),
+  }),
+);
+
+export const shiftPlanAssignments = pgTable(
+  'shift_plan_assignments',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    organizationId: uuid('organization_id')
+      .references(() => organizations.id)
+      .notNull(),
+    planId: uuid('plan_id')
+      .references(() => shiftPlans.id, { onDelete: 'cascade' })
+      .notNull(),
+    duId: uuid('du_id')
+      .references(() => dispenserUnits.id)
+      .notNull(),
+    userId: uuid('user_id')
+      .references(() => users.id)
+      .notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => ({
+    planDuUniq: uniqueIndex('shift_plan_assignments_plan_du_uniq').on(t.planId, t.duId),
+    userIdx: index('shift_plan_assignments_user_idx').on(t.organizationId, t.userId),
+  }),
+);
+
+export const shiftPlanTerminalLinks = pgTable(
+  'shift_plan_terminal_links',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    organizationId: uuid('organization_id')
+      .references(() => organizations.id)
+      .notNull(),
+    planId: uuid('plan_id')
+      .references(() => shiftPlans.id, { onDelete: 'cascade' })
+      .notNull(),
+    terminalId: uuid('terminal_id')
+      .references(() => paymentTerminals.id)
+      .notNull(),
+    duId: uuid('du_id').references(() => dispenserUnits.id),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => ({
+    planTerminalUniq: uniqueIndex('shift_plan_terminal_links_plan_terminal_uniq').on(
+      t.planId,
+      t.terminalId,
+    ),
+    planIdx: index('shift_plan_terminal_links_plan_idx').on(t.planId),
+  }),
+);
+
 export const nozzleReadings = pgTable('nozzle_readings', {
   id: uuid('id').defaultRandom().primaryKey(),
   shiftId: uuid('shift_id')
