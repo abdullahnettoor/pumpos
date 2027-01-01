@@ -1,5 +1,5 @@
 import { businessDateDiffDays } from './business-date.js';
-import { templateWindow } from './shift-timeline.js';
+import { templateWindow, toMinutes } from './shift-timeline.js';
 import type { ShiftPlanStatus } from '../schemas/shift-plans.js';
 
 export type ShiftPlanConflictResourceType = 'DU' | 'ATTENDANT' | 'TERMINAL';
@@ -28,11 +28,6 @@ export interface ShiftPlanConflictWarning {
 const DAY_MINUTES = 1440;
 const MS_PER_MINUTE = 60_000;
 
-function parseHhMmToMinutes(hhmm: string): number {
-  const m = /^(\d{1,2}):(\d{2})/.exec(hhmm);
-  return m ? Number(m[1]) * 60 + Number(m[2]) : 0;
-}
-
 /**
  * Concrete `[startMinute, endMinute)` interval for a plan anchored to the
  * station's Business Day start boundary, relative to `anchorDate`.
@@ -47,7 +42,7 @@ export function shiftPlanIntervalMinutes(
   const win = templateWindow(
     { startTime: plan.startTime, endTime: plan.endTime },
     dayStartMinute * MS_PER_MINUTE,
-    parseHhMmToMinutes(businessDayStartsAt),
+    toMinutes(businessDayStartsAt),
   );
   return {
     startMinute: Math.round(win.startAt / MS_PER_MINUTE),

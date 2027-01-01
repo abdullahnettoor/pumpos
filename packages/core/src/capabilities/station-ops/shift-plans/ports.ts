@@ -72,8 +72,13 @@ export interface CreateShiftPlanRecordInput {
 export interface UpdateShiftPlanPatch {
   status?: ShiftPlanEditableStatus;
   notes?: string | null;
-  updatedBy: string;
+  updatedBy: string | null;
   updatedAt: string;
+}
+
+export interface ReopenedShiftPlan {
+  id: string;
+  stationId: string;
 }
 
 export interface UpdateShiftPlanChildren {
@@ -100,39 +105,64 @@ export interface ShiftPlanRepository {
     toDate: string,
     stationIds?: string[],
   ): Promise<UserUpcomingPlan[]>;
-  findById(organizationId: string, planId: string): Promise<ShiftPlanWithAssignments | null>;
+  findById(
+    organizationId: string,
+    planId: string,
+    options?: { forUpdate?: boolean },
+  ): Promise<ShiftPlanWithAssignments | null>;
   findActiveBySlot(
     organizationId: string,
     stationId: string,
     businessDate: string,
     shiftTemplateId: string,
   ): Promise<ShiftPlanWithAssignments | null>;
-  create(input: CreateShiftPlanRecordInput): Promise<ShiftPlanWithAssignments>;
+  /**
+   * Atomically inserts a new active plan row. Returns `null` when an active
+   * plan already occupies `(organizationId, stationId, businessDate, shiftTemplateId)`.
+   */
+  create(input: CreateShiftPlanRecordInput): Promise<ShiftPlanWithAssignments | null>;
+  /**
+   * Conditionally updates a non-archived, non-`OPENED` plan. Returns `null`
+   * when no eligible row was updated.
+   */
   update(
     organizationId: string,
     planId: string,
     patch: UpdateShiftPlanPatch,
     children?: UpdateShiftPlanChildren,
-  ): Promise<ShiftPlanWithAssignments>;
+  ): Promise<ShiftPlanWithAssignments | null>;
+  /**
+   * Conditionally soft-archives a non-archived, non-`OPENED` plan. Returns
+   * `false` when no eligible row was archived.
+   */
   archive(
     organizationId: string,
     planId: string,
-    updatedBy: string,
+    updatedBy: string | null,
     archivedAt: string,
-  ): Promise<void>;
+  ): Promise<boolean>;
+  /**
+   * Conditionally transitions a non-archived `PLANNED` plan at `(organizationId, stationId)`
+   * to `OPENED`. Returns `false` when no eligible row was updated.
+   */
   markOpened(
     organizationId: string,
+    stationId: string,
     planId: string,
     shiftId: string,
-    updatedBy: string,
+    updatedBy: string | null,
     updatedAt: string,
-  ): Promise<void>;
+  ): Promise<boolean>;
+  /**
+   * Restores an `OPENED` plan linked to a cancelled Shift back to `PLANNED`.
+   * Returns the reopened plan identity, or `null` when no plan was linked.
+   */
   reopenFromCancelledShift(
     organizationId: string,
     shiftId: string,
-    updatedBy: string,
+    updatedBy: string | null,
     updatedAt: string,
-  ): Promise<void>;
+  ): Promise<ReopenedShiftPlan | null>;
 }
 
 /**

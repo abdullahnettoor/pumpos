@@ -18,7 +18,11 @@ import {
   type UseCase,
 } from '../../../kernel/index.js';
 import type { InServiceDispenserReader, StaffDirectory } from '../shifts/open-shift.js';
-import { loadPlanConflictWarnings, validateShiftPlanResources } from './helpers.js';
+import {
+  loadPlanConflictWarnings,
+  requireActorUuid,
+  validateShiftPlanResources,
+} from './helpers.js';
 import type {
   ShiftPlanRepository,
   ShiftPlanResourceReader,
@@ -89,6 +93,9 @@ export class CreateShiftPlan implements UseCase<CreateShiftPlanBody, CreateShift
     );
     if (resourceError) return err(resourceError);
 
+    const actor = requireActorUuid(ctx.actorId, 'create a shift plan');
+    if (!actor.ok) return err(actor.error);
+
     const existing = await this.deps.shiftPlans.findActiveBySlot(
       ctx.organizationId,
       cmd.stationId,
@@ -115,11 +122,19 @@ export class CreateShiftPlan implements UseCase<CreateShiftPlanBody, CreateShift
       shiftTemplateId: cmd.shiftTemplateId,
       status: 'PLANNED',
       notes: cmd.notes ?? null,
-      createdBy: ctx.actorId ?? 'system',
+      createdBy: actor.actorId,
       nowIso,
       assignments: cmd.assignments,
       terminalLinks: cmd.terminalLinks,
     });
+    if (!plan) {
+      return err(
+        conflictError('A shift plan already exists for this date and shift template', {
+          businessDate: cmd.businessDate,
+          shiftTemplateId: cmd.shiftTemplateId,
+        }),
+      );
+    }
 
     const warnings = await loadPlanConflictWarnings(
       this.deps.shiftPlans,

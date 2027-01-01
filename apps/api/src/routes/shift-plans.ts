@@ -1,5 +1,4 @@
-import { Hono } from 'hono';
-import { and, eq } from 'drizzle-orm';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { schema, type DbClient } from '@pump/db';
 import { ArchiveShiftPlan, CopyShiftPlans, CreateShiftPlan, UpdateShiftPlan } from '@pump/core';
@@ -43,7 +42,32 @@ const planIdParamSchema = z.object({
   planId: z.string().uuid('planId must be a valid UUID'),
 });
 
-export const shiftPlansRouter = new Hono<{ Variables: Variables }>();
+type ShiftPlansEnv = { Variables: Variables };
+
+function requireShiftPlanWrite(c: Context<ShiftPlansEnv>, stationId?: string): Response | null {
+  const user = c.var.user;
+  if (!can(user, 'shifts.plan')) {
+    return c.json(
+      {
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'Insufficient permissions to plan shifts' },
+      },
+      403,
+    );
+  }
+  if (
+    stationId &&
+    !isAuthorizedForStation(user, { organizationId: user.organizationId, stationId })
+  ) {
+    return c.json(
+      { success: false, error: { code: 'FORBIDDEN', message: 'No access to this station' } },
+      403,
+    );
+  }
+  return null;
+}
+
+export const shiftPlansRouter = new Hono<ShiftPlansEnv>();
 
 // GET /api/shifts/plans?stationId&from&to
 shiftPlansRouter.get('/plans', async (c) => {
@@ -145,19 +169,9 @@ shiftPlansRouter.get('/plans/up-next', async (c) => {
 shiftPlansRouter.get('/my-upcoming-plans', async (c) => {
   const db = c.var.db;
   const user = c.var.user;
+  const repo = new DrizzleShiftPlanRepository(db);
 
-  const stationRows = await db
-    .select({
-      id: schema.stations.id,
-      settings: schema.stations.settings,
-    })
-    .from(schema.stations)
-    .where(
-      and(
-        eq(schema.stations.organizationId, user.organizationId),
-        eq(schema.stations.isActive, true),
-      ),
-    );
+  const stationRows = await repo.listActiveStations(user.organizationId);
 
   const allowedStations = stationRows.filter((s) =>
     isAuthorizedForStation(user, { organizationId: user.organizationId, stationId: s.id }),
@@ -184,7 +198,6 @@ shiftPlansRouter.get('/my-upcoming-plans', async (c) => {
     if (maxTo === null || to > maxTo) maxTo = to;
   }
 
-  const repo = new DrizzleShiftPlanRepository(db);
   const rawPlans = await repo.listUpcomingForUser(
     user.organizationId,
     user.id,
@@ -207,27 +220,9 @@ shiftPlansRouter.post(
   validateJson(createShiftPlanBodySchema),
   async (c) => {
     const user = c.var.user;
-    if (!can(user, 'shifts.plan')) {
-      return c.json(
-        {
-          success: false,
-          error: { code: 'FORBIDDEN', message: 'Insufficient permissions to plan shifts' },
-        },
-        403,
-      );
-    }
     const body = c.req.valid('json');
-    if (
-      !isAuthorizedForStation(user, {
-        organizationId: user.organizationId,
-        stationId: body.stationId,
-      })
-    ) {
-      return c.json(
-        { success: false, error: { code: 'FORBIDDEN', message: 'No access to this station' } },
-        403,
-      );
-    }
+    const denied = requireShiftPlanWrite(c, body.stationId);
+    if (denied) return denied;
     const db = c.var.db;
     const clock = await loadStationClock(db, user.organizationId, body.stationId);
     if (!clock) return stationNotFound(c);
@@ -253,27 +248,9 @@ shiftPlansRouter.post(
   validateJson(copyShiftPlansBodySchema),
   async (c) => {
     const user = c.var.user;
-    if (!can(user, 'shifts.plan')) {
-      return c.json(
-        {
-          success: false,
-          error: { code: 'FORBIDDEN', message: 'Insufficient permissions to plan shifts' },
-        },
-        403,
-      );
-    }
     const body = c.req.valid('json');
-    if (
-      !isAuthorizedForStation(user, {
-        organizationId: user.organizationId,
-        stationId: body.stationId,
-      })
-    ) {
-      return c.json(
-        { success: false, error: { code: 'FORBIDDEN', message: 'No access to this station' } },
-        403,
-      );
-    }
+    const denied = requireShiftPlanWrite(c, body.stationId);
+    if (denied) return denied;
     const db = c.var.db;
     const clock = await loadStationClock(db, user.organizationId, body.stationId);
     if (!clock) return stationNotFound(c);
@@ -300,15 +277,8 @@ shiftPlansRouter.patch(
   validateJson(updateShiftPlanBodySchema),
   async (c) => {
     const user = c.var.user;
-    if (!can(user, 'shifts.plan')) {
-      return c.json(
-        {
-          success: false,
-          error: { code: 'FORBIDDEN', message: 'Insufficient permissions to plan shifts' },
-        },
-        403,
-      );
-    }
+    const denied = requireShiftPlanWrite(c);
+    if (denied) return denied;
     const { planId } = c.req.valid('param');
     const body = c.req.valid('json');
     const db = c.var.db;
@@ -348,15 +318,8 @@ shiftPlansRouter.delete(
   validateParams(planIdParamSchema),
   async (c) => {
     const user = c.var.user;
-    if (!can(user, 'shifts.plan')) {
-      return c.json(
-        {
-          success: false,
-          error: { code: 'FORBIDDEN', message: 'Insufficient permissions to plan shifts' },
-        },
-        403,
-      );
-    }
+    const denied = requireShiftPlanWrite(c);
+    if (denied) return denied;
     const { planId } = c.req.valid('param');
     const db = c.var.db;
     const auth = await authorizeRowStation(db, user, schema.shiftPlans, planId);

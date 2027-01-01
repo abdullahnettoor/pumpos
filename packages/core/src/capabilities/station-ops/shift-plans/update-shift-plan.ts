@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   updateShiftPlanBodySchema,
   type ShiftPlanConflictWarning,
@@ -5,6 +6,7 @@ import {
 } from '@pump/shared';
 import {
   BusinessEvents,
+  conflictError,
   err,
   eventFromContext,
   invariantViolation,
@@ -41,6 +43,8 @@ export interface UpdateShiftPlanResult {
   warnings: ShiftPlanConflictWarning[];
 }
 
+const planIdSchema = z.string().uuid('planId must be a valid UUID');
+
 export class UpdateShiftPlan implements UseCase<UpdateShiftPlanCommand, UpdateShiftPlanResult> {
   constructor(private readonly deps: UpdateShiftPlanDeps) {}
 
@@ -49,8 +53,13 @@ export class UpdateShiftPlan implements UseCase<UpdateShiftPlanCommand, UpdateSh
     ctx: ExecutionContext,
   ): Promise<Result<UpdateShiftPlanResult>> {
     const { planId, ...body } = input;
-    if (!planId) {
-      return err(validationError('planId is required'));
+    const parsedId = planIdSchema.safeParse(planId);
+    if (!parsedId.success) {
+      return err(
+        validationError(parsedId.error.issues[0]?.message ?? 'planId must be a valid UUID', {
+          issues: parsedId.error.issues,
+        }),
+      );
     }
     const parsed = updateShiftPlanBodySchema.safeParse(body);
     if (!parsed.success) {
@@ -62,13 +71,15 @@ export class UpdateShiftPlan implements UseCase<UpdateShiftPlanCommand, UpdateSh
     }
     const cmd = parsed.data;
 
-    const existing = await this.deps.shiftPlans.findById(ctx.organizationId, planId);
+    const existing = await this.deps.shiftPlans.findById(ctx.organizationId, parsedId.data, {
+      forUpdate: true,
+    });
     if (
       !existing ||
       existing.archivedAt !== null ||
       (ctx.stationId && existing.stationId !== ctx.stationId)
     ) {
-      return err(notFoundError('ShiftPlan', planId));
+      return err(notFoundError('ShiftPlan', parsedId.data));
     }
 
     if (existing.status === 'OPENED') {
@@ -115,7 +126,7 @@ export class UpdateShiftPlan implements UseCase<UpdateShiftPlanCommand, UpdateSh
       {
         ...(cmd.status !== undefined ? { status: cmd.status } : {}),
         ...(cmd.notes !== undefined ? { notes: cmd.notes } : {}),
-        updatedBy: ctx.actorId ?? 'system',
+        updatedBy: ctx.actorId ?? null,
         updatedAt: nowIso,
       },
       cmd.assignments !== undefined || cmd.terminalLinks !== undefined
@@ -125,6 +136,13 @@ export class UpdateShiftPlan implements UseCase<UpdateShiftPlanCommand, UpdateSh
           }
         : undefined,
     );
+    if (!updated) {
+      return err(
+        conflictError('Shift plan can no longer be edited', {
+          planId: existing.id,
+        }),
+      );
+    }
 
     const warnings = await loadPlanConflictWarnings(
       this.deps.shiftPlans,

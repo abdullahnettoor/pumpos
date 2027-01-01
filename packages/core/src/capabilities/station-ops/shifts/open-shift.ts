@@ -182,7 +182,9 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
       if (!this.deps.shiftPlans) {
         return err(invariantViolation('Shift plan repository is not configured'));
       }
-      const plan = await this.deps.shiftPlans.findById(ctx.organizationId, cmd.planId);
+      const plan = await this.deps.shiftPlans.findById(ctx.organizationId, cmd.planId, {
+        forUpdate: true,
+      });
       if (!plan || plan.stationId !== cmd.stationId) {
         return err(notFoundError('ShiftPlan', cmd.planId));
       }
@@ -311,6 +313,10 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
 
     const now = ctx.clock.now();
     const nowIso = now.toISOString();
+    if (!ctx.actorId) {
+      return err(invariantViolation('A user actorId is required to open a shift'));
+    }
+    const actorId = ctx.actorId;
 
     // The nozzles this shift reads: only those on active (assigned) dispensers.
     // Skipped DUs get no readings rows so the next shift that turns them back
@@ -389,7 +395,7 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
         stationId: cmd.stationId,
         businessDate,
         status: 'OPEN',
-        openedBy: ctx.actorId ?? 'system',
+        openedBy: actorId,
         openedAt: nowIso,
         closedBy: null,
         closedAt: null,
@@ -418,7 +424,7 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
       businessDayId: businessDay.id,
       shiftTemplateId: cmd.shiftTemplateId,
       status: 'OPEN',
-      openedBy: ctx.actorId ?? 'system',
+      openedBy: actorId,
       openedAt: nowIso,
       closedBy: null,
       closedAt: null,
@@ -431,13 +437,21 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
     };
     await this.deps.shifts.save(shift);
     if (cmd.planId && this.deps.shiftPlans) {
-      await this.deps.shiftPlans.markOpened(
+      const marked = await this.deps.shiftPlans.markOpened(
         ctx.organizationId,
+        cmd.stationId,
         cmd.planId,
         shift.id,
-        ctx.actorId ?? 'system',
+        actorId,
         nowIso,
       );
+      if (!marked) {
+        return err(
+          conflictError('Shift plan is no longer available to open', {
+            planId: cmd.planId,
+          }),
+        );
+      }
     }
     await this.deps.openShiftLocks.acquire(shift.id, ctx.organizationId, cmd.stationId, resources);
 

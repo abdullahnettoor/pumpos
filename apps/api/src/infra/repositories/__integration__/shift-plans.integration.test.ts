@@ -259,6 +259,29 @@ describe.skipIf(!CONNECTION)('shift plans against real Postgres with RLS', () =>
     });
     expect(dup.status).toBe(409);
 
+    // Concurrent duplicate slot creation yields [200, 409] (never 500 / aborted tx)
+    const [raceA, raceB] = await Promise.all([
+      req('/shifts/plans', {
+        method: 'POST',
+        body: JSON.stringify({
+          stationId,
+          businessDate: '2027-02-10',
+          shiftTemplateId: tplMorning,
+          assignments: [{ duId: du1, userId: att1 }],
+        }),
+      }),
+      req('/shifts/plans', {
+        method: 'POST',
+        body: JSON.stringify({
+          stationId,
+          businessDate: '2027-02-10',
+          shiftTemplateId: tplMorning,
+          assignments: [{ duId: du2, userId: att2 }],
+        }),
+      }),
+    ]);
+    expect([raceA.status, raceB.status].sort()).toEqual([200, 409]);
+
     // Overlapping same-day plan emits DU, ATTENDANT, TERMINAL (linked & shared) warnings
     const create2 = await req('/shifts/plans', {
       method: 'POST',
@@ -453,6 +476,26 @@ describe.skipIf(!CONNECTION)('shift plans against real Postgres with RLS', () =>
     const afterCancel = await repo.findById(orgId, planId);
     expect(afterCancel?.status).toBe('PLANNED');
     expect(afterCancel?.openedShiftId).toBeNull();
+
+    // SHIFT_PLAN_UPDATED was emitted to the outbox in the cancel transaction
+    const planUpdatedEvents = await db.execute(sql`
+      SELECT event_type, aggregate_type, aggregate_id
+      FROM events
+      WHERE organization_id = ${orgId}
+        AND event_type = 'SHIFT_PLAN_UPDATED'
+        AND aggregate_id = ${planId}
+    `);
+    expect(planUpdatedEvents.length).toBeGreaterThanOrEqual(1);
+
+    // markOpened returns false on a SKIPPED plan
+    const skipRes = await req(`/shifts/plans/${planId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'SKIPPED' }),
+    });
+    expect(skipRes.status).toBe(200);
+    expect(
+      await repo.markOpened(orgId, stationId, planId, shiftId, managerId, new Date().toISOString()),
+    ).toBe(false);
   });
 
   it('enforces self-scoping on my-upcoming-plans and tenant RLS isolation across orgs', async () => {

@@ -18,7 +18,7 @@ import {
   type UseCase,
 } from '../../../kernel/index.js';
 import type { InServiceDispenserReader, StaffDirectory } from '../shifts/open-shift.js';
-import { loadPlanConflictWarnings, uniqueIds } from './helpers.js';
+import { loadPlanConflictWarnings, requireActorUuid, uniqueIds } from './helpers.js';
 import type {
   ShiftPlanRepository,
   ShiftPlanResourceReader,
@@ -73,6 +73,9 @@ export class CopyShiftPlans implements UseCase<CopyShiftPlansBody, CopyShiftPlan
       cmd.stationId,
     );
     if (!stationCheck.success) return stationCheck;
+
+    const actor = requireActorUuid(ctx.actorId, 'copy shift plans');
+    if (!actor.ok) return err(actor.error);
 
     const dayCount = cmd.mode === 'week' ? 7 : 1;
     const sourceEndDate = shiftBusinessDate(cmd.sourceStartDate, dayCount - 1);
@@ -188,11 +191,23 @@ export class CopyShiftPlans implements UseCase<CopyShiftPlansBody, CopyShiftPlan
         shiftTemplateId: source.shiftTemplateId,
         status: 'PLANNED',
         notes: source.notes,
-        createdBy: ctx.actorId ?? 'system',
+        createdBy: actor.actorId,
         nowIso,
         assignments: validAssignments,
         terminalLinks: validTerminalLinks,
       });
+
+      if (!created) {
+        skippedCount++;
+        notices.push({
+          sourcePlanId: source.id,
+          targetDate,
+          templateName: source.templateName,
+          reason: 'SLOT_EXISTS',
+        });
+        occupiedSlots.add(slotKey);
+        continue;
+      }
 
       createdPlans.push(created);
       occupiedSlots.add(slotKey);
@@ -212,7 +227,7 @@ export class CopyShiftPlans implements UseCase<CopyShiftPlansBody, CopyShiftPlan
     await this.deps.events.publish([
       eventFromContext(ctx, {
         eventType: BusinessEvents.SHIFT_PLANS_COPIED,
-        aggregateType: 'shift_plan',
+        aggregateType: 'Station',
         aggregateId: cmd.stationId,
         stationId: cmd.stationId,
         payload: {

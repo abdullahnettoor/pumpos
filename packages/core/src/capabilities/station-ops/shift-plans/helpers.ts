@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   detectShiftPlanConflicts,
   shiftBusinessDate,
@@ -5,7 +6,7 @@ import {
   type ShiftPlanConflictWarning,
   type ShiftPlanTerminalLinkInput,
 } from '@pump/shared';
-import { validationError } from '../../../kernel/index.js';
+import { invariantViolation, validationError } from '../../../kernel/index.js';
 import type { CoreError } from '@pump/shared';
 import type { InServiceDispenserReader, StaffDirectory } from '../shifts/open-shift.js';
 import type { ShiftPlanRepository, ShiftPlanResourceReader } from './ports.js';
@@ -18,6 +19,36 @@ export interface ShiftPlanValidationDeps {
 
 export function uniqueIds(ids: readonly string[]): string[] {
   return [...new Set(ids)];
+}
+
+export function findDuplicates(ids: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const id of ids) {
+    if (seen.has(id)) duplicates.add(id);
+    else seen.add(id);
+  }
+  return [...duplicates];
+}
+
+const actorUuidSchema = z.string().uuid();
+
+/**
+ * Require a valid UUID `ctx.actorId` for NOT NULL `created_by` columns so
+ * non-UUID fallbacks like `'system'` can never reach the database.
+ */
+export function requireActorUuid(
+  actorId: string | null | undefined,
+  action: string,
+): { ok: true; actorId: string } | { ok: false; error: CoreError } {
+  const parsed = actorUuidSchema.safeParse(actorId);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: invariantViolation(`A valid user actorId is required to ${action}`),
+    };
+  }
+  return { ok: true, actorId: parsed.data };
 }
 
 /**
@@ -35,44 +66,31 @@ export async function validateShiftPlanResources(
     return validationError('At least one dispenser assignment is required');
   }
 
-  // Unique DU within a plan.
-  const seenDuIds = new Set<string>();
-  const duplicateDuIds: string[] = [];
-  for (const a of assignments) {
-    if (seenDuIds.has(a.duId)) {
-      if (!duplicateDuIds.includes(a.duId)) duplicateDuIds.push(a.duId);
-    } else {
-      seenDuIds.add(a.duId);
-    }
-  }
+  const duIds = assignments.map((a) => a.duId);
+  const duplicateDuIds = findDuplicates(duIds);
   if (duplicateDuIds.length > 0) {
     return validationError('Each dispenser can appear at most once in a shift plan', {
       duIds: duplicateDuIds,
     });
   }
 
-  // Unique terminal within a plan.
-  const seenTerminalIds = new Set<string>();
-  const duplicateTerminalIds: string[] = [];
-  for (const link of terminalLinks) {
-    if (seenTerminalIds.has(link.terminalId)) {
-      if (!duplicateTerminalIds.includes(link.terminalId))
-        duplicateTerminalIds.push(link.terminalId);
-    } else {
-      seenTerminalIds.add(link.terminalId);
-    }
-  }
+  const terminalIds = terminalLinks.map((t) => t.terminalId);
+  const duplicateTerminalIds = findDuplicates(terminalIds);
   if (duplicateTerminalIds.length > 0) {
     return validationError('Each payment terminal can appear at most once in a shift plan', {
       terminalIds: duplicateTerminalIds,
     });
   }
 
+  const requestedDuIds = uniqueIds(duIds);
+  const assignedDuSet = new Set(requestedDuIds);
+  const requestedTerminalIds = uniqueIds(terminalIds);
+
   // Any non-null DU on a terminal link must be assigned in this plan.
   const unassignedLinkDus = uniqueIds(
     terminalLinks
       .map((l) => l.duId)
-      .filter((duId): duId is string => duId !== null && !seenDuIds.has(duId)),
+      .filter((duId): duId is string => duId !== null && !assignedDuSet.has(duId)),
   );
   if (unassignedLinkDus.length > 0) {
     return validationError('Payment terminals can only link to dispensers assigned in this plan', {
@@ -80,9 +98,7 @@ export async function validateShiftPlanResources(
     });
   }
 
-  const requestedDuIds = [...seenDuIds];
   const requestedUserIds = uniqueIds(assignments.map((a) => a.userId));
-  const requestedTerminalIds = [...seenTerminalIds];
 
   const [inServiceDuIds, assignableUserIds, activeTerminalIds] = await Promise.all([
     deps.dispensers.listInServiceIds(organizationId, stationId),

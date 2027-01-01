@@ -79,13 +79,14 @@ function makeApp(opts: {
   role?: 'Owner' | 'Manager' | 'Accountant' | 'Staff' | 'Attendant';
   assignedStationIds?: string[];
   selectQueue?: unknown[][];
+  executeQueue?: unknown[][];
   withIdempotency?: boolean;
   withHealthyAccess?: boolean;
 }) {
   const queue = opts.withHealthyAccess
     ? [...healthyAccessReads(), ...(opts.selectQueue ?? [])]
     : [...(opts.selectQueue ?? [])];
-  const { db, counter } = makeFakeDb(queue);
+  const { db, counter } = makeFakeDb(queue, opts.executeQueue ?? []);
   const idemStore = new MemoryIdempotencyStore();
   const idempotency = opts.withIdempotency ? createIdempotencyMiddleware(() => idemStore) : null;
   const app = new Hono<{ Variables: { db: unknown; user: unknown } }>();
@@ -378,6 +379,82 @@ describe('shift plans routes — access, validation & self-scoping', () => {
         mode: 'week',
         sourceStartDate: '2027-01-01',
         targetStartDate: '2027-01-08',
+      }),
+    });
+    expect(mismatch.status).toBe(409);
+  });
+
+  it('honours Idempotency-Key on POST /shifts/plans', async () => {
+    const createdPlanRow = {
+      plan: {
+        id: PLAN_1,
+        organizationId: ORG_1,
+        stationId: ST_1,
+        businessDate: '2027-01-01',
+        shiftTemplateId: TPL_1,
+        status: 'PLANNED',
+        openedShiftId: null,
+        notes: null,
+        createdBy: USER_1,
+        updatedBy: null,
+        archivedAt: null,
+        createdAt: new Date('2027-01-01T00:00:00.000Z'),
+        updatedAt: new Date('2027-01-01T00:00:00.000Z'),
+      },
+      templateName: 'Morning',
+      startTime: '06:00',
+      endTime: '14:00',
+    };
+    const { app, counter } = makeApp({
+      role: 'Manager',
+      withIdempotency: true,
+      withHealthyAccess: true,
+      executeQueue: [
+        [{ id: USER_1 }], // DrizzleStaffDirectory
+        [{ id: PLAN_1 }], // atomic INSERT ... ON CONFLICT DO NOTHING RETURNING id
+      ],
+      selectQueue: [
+        [{ settings: { timezone: 'Asia/Kolkata', business_day_starts_at: '06:00' } }], // clock
+        [{ id: ST_1 }], // station exists
+        [{ id: TPL_1, name: 'Morning', startTime: '06:00', endTime: '14:00' }], // active templates
+        [{ id: DU_1 }], // in-service DUs
+        [], // findActiveBySlot
+        [createdPlanRow], // create reload
+        [], // create reload assignments
+        [], // create reload terminals
+        [], // loadPlanConflictWarnings
+      ],
+    });
+    const payload = JSON.stringify({
+      stationId: ST_1,
+      businessDate: '2027-01-01',
+      shiftTemplateId: TPL_1,
+      assignments: [{ duId: DU_1, userId: USER_1 }],
+    });
+    const first = await app.request('/shifts/plans', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'create-key-1' },
+      body: payload,
+    });
+    expect(first.status).toBe(200);
+    const selectsAfterFirst = counter.selects;
+
+    const replay = await app.request('/shifts/plans', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'create-key-1' },
+      body: payload,
+    });
+    expect(replay.status).toBe(200);
+    expect(counter.selects).toBe(selectsAfterFirst);
+
+    const mismatch = await app.request('/shifts/plans', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'create-key-1' },
+      body: JSON.stringify({
+        stationId: ST_1,
+        businessDate: '2027-01-02',
+        shiftTemplateId: TPL_1,
+        assignments: [{ duId: DU_1, userId: USER_1 }],
       }),
     });
     expect(mismatch.status).toBe(409);

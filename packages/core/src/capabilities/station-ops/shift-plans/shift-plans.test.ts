@@ -188,10 +188,10 @@ function makeHarness(opts?: {
     },
     archive: async (orgId, planId, updatedBy, archivedAt) => {
       const row = rows.find((r) => r.organizationId === orgId && r.id === planId);
-      if (row) {
-        row.archivedAt = archivedAt;
-        row.updatedBy = updatedBy;
-      }
+      if (!row || row.status === 'OPENED' || row.archivedAt !== null) return false;
+      row.archivedAt = archivedAt;
+      row.updatedBy = updatedBy;
+      return true;
     },
   });
 
@@ -595,5 +595,127 @@ describe('CopyShiftPlans', () => {
         reason: 'NO_ACTIVE_ASSIGNMENTS',
       },
     ]);
+    const copyEvent = h.eventStore.events.find(
+      (e) => e.eventType === BusinessEvents.SHIFT_PLANS_COPIED,
+    );
+    expect(copyEvent).toMatchObject({ aggregateType: 'Station', aggregateId: ST_1 });
+  });
+
+  it('handles atomic conflict returns, invalid actorId/planId, and forUpdate locking', async () => {
+    const h = makeHarness();
+    const create = new CreateShiftPlan(h.deps);
+
+    const badActor = await create.execute(
+      {
+        stationId: ST_1,
+        businessDate: '2027-01-01',
+        shiftTemplateId: TPL_MORNING,
+        assignments: [{ duId: DU_1, userId: USER_1 }],
+      },
+      makeCtx({ actorId: null }),
+    );
+    expect(badActor.success).toBe(false);
+    if (!badActor.success) expect(badActor.error.code).toBe('INVARIANT_VIOLATION');
+
+    const badCopyActor = await new CopyShiftPlans(h.deps).execute(
+      {
+        stationId: ST_1,
+        mode: 'day',
+        sourceStartDate: '2027-01-01',
+        targetStartDate: '2027-01-02',
+      },
+      makeCtx({ actorId: 'not-a-uuid' }),
+    );
+    expect(badCopyActor.success).toBe(false);
+    if (!badCopyActor.success) expect(badCopyActor.error.code).toBe('INVARIANT_VIOLATION');
+
+    // Concurrent insert conflict (create returns null) -> CONFLICT
+    const raceCreate = await new CreateShiftPlan({
+      ...h.deps,
+      shiftPlans: partialFake<ShiftPlanRepository>({
+        ...h.shiftPlans,
+        findActiveBySlot: async () => null,
+        create: async () => null,
+      }),
+    }).execute(
+      {
+        stationId: ST_1,
+        businessDate: '2027-01-01',
+        shiftTemplateId: TPL_MORNING,
+        assignments: [{ duId: DU_1, userId: USER_1 }],
+      },
+      makeCtx(),
+    );
+    expect(raceCreate.success).toBe(false);
+    if (!raceCreate.success) expect(raceCreate.error.code).toBe('CONFLICT');
+
+    // Seed one valid plan for update/archive/copy-race checks
+    const seeded = await create.execute(
+      {
+        stationId: ST_1,
+        businessDate: '2027-01-01',
+        shiftTemplateId: TPL_MORNING,
+        assignments: [{ duId: DU_1, userId: USER_1 }],
+      },
+      makeCtx(),
+    );
+    expect(seeded.success).toBe(true);
+    if (!seeded.success) return;
+
+    // CopyShiftPlans increments skippedCount when concurrent insert returns null
+    const raceCopy = await new CopyShiftPlans({
+      ...h.deps,
+      shiftPlans: partialFake<ShiftPlanRepository>({
+        ...h.shiftPlans,
+        create: async () => null,
+      }),
+    }).execute(
+      {
+        stationId: ST_1,
+        mode: 'day',
+        sourceStartDate: '2027-01-01',
+        targetStartDate: '2027-01-05',
+      },
+      makeCtx(),
+    );
+    expect(raceCopy.success).toBe(true);
+    if (!raceCopy.success) return;
+    expect(raceCopy.data.copiedCount).toBe(0);
+    expect(raceCopy.data.skippedCount).toBe(1);
+    expect(raceCopy.data.notices[0]?.reason).toBe('SLOT_EXISTS');
+
+    // UpdateShiftPlan rejects non-UUID planId
+    const badIdUpdate = await new UpdateShiftPlan(h.deps).execute(
+      { planId: 'not-a-uuid', status: 'SKIPPED' },
+      makeCtx(),
+    );
+    expect(badIdUpdate.success).toBe(false);
+    if (!badIdUpdate.success) expect(badIdUpdate.error.code).toBe('VALIDATION_ERROR');
+
+    // UpdateShiftPlan & ArchiveShiftPlan lock FOR UPDATE and return CONFLICT on null/false
+    const forUpdateCalls: (boolean | undefined)[] = [];
+    const raceRepo = partialFake<ShiftPlanRepository>({
+      ...h.shiftPlans,
+      findById: async (orgId, id, opts) => {
+        forUpdateCalls.push(opts?.forUpdate);
+        return h.shiftPlans.findById(orgId, id);
+      },
+      update: async () => null,
+      archive: async () => false,
+    });
+    const raceUpdate = await new UpdateShiftPlan({ ...h.deps, shiftPlans: raceRepo }).execute(
+      { planId: seeded.data.plan.id, status: 'SKIPPED' },
+      makeCtx(),
+    );
+    expect(raceUpdate.success).toBe(false);
+    if (!raceUpdate.success) expect(raceUpdate.error.code).toBe('CONFLICT');
+
+    const raceArchive = await new ArchiveShiftPlan({ ...h.deps, shiftPlans: raceRepo }).execute(
+      { planId: seeded.data.plan.id },
+      makeCtx(),
+    );
+    expect(raceArchive.success).toBe(false);
+    if (!raceArchive.success) expect(raceArchive.error.code).toBe('CONFLICT');
+    expect(forUpdateCalls).toEqual([true, true]);
   });
 });

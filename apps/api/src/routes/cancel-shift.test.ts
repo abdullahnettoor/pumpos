@@ -155,7 +155,9 @@ function makeCancelDb(opts: CancelFakeOptions = {}) {
     }),
     update: () => ({
       set: () => ({
-        where: () => Promise.resolve(),
+        where: () => ({
+          returning: () => Promise.resolve([]),
+        }),
       }),
     }),
   };

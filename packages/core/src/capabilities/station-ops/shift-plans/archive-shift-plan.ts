@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   BusinessEvents,
+  conflictError,
   err,
   eventFromContext,
   invariantViolation,
@@ -49,7 +50,9 @@ export class ArchiveShiftPlan implements UseCase<ArchiveShiftPlanCommand, Archiv
     }
     const { planId } = parsed.data;
 
-    const existing = await this.deps.shiftPlans.findById(ctx.organizationId, planId);
+    const existing = await this.deps.shiftPlans.findById(ctx.organizationId, planId, {
+      forUpdate: true,
+    });
     if (
       !existing ||
       existing.archivedAt !== null ||
@@ -68,12 +71,19 @@ export class ArchiveShiftPlan implements UseCase<ArchiveShiftPlanCommand, Archiv
     }
 
     const archivedAt = ctx.clock.now().toISOString();
-    await this.deps.shiftPlans.archive(
+    const archived = await this.deps.shiftPlans.archive(
       ctx.organizationId,
       existing.id,
-      ctx.actorId ?? 'system',
+      ctx.actorId ?? null,
       archivedAt,
     );
+    if (!archived) {
+      return err(
+        conflictError('Shift plan can no longer be archived', {
+          planId: existing.id,
+        }),
+      );
+    }
 
     await this.deps.events.publish([
       eventFromContext(ctx, {

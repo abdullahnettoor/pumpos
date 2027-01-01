@@ -330,19 +330,46 @@ describe('CancelShift', () => {
     expect(store.events).toHaveLength(0);
   });
 
-  it('reopens any linked shift plan when cancelling a shift', async () => {
-    const reopened: { orgId: string; shiftId: string; updatedBy: string }[] = [];
-    const { deps } = makeDeps();
+  it('reopens any linked shift plan and emits SHIFT_PLAN_UPDATED when cancelling a shift', async () => {
+    const reopened: { orgId: string; shiftId: string; updatedBy: string | null }[] = [];
+    const { deps, store } = makeDeps();
     const result = await new CancelShift({
       ...deps,
       shiftPlans: {
         reopenFromCancelledShift: async (orgId, shiftId, updatedBy) => {
           reopened.push({ orgId, shiftId, updatedBy });
+          return { id: 'plan-1', stationId: 'station-1' };
         },
       },
     }).execute({ shiftId: 'shift-1', reason: 'Opened wrong template' }, context);
 
     expect(result.success).toBe(true);
     expect(reopened).toEqual([{ orgId: 'org-1', shiftId: 'shift-1', updatedBy: 'mgr-1' }]);
+    const planEvent = store.events.find((e) => e.eventType === BusinessEvents.SHIFT_PLAN_UPDATED);
+    expect(planEvent).toMatchObject({
+      aggregateType: 'shift_plan',
+      aggregateId: 'plan-1',
+      stationId: 'station-1',
+      payload: {
+        planId: 'plan-1',
+        previousStatus: 'OPENED',
+        status: 'PLANNED',
+        reason: 'shift_cancelled',
+        cancelledShiftId: 'shift-1',
+      },
+    });
+  });
+
+  it('does not emit SHIFT_PLAN_UPDATED when no shift plan was linked to the cancelled shift', async () => {
+    const { deps, store } = makeDeps();
+    const result = await new CancelShift({
+      ...deps,
+      shiftPlans: {
+        reopenFromCancelledShift: async () => null,
+      },
+    }).execute({ shiftId: 'shift-1', reason: 'Ad-hoc shift mistake' }, context);
+
+    expect(result.success).toBe(true);
+    expect(store.events.map((e) => e.eventType)).toEqual([BusinessEvents.SHIFT_CANCELLED]);
   });
 });

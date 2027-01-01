@@ -1114,7 +1114,9 @@ describe('OpenShift — skipped dispensers (#848)', () => {
 
   it('links an opening Shift to a PLANNED planId and rejects missing/non-PLANNED plans', async () => {
     const planId = '99999999-9999-4999-8999-999999999991';
-    const marked: { orgId: string; planId: string; shiftId: string }[] = [];
+    const marked: { orgId: string; stationId: string; planId: string; shiftId: string }[] = [];
+    const lockFlags: (boolean | undefined)[] = [];
+    let markResult = true;
     let planRow: {
       organizationId: string;
       stationId: string;
@@ -1127,12 +1129,15 @@ describe('OpenShift — skipped dispensers (#848)', () => {
       archivedAt: null,
     };
     const shiftPlans = {
-      findById: async (orgId: string, id: string) =>
-        planRow && planRow.organizationId === orgId && id === planId
+      findById: async (orgId: string, id: string, options?: { forUpdate?: boolean }) => {
+        lockFlags.push(options?.forUpdate);
+        return planRow && planRow.organizationId === orgId && id === planId
           ? ({ id, ...planRow } as any)
-          : null,
-      markOpened: async (orgId: string, id: string, shiftId: string) => {
-        marked.push({ orgId, planId: id, shiftId });
+          : null;
+      },
+      markOpened: async (orgId: string, stationId: string, id: string, shiftId: string) => {
+        marked.push({ orgId, stationId, planId: id, shiftId });
+        return markResult;
       },
     };
     const { useCase, store } = build({ shiftPlans });
@@ -1150,7 +1155,10 @@ describe('OpenShift — skipped dispensers (#848)', () => {
     );
     expect(okRes.success).toBe(true);
     if (!okRes.success) return;
-    expect(marked).toEqual([{ orgId: 'org-1', planId, shiftId: okRes.data.shift.id }]);
+    expect(lockFlags).toEqual([true]);
+    expect(marked).toEqual([
+      { orgId: 'org-1', stationId: 'st-1', planId, shiftId: okRes.data.shift.id },
+    ]);
     expect(
       (
         store.events.find((e) => e.eventType === BusinessEvents.SHIFT_OPENED)?.payload as
@@ -1158,6 +1166,28 @@ describe('OpenShift — skipped dispensers (#848)', () => {
           | undefined
       )?.planId,
     ).toBe(planId);
+
+    // Concurrent state change causing markOpened -> false must abort with CONFLICT and emit no SHIFT_OPENED
+    markResult = false;
+    const lostRace = build({ shiftPlans });
+    const lostRaceRes = await lostRace.useCase.execute(
+      {
+        stationId: 'st-1',
+        shiftTemplateId: 'tpl-1',
+        planId,
+        staffAssignments: [
+          { userId: 'u-1', duId: 'du-1', openingFloat: 0 },
+          { userId: 'u-2', duId: 'du-2', openingFloat: 0 },
+        ],
+      },
+      makeContext(),
+    );
+    expect(lostRaceRes.success).toBe(false);
+    if (!lostRaceRes.success) expect(lostRaceRes.error.code).toBe('CONFLICT');
+    expect(lostRace.store.events.some((e) => e.eventType === BusinessEvents.SHIFT_OPENED)).toBe(
+      false,
+    );
+    markResult = true;
 
     planRow = { organizationId: 'org-1', stationId: 'st-1', status: 'SKIPPED', archivedAt: null };
     const conflictRes = await build({ shiftPlans }).useCase.execute(

@@ -1,7 +1,8 @@
-import { and, asc, eq, gte, inArray, isNull, lte, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lte, ne, sql, type SQL } from 'drizzle-orm';
 import { schema, type DbExecutor } from '@pump/db';
 import type {
   CreateShiftPlanRecordInput,
+  ReopenedShiftPlan,
   ShiftPlanAssignment,
   ShiftPlanRepository,
   ShiftPlanResourceReader,
@@ -282,7 +283,38 @@ export class DrizzleShiftPlanRepository implements ShiftPlanRepository {
     return result;
   }
 
-  async findById(organizationId: string, planId: string): Promise<ShiftPlanWithAssignments | null> {
+  async listActiveStations(organizationId: string): Promise<{ id: string; settings: unknown }[]> {
+    return this.db
+      .select({
+        id: schema.stations.id,
+        settings: schema.stations.settings,
+      })
+      .from(schema.stations)
+      .where(
+        and(eq(schema.stations.organizationId, organizationId), eq(schema.stations.isActive, true)),
+      );
+  }
+
+  async findById(
+    organizationId: string,
+    planId: string,
+    options?: { forUpdate?: boolean },
+  ): Promise<ShiftPlanWithAssignments | null> {
+    if (options?.forUpdate) {
+      // Lock only shift_plans (never joined tables) before reading hydrated state.
+      const locked = await this.db
+        .select({ id: schema.shiftPlans.id })
+        .from(schema.shiftPlans)
+        .where(
+          and(
+            eq(schema.shiftPlans.organizationId, organizationId),
+            eq(schema.shiftPlans.id, planId),
+          ),
+        )
+        .for('update')
+        .limit(1);
+      if (locked.length === 0) return null;
+    }
     const rows = await this.baseSelect(organizationId, [eq(schema.shiftPlans.id, planId)]).limit(1);
     const hydrated = await this.hydrate(organizationId, rows);
     return hydrated[0] ?? null;
@@ -304,20 +336,39 @@ export class DrizzleShiftPlanRepository implements ShiftPlanRepository {
     return hydrated[0] ?? null;
   }
 
-  async create(input: CreateShiftPlanRecordInput): Promise<ShiftPlanWithAssignments> {
+  async create(input: CreateShiftPlanRecordInput): Promise<ShiftPlanWithAssignments | null> {
     const now = new Date(input.nowIso);
-    await this.db.insert(schema.shiftPlans).values({
-      id: input.id,
-      organizationId: input.organizationId,
-      stationId: input.stationId,
-      businessDate: input.businessDate,
-      shiftTemplateId: input.shiftTemplateId,
-      status: input.status,
-      notes: input.notes,
-      createdBy: input.createdBy,
-      createdAt: now,
-      updatedAt: now,
-    });
+    const inserted = (await this.db.execute(sql`
+      INSERT INTO shift_plans (
+        id,
+        organization_id,
+        station_id,
+        business_date,
+        shift_template_id,
+        status,
+        notes,
+        created_by,
+        created_at,
+        updated_at
+      )
+      VALUES (
+        ${input.id},
+        ${input.organizationId},
+        ${input.stationId},
+        ${input.businessDate},
+        ${input.shiftTemplateId},
+        ${input.status},
+        ${input.notes},
+        ${input.createdBy},
+        ${input.nowIso}::timestamp,
+        ${input.nowIso}::timestamp
+      )
+      ON CONFLICT (organization_id, station_id, business_date, shift_template_id)
+        WHERE archived_at IS NULL
+      DO NOTHING
+      RETURNING id
+    `)) as unknown as { id: string }[];
+    if (inserted.length === 0) return null;
 
     if (input.assignments.length > 0) {
       await this.db.insert(schema.shiftPlanAssignments).values(
@@ -355,9 +406,9 @@ export class DrizzleShiftPlanRepository implements ShiftPlanRepository {
     planId: string,
     patch: UpdateShiftPlanPatch,
     children?: UpdateShiftPlanChildren,
-  ): Promise<ShiftPlanWithAssignments> {
+  ): Promise<ShiftPlanWithAssignments | null> {
     const now = new Date(patch.updatedAt);
-    await this.db
+    const updatedRows = await this.db
       .update(schema.shiftPlans)
       .set({
         ...(patch.status !== undefined ? { status: patch.status } : {}),
@@ -366,8 +417,15 @@ export class DrizzleShiftPlanRepository implements ShiftPlanRepository {
         updatedAt: now,
       })
       .where(
-        and(eq(schema.shiftPlans.organizationId, organizationId), eq(schema.shiftPlans.id, planId)),
-      );
+        and(
+          eq(schema.shiftPlans.organizationId, organizationId),
+          eq(schema.shiftPlans.id, planId),
+          ne(schema.shiftPlans.status, 'OPENED'),
+          isNull(schema.shiftPlans.archivedAt),
+        ),
+      )
+      .returning({ id: schema.shiftPlans.id });
+    if (updatedRows.length === 0) return null;
 
     if (children?.assignments !== undefined) {
       await this.db
@@ -423,30 +481,34 @@ export class DrizzleShiftPlanRepository implements ShiftPlanRepository {
   async archive(
     organizationId: string,
     planId: string,
-    updatedBy: string,
+    updatedBy: string | null,
     archivedAt: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const ts = new Date(archivedAt);
-    await this.db
+    const archivedRows = await this.db
       .update(schema.shiftPlans)
       .set({ archivedAt: ts, updatedBy, updatedAt: ts })
       .where(
         and(
           eq(schema.shiftPlans.organizationId, organizationId),
           eq(schema.shiftPlans.id, planId),
+          ne(schema.shiftPlans.status, 'OPENED'),
           isNull(schema.shiftPlans.archivedAt),
         ),
-      );
+      )
+      .returning({ id: schema.shiftPlans.id });
+    return archivedRows.length > 0;
   }
 
   async markOpened(
     organizationId: string,
+    stationId: string,
     planId: string,
     shiftId: string,
-    updatedBy: string,
+    updatedBy: string | null,
     updatedAt: string,
-  ): Promise<void> {
-    await this.db
+  ): Promise<boolean> {
+    const updatedRows = await this.db
       .update(schema.shiftPlans)
       .set({
         status: 'OPENED',
@@ -457,20 +519,23 @@ export class DrizzleShiftPlanRepository implements ShiftPlanRepository {
       .where(
         and(
           eq(schema.shiftPlans.organizationId, organizationId),
+          eq(schema.shiftPlans.stationId, stationId),
           eq(schema.shiftPlans.id, planId),
           isNull(schema.shiftPlans.archivedAt),
           eq(schema.shiftPlans.status, 'PLANNED'),
         ),
-      );
+      )
+      .returning({ id: schema.shiftPlans.id });
+    return updatedRows.length > 0;
   }
 
   async reopenFromCancelledShift(
     organizationId: string,
     shiftId: string,
-    updatedBy: string,
+    updatedBy: string | null,
     updatedAt: string,
-  ): Promise<void> {
-    await this.db
+  ): Promise<ReopenedShiftPlan | null> {
+    const reopened = await this.db
       .update(schema.shiftPlans)
       .set({
         status: 'PLANNED',
@@ -484,7 +549,12 @@ export class DrizzleShiftPlanRepository implements ShiftPlanRepository {
           eq(schema.shiftPlans.openedShiftId, shiftId),
           eq(schema.shiftPlans.status, 'OPENED'),
         ),
-      );
+      )
+      .returning({
+        id: schema.shiftPlans.id,
+        stationId: schema.shiftPlans.stationId,
+      });
+    return reopened[0] ?? null;
   }
 }
 
