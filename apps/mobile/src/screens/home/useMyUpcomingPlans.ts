@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { getAccessToken, refreshAccessToken, TIER } from '@pump/ui';
+import { resolveApiUrl } from '../../lib/session.js';
 
 export interface UpcomingPlanDu {
   duId: string;
@@ -29,17 +30,9 @@ interface Envelope<T> {
 /** Centralized query key for the signed-in user's upcoming planned shifts. */
 export const myUpcomingPlansQueryKey = ['my-upcoming-plans'] as const;
 
-/** Mirror mobile API base resolution without triggering session side effects on import. */
+/** Normalize the mobile API base URL from `resolveApiUrl()`. */
 function apiBaseUrl(): string {
-  let raw: string | undefined = import.meta.env.VITE_API_URL as string | undefined;
-  if (!raw && typeof window !== 'undefined') {
-    const { hostname } = window.location;
-    if (hostname === 'm.pumpos.app') raw = 'https://api.pumpos.app';
-    else if (hostname === 'm.pumpos.abdullahnettoor.com')
-      raw = 'https://api.pumpos.abdullahnettoor.com';
-    else if (hostname === 'dev-pumpos-mobile.abdullahnettoor.workers.dev')
-      raw = 'https://pumpos-api.abdullahnettoor.workers.dev';
-  }
+  const raw = resolveApiUrl();
   if (!raw) return 'http://localhost:8787/api';
   let normalized = raw.endsWith('/') ? raw.slice(0, -1) : raw;
   if (!normalized.startsWith('http://') && !normalized.startsWith('https://')) {

@@ -27,10 +27,16 @@ const access: { data: unknown; isError: boolean; isFetching: boolean; refetch: (
   isFetching: false,
   refetch: accessRefetch,
 };
-const upcomingPlans: { data: unknown[]; isLoading: boolean; isError: boolean } = {
+const upcomingPlans: {
+  data: unknown[];
+  isLoading: boolean;
+  isError: boolean;
+  refetch: () => Promise<unknown>;
+} = {
   data: [],
   isLoading: false,
   isError: false,
+  refetch: vi.fn(() => Promise.resolve()),
 };
 const withHandover = (enabled: boolean) => ({
   plan: 'PRO',
@@ -642,7 +648,7 @@ describe('AttendantScreen', () => {
       const card = screen.getByRole('region', { name: 'Your upcoming shifts' });
       expect(within(card).getByText('10 Oct 2026')).toBeDefined();
       expect(within(card).getByText('Morning 8h')).toBeDefined();
-      expect(within(card).getByText('06:00–14:00')).toBeDefined();
+      expect(within(card).getByText('06:00 AM – 02:00 PM')).toBeDefined();
       expect(within(card).getByText('DU1')).toBeDefined();
     });
 

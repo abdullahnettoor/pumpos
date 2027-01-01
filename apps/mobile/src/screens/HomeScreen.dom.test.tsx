@@ -36,6 +36,7 @@ const feed = vi.hoisted(() => ({
   upcomingPlans: [] as unknown[],
   upcomingPlansLoading: false,
   upcomingPlansError: false,
+  upcomingPlansRefetch: vi.fn(),
 }));
 
 vi.mock('@pump/ui', async (importOriginal) => {
@@ -65,6 +66,7 @@ vi.mock('./home/useMyUpcomingPlans.js', () => ({
     q(feed.upcomingPlans, {
       isLoading: feed.upcomingPlansLoading,
       isError: feed.upcomingPlansError,
+      refetch: feed.upcomingPlansRefetch,
     }),
 }));
 
@@ -272,6 +274,7 @@ beforeEach(() => {
     upcomingPlansLoading: false,
     upcomingPlansError: false,
   });
+  feed.upcomingPlansRefetch.mockClear();
   window.history.replaceState(null, '', '/');
 });
 afterEach(() => {
@@ -753,13 +756,16 @@ describe('Home: Your upcoming shifts card', () => {
     expect(screen.queryByRole('region', { name: 'Your upcoming shifts' })).toBeNull();
   });
 
-  it('fails gracefully on error without pretending "No shifts" or crashing Home', () => {
+  it('fails gracefully on error with Retry without pretending "No shifts" or crashing Home', () => {
     feed.upcomingPlans = [];
     feed.upcomingPlansError = true;
     renderHome();
     const section = screen.getByRole('region', { name: 'Your upcoming shifts' });
-    expect(within(section).getByText('Could not load your upcoming shifts.')).toBeTruthy();
+    const alert = within(section).getByRole('alert');
+    expect(alert.textContent).toContain('Could not load your upcoming shifts.');
     expect(within(section).queryByText(/no shifts/i)).toBeNull();
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(feed.upcomingPlansRefetch).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/^Sales ·/)).toBeTruthy();
   });
 
@@ -778,11 +784,11 @@ describe('Home: Your upcoming shifts card', () => {
     expect(within(section).getByText('Your upcoming shifts')).toBeTruthy();
     expect(within(section).getByText('10 Oct 2026')).toBeTruthy();
     expect(within(section).getByText('Morning 8h')).toBeTruthy();
-    expect(within(section).getByText('06:00–14:00')).toBeTruthy();
+    expect(within(section).getByText('06:00 AM – 02:00 PM')).toBeTruthy();
     expect(within(section).getByText('DU1, DU2')).toBeTruthy();
     expect(within(section).getByText('11 Oct 2026')).toBeTruthy();
     expect(within(section).getByText('Evening 8h')).toBeTruthy();
-    expect(within(section).getByText('14:00–22:00')).toBeTruthy();
+    expect(within(section).getByText('02:00 PM – 10:00 PM')).toBeTruthy();
     expect(within(section).getByText('DU3')).toBeTruthy();
     expect(within(section).queryByText('Highway Fuels')).toBeNull();
   });
