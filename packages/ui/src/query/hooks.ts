@@ -200,6 +200,8 @@ export const queryKeys = {
   collections: () => ['collections'] as const,
   creditSales: () => ['credit-sales'] as const,
   vehicles: (activeOnly = false) => ['vehicles', activeOnly] as const,
+  /** Every cached vehicle list (active-only and full). */
+  vehiclesPrefix: () => ['vehicles'] as const,
   customers: (activeOnly = true) => ['customers', activeOnly] as const,
   /** The Organization's suppliers (pickers, search); also the prefix of `stationSuppliers`. */
   suppliers: (activeOnly = true) => ['suppliers', activeOnly] as const,

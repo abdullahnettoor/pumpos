@@ -28,60 +28,13 @@ const station = {
   settings: { timezone: 'Asia/Kolkata', business_day_starts_at: '06:00' },
 } as any;
 
+const TEST_NOW = new Date('2026-10-15T06:00:00Z');
 const clock = { timeZone: 'Asia/Kolkata' };
-const today = computeRange('today', clock).from;
-const lastMonth = computeRange('last-month', clock).from;
-const monthName = shortMonth(Number(today.slice(5, 7)));
 
 const SUPPLIERS = [
   { id: 's1', name: 'IOCL Depot', isActive: true, currentBalance: '1000.00', metadata: {} },
   { id: 's2', name: 'HPCL Terminal', isActive: true, currentBalance: '-250.00', metadata: {} },
   { id: 's3', name: 'Old Lubes', isActive: false, currentBalance: '0', metadata: {} },
-];
-
-const PURCHASES = [
-  {
-    id: 'p1',
-    supplierName: 'IOCL Depot',
-    entryDate: today,
-    invoiceNumber: 'INV-NEW',
-    documentNumber: 'PUR-2',
-    amount: '700.00',
-    businessDayId: null,
-    awaitingDecantation: true,
-  },
-  {
-    id: 'p2',
-    supplierName: 'HPCL Terminal',
-    entryDate: lastMonth,
-    invoiceNumber: 'INV-OLD',
-    documentNumber: 'PUR-1',
-    amount: '300.00',
-    businessDayId: 'bd-1',
-  },
-];
-
-const PAYMENTS = [
-  {
-    id: 'y1',
-    supplierId: 's2',
-    supplierName: 'HPCL Terminal',
-    entryDate: today,
-    amount: '550.00',
-    accountName: 'SBI Current',
-    accountType: 'BANK',
-    notes: 'NEFT',
-  },
-  {
-    id: 'y2',
-    supplierId: 's1',
-    supplierName: 'IOCL Depot',
-    entryDate: today,
-    amount: '50.00',
-    accountName: 'Cash in Hand',
-    accountType: 'CASH_IN_HAND',
-    notes: null,
-  },
 ];
 
 type Answer = { data: unknown } | 'fail';
@@ -108,25 +61,81 @@ function stubApi(answers: Record<string, Answer>) {
   return fetchMock;
 }
 
-/** The server's payables summary: deliberately not the sum of the lists above. */
-const PAYABLES = {
-  total: 1234.5,
-  supplierCount: 1,
-  month: {
-    purchased: 4321,
-    paid: 987,
-    purchasedMonth: today.slice(0, 7),
-    paidMonth: today.slice(0, 7),
-  },
-  suppliers: [],
-};
+/** Builds date-relative fixtures after `Date` is pinned in `beforeEach`. */
+function makeFixtures() {
+  const today = computeRange('today', clock).from;
+  const lastMonth = computeRange('last-month', clock).from;
+  const purchases = [
+    {
+      id: 'p1',
+      supplierName: 'IOCL Depot',
+      entryDate: today,
+      invoiceNumber: 'INV-NEW',
+      documentNumber: 'PUR-2',
+      amount: '700.00',
+      businessDayId: null,
+      awaitingDecantation: true,
+    },
+    {
+      id: 'p2',
+      supplierName: 'HPCL Terminal',
+      entryDate: lastMonth,
+      invoiceNumber: 'INV-OLD',
+      documentNumber: 'PUR-1',
+      amount: '300.00',
+      businessDayId: 'bd-1',
+    },
+  ];
+  const payments = [
+    {
+      id: 'y1',
+      supplierId: 's2',
+      supplierName: 'HPCL Terminal',
+      entryDate: today,
+      amount: '550.00',
+      accountName: 'SBI Current',
+      accountType: 'BANK',
+      notes: 'NEFT',
+    },
+    {
+      id: 'y2',
+      supplierId: 's1',
+      supplierName: 'IOCL Depot',
+      entryDate: today,
+      amount: '50.00',
+      accountName: 'Cash in Hand',
+      accountType: 'CASH_IN_HAND',
+      notes: null,
+    },
+  ];
+  /** The server's payables summary: deliberately not the sum of the lists above. */
+  const payables = {
+    total: 1234.5,
+    supplierCount: 1,
+    month: {
+      purchased: 4321,
+      paid: 987,
+      purchasedMonth: today.slice(0, 7),
+      paidMonth: today.slice(0, 7),
+    },
+    suppliers: [],
+  };
+  const data: Record<string, Answer> = {
+    '/transactions/suppliers': { data: SUPPLIERS },
+    '/transactions/purchases': { data: purchases },
+    '/transactions/supplier-payments': { data: payments },
+    '/reports/payables': { data: payables },
+  };
+  return {
+    monthName: shortMonth(Number(today.slice(5, 7))),
+    payables,
+    data,
+  };
+}
 
-const DATA: Record<string, Answer> = {
-  '/transactions/suppliers': { data: SUPPLIERS },
-  '/transactions/purchases': { data: PURCHASES },
-  '/transactions/supplier-payments': { data: PAYMENTS },
-  '/reports/payables': { data: PAYABLES },
-};
+let monthName = '';
+let PAYABLES!: ReturnType<typeof makeFixtures>['payables'];
+let DATA!: Record<string, Answer>;
 
 /** The KPI tile whose label reads `label` (the word may also head a column or a chip). */
 const tileOf = (label: string) => {
@@ -144,6 +153,9 @@ const RED_OR_GREEN = /\b(text|fill|bg)-(danger|success)-(fg|bg)\b/;
 const ISO_DATE = /\b\d{4}-\d{2}-\d{2}\b/;
 
 beforeEach(() => {
+  // Pin to mid-month so `this-month` and `today` don't collapse to the same URL on the 1st.
+  vi.useFakeTimers({ toFake: ['Date'], now: TEST_NOW });
+  ({ monthName, payables: PAYABLES, data: DATA } = makeFixtures());
   publishEffective('Manager', [...defaultPermissionsFor('Manager')]);
   stubApi(DATA);
 });
@@ -152,6 +164,7 @@ afterEach(() => {
   resetEffectivePrincipal();
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
   __resetNavIntentForTests();
 });
 
@@ -372,20 +385,20 @@ describe('Suppliers page per Station (#575)', () => {
     total,
     supplierCount,
   });
-  const PAYABLES_AT: Record<string, unknown> = {
-    'st-1': payablesOf(64000, 2),
-    'st-2': payablesOf(70000, 1),
-  };
 
   /** Answers by path and by the `stationId` the request names. */
   function stubStations() {
+    const payablesAt: Record<string, unknown> = {
+      'st-1': payablesOf(64000, 2),
+      'st-2': payablesOf(70000, 1),
+    };
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), 'http://api.test');
       const stationId = url.searchParams.get('stationId') ?? '';
       const data = url.pathname.endsWith('/transactions/suppliers')
         ? (LISTS[stationId] ?? [])
         : url.pathname.endsWith('/reports/payables')
-          ? PAYABLES_AT[stationId]
+          ? payablesAt[stationId]
           : url.pathname.includes('/ledger')
             ? []
             : [];

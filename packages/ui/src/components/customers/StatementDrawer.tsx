@@ -6,7 +6,7 @@ import {
   partyEntries,
   type StatementClock,
 } from '../../statement/index.js';
-import type { ReceivablesSummary } from '@pump/shared';
+import { isVehicleEligibleCustomer, type ReceivablesSummary } from '@pump/shared';
 import { Button, DataSection, Icon, StatusChip } from '../../pump-ds/index.js';
 import { formatMoney } from '../../utils/format.js';
 import { useCustomerLedger } from '../../query/hooks.js';
@@ -29,6 +29,8 @@ interface StatementDrawerProps {
   onEdit: (customer: any) => void;
   /** Open the collection drawer pre-filled for this customer. */
   onRecordCollection: (customer: any) => void;
+  /** Open the vehicle CSV import drawer locked to this customer. */
+  onImportVehicles?: (customer: any) => void;
   /** The server's receivables summary, when the Role may read it: the figure and its age. */
   receivables?: ReceivablesSummary;
 }
@@ -43,6 +45,7 @@ export const StatementDrawer: React.FC<StatementDrawerProps> = ({
   onClose,
   onEdit,
   onRecordCollection,
+  onImportVehicles,
   receivables,
 }) => {
   const ledgerQ = useCustomerLedger(customer?.id);
@@ -110,6 +113,16 @@ export const StatementDrawer: React.FC<StatementDrawerProps> = ({
             >
               Record collection
             </Button>
+            {onImportVehicles && isVehicleEligibleCustomer(customer) && (
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<Icon name="upload" size="sm" />}
+                onClick={() => onImportVehicles(customer)}
+              >
+                Import vehicles
+              </Button>
+            )}
           </div>
         </div>
       )}

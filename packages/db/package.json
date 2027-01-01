@@ -12,6 +12,7 @@
     "db:migrate": "drizzle-kit migrate",
     "db:status": "node scripts/migration-status.mjs",
     "db:seed": "node seed.mjs",
+    "db:reset-station": "node scripts/reset-station.mjs",
     "db:generate:custom": "node scripts/generate-custom.mjs",
     "db:sync-supabase": "node scripts/sync-supabase-migrations.mjs",
     "db:check": "node scripts/check-migration-chain.mjs && node scripts/sync-supabase-migrations.mjs --check"

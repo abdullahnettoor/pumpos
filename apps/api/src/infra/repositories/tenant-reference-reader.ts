@@ -39,6 +39,11 @@ export class DrizzleTenantReferenceReader implements TenantReferenceReader {
       if (scope?.productId) conditions.push(eq(schema.nozzles.productId, scope.productId));
       if (scope?.tankId) conditions.push(eq(schema.nozzles.tankId, scope.tankId));
     }
+    if (kind === 'Product') {
+      if (scope?.productType) conditions.push(eq(schema.products.productType, scope.productType));
+      if (scope?.isActive !== undefined)
+        conditions.push(eq(schema.products.isActive, scope.isActive));
+    }
     if (kind === 'Vehicle' && scope?.customerId)
       conditions.push(eq(schema.customerVehicles.customerId, scope.customerId));
     const rows = await this.db

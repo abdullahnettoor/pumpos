@@ -44,19 +44,21 @@ const IntoCell: React.FC<{ form: Form; tanks: TankOption[]; i: number }> = ({ fo
           lineIndex == null ? 'bg-border-strong' : lineSwatch(lineIndex),
         )}
       />
-      <Select
-        aria-label={`Chamber ${i + 1} into tank`}
-        {...form.register(`chambers.${i}.lineIndex`, {
-          setValueAs: (x) => (x === '' || x == null ? null : Number(x)),
-        })}
-      >
-        <option value="">Not assigned</option>
-        {lines.map((l, j) => (
-          <option key={j} value={j}>
-            {lineLabel(tanks, l.tankId, j)}
-          </option>
-        ))}
-      </Select>
+      <div className="min-w-0 flex-1">
+        <Select
+          aria-label={`Chamber ${i + 1} into tank`}
+          {...form.register(`chambers.${i}.lineIndex`, {
+            setValueAs: (x) => (x === '' || x == null ? null : Number(x)),
+          })}
+        >
+          <option value="">Not assigned</option>
+          {lines.map((l, j) => (
+            <option key={j} value={j}>
+              {lineLabel(tanks, l.tankId, j)}
+            </option>
+          ))}
+        </Select>
+      </div>
     </div>
   );
 };
@@ -113,10 +115,11 @@ export const ChambersStep: React.FC<StepProps> = ({ form, values, tanks, flags }
         header: 'Qty (L)',
         kind: 'text',
         sortable: false,
-        width: '90px',
+        width: '108px',
         value: () => null,
         cell: ({ index: i }) => (
           <NumberInput
+            className="input-cell"
             aria-label={`Chamber ${i + 1} quantity`}
             {...register(`chambers.${i}.capacity`)}
           />
@@ -127,7 +130,7 @@ export const ChambersStep: React.FC<StepProps> = ({ form, values, tanks, flags }
         header: 'Into',
         kind: 'text',
         sortable: false,
-        width: '150px',
+        width: '176px',
         value: () => null,
         cell: ({ index: i }) => <IntoCell form={form} tanks={tanks} i={i} />,
       },
@@ -136,6 +139,7 @@ export const ChambersStep: React.FC<StepProps> = ({ form, values, tanks, flags }
         header: 'Seal OK',
         kind: 'text',
         sortable: false,
+        width: '56px',
         value: () => null,
         cell: ({ index: i }) => (
           <input
@@ -151,6 +155,7 @@ export const ChambersStep: React.FC<StepProps> = ({ form, values, tanks, flags }
         header: 'Dip mark',
         kind: 'text',
         sortable: false,
+        width: '164px',
         value: () => null,
         cell: ({ index: i }) => <MarkCell form={form} i={i} />,
       },
@@ -159,10 +164,11 @@ export const ChambersStep: React.FC<StepProps> = ({ form, values, tanks, flags }
         header: 'Dip (mm)',
         kind: 'text',
         sortable: false,
-        width: '80px',
+        width: '92px',
         value: () => null,
         cell: ({ index: i }) => (
           <NumberInput
+            className="input-cell"
             placeholder="—"
             aria-label={`Chamber ${i + 1} dip mm`}
             {...register(`chambers.${i}.dipMm`)}
@@ -174,6 +180,7 @@ export const ChambersStep: React.FC<StepProps> = ({ form, values, tanks, flags }
         header: 'Emptied',
         kind: 'text',
         sortable: false,
+        width: '60px',
         value: () => null,
         cell: ({ index: i }) => (
           <input
@@ -189,6 +196,7 @@ export const ChambersStep: React.FC<StepProps> = ({ form, values, tanks, flags }
         header: '',
         kind: 'text',
         sortable: false,
+        width: '36px',
         value: () => null,
         cell: ({ index: i }) => (
           <Button

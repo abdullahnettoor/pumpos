@@ -35,6 +35,8 @@ import {
   AttendantReportFilters,
   DecantationReport,
   DecantationReportFilters,
+  VehicleImportResult,
+  VehicleImportRow,
   ExpenseReport,
   ExpenseReportQuery,
   Gstr1Report,
@@ -1850,6 +1852,17 @@ export class CloudTransactionService {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  }
+
+  async importVehicles(
+    vehicles: VehicleImportRow[],
+    opts?: { idempotencyKey?: string },
+  ): Promise<VehicleImportResult> {
+    return request<VehicleImportResult>(
+      '/transactions/vehicles/import',
+      { method: 'POST', body: JSON.stringify({ vehicles }) },
+      { idempotencyKey: opts?.idempotencyKey },
+    );
   }
 
   async updateCustomerVehicle(

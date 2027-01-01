@@ -1,10 +1,16 @@
 import React from 'react';
 import { StatusChip } from '../../../pump-ds/index.js';
 import { cn } from '../../../pump-ds/lib/cn.js';
-import { Field, NumberInput, TextInput } from '../../primitives/Field.js';
+import { Field, NumberInput } from '../../primitives/Field.js';
 import { KV, LineTag, Notice } from './StepSection.js';
 import { formatQuantity } from '../../../utils/format.js';
-import { GRID, lineBorder, lineLabel, SummaryCard, type StepProps } from './stepShared.js';
+import {
+  DecantationTimeField,
+  lineBorder,
+  lineLabel,
+  SummaryCard,
+  type StepProps,
+} from './stepShared.js';
 
 export const AfterStep: React.FC<StepProps> = ({ form, values, tanks, flags, review }) => {
   const { register, formState } = form;
@@ -34,20 +40,20 @@ export const AfterStep: React.FC<StepProps> = ({ form, values, tanks, flags, rev
               </label>
             </div>
             {l.doAfterDip ? (
-              <div className={GRID[4]}>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_minmax(100px,0.75fr)]">
                 <Field label="After dip (L)" error={errs?.afterDip?.message}>
                   <NumberInput
                     aria-label={`After dip, line ${i + 1}`}
                     {...register(`lines.${i}.afterDip`)}
                   />
                 </Field>
-                <Field label="Dip time">
-                  <TextInput
-                    type="time"
-                    aria-label={`After dip time, line ${i + 1}`}
-                    {...register(`lines.${i}.afterDipTime`)}
-                  />
-                </Field>
+                <DecantationTimeField
+                  form={form}
+                  name={`lines.${i}.afterDipTime`}
+                  id={`decantation-after-dip-time-${i}`}
+                  label="Dip time"
+                  ariaLabel={`After dip time, line ${i + 1}`}
+                />
                 <Field label="Sales during (L)" hint="Sold while unloading">
                   <NumberInput
                     aria-label={`Sales during, line ${i + 1}`}

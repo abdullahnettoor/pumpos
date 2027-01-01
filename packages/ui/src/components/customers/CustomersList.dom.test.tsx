@@ -243,6 +243,18 @@ describe('Customer statement (#527)', () => {
     expect(within(dialog).getByText('Fleet')).toBeTruthy();
     expect(within(dialog).getByText('Over limit')).toBeTruthy();
     expect(within(dialog).queryByText(/Outstanding/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Import vehicles' })).toBeTruthy();
+  });
+
+  it('hides vehicle import actions from Staff', async () => {
+    stubApi(API);
+    act(() => publishNavIntent({ focusCustomerId: 'rtc', open: 'customer-statement' }));
+    renderWithProviders(<CustomersList selectedStation={station} userRole="Staff" />);
+    await screen.findByText('Owes you');
+    expect(screen.queryByRole('button', { name: 'Import vehicles' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: /Vehicles/ }));
+    expect(await screen.findByRole('heading', { name: 'Vehicles' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Import CSV' })).toBeNull();
   });
 });
 

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Button,
   DataSection,
   EmptyState,
   Icon,
@@ -17,12 +18,20 @@ export interface VehiclesTabProps {
   onDelete: (v: VehicleRow) => void;
   /** Register a vehicle; absent while no Credit or Fleet customer can own one. */
   onAdd?: () => void;
+  /** Bulk-import vehicles from CSV; absent without customers.manage or eligible customers. */
+  onImport?: () => void;
 }
 
 const vehicles = (n: number) => countOf(n, 'vehicle', 'vehicles');
 
 /** Customers › Vehicles: the registered vehicles, searchable from the section header. */
-export const VehiclesTab: React.FC<VehiclesTabProps> = ({ vehiclesQ, onEdit, onDelete, onAdd }) => {
+export const VehiclesTab: React.FC<VehiclesTabProps> = ({
+  vehiclesQ,
+  onEdit,
+  onDelete,
+  onAdd,
+  onImport,
+}) => {
   const [search, setSearch] = useState('');
   const all = useMemo(() => vehiclesQ.data ?? [], [vehiclesQ.data]);
   const columns = useMemo(() => buildVehicleColumns(onEdit, onDelete), [onEdit, onDelete]);
@@ -41,6 +50,19 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({ vehiclesQ, onEdit, onD
       <SectionHeader
         title="Vehicles"
         action={onAdd && { label: 'Add vehicle', onClick: onAdd }}
+        trailing={
+          onImport && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              leftIcon={<Icon name="upload" size="sm" />}
+              onClick={onImport}
+            >
+              Import CSV
+            </Button>
+          )
+        }
         subtitle={
           vehiclesQ.data
             ? search.trim()
