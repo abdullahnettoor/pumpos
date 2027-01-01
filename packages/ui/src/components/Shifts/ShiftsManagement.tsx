@@ -4,7 +4,11 @@ import { ROUTES, parseShiftCloseRoute, shiftCloseRoute } from '../../nav-intent/
 import type { RouteNavigate } from '../../nav-intent/useRoutePath.js';
 import { useQueryClient } from '@tanstack/react-query';
 import { formatShortDay } from '../../utils/format.js';
-import { CloudShiftService, type CancelledShiftSetupSnapshot } from '../../services/cloud.js';
+import {
+  CloudShiftService,
+  type CancelledShiftSetupSnapshot,
+  type ShiftPlanWithAssignments,
+} from '../../services/cloud.js';
 import { ShiftSummaryView } from './ShiftSummaryView.js';
 import { HandoverDrawer } from './HandoverDrawer.js';
 import { EditShiftSetupDrawer } from './EditShiftSetupDrawer.js';
@@ -14,6 +18,8 @@ import { ShiftHistoryTab } from './ShiftHistoryTab.js';
 import { CloseShiftPage } from './CloseShiftPage.js';
 import { ShiftCloseSuccess } from './ShiftCloseSuccess.js';
 import { BusinessDayTab } from './BusinessDayTab.js';
+import { ShiftPlanningTab } from './ShiftPlanningTab.js';
+import { UpNextPlanStrip } from './UpNextPlanStrip.js';
 import { seedStaffAssignments } from './seedStaffAssignments.js';
 import { buildOpenShiftAssignments, clearDuFromSetup } from './openShiftAssignments.js';
 import { OpenShiftForm } from './OpenShiftForm.js';
@@ -49,6 +55,8 @@ import {
   useInventoryStatus,
   useInvalidateOperational,
   useDailyDssrPreview,
+  useUpNextShiftPlans,
+  useUpdateShiftPlanMutation,
   queryKeys,
 } from '../../query/hooks.js';
 import type { PendingTankDipWorkflow } from '../../query/stockCountMutation.js';
@@ -162,6 +170,11 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   );
   const canWorkLiveShift = can(principalFor(userRole), 'shifts.viewLive');
   const statusQ = useShiftStatus(stationId, { refetchOnWindowFocus: false });
+  const upNextQ = useUpNextShiftPlans(stationId, {
+    enabled: !!stationId && canWorkLiveShift,
+  });
+  const skipPlanMutation = useUpdateShiftPlanMutation();
+  const [skippingPlanId, setSkippingPlanId] = useState<string | null>(null);
   // Idle Live shift: today so far, from the Business Day's DSR (the Dashboard
   // and Business days read the same cached preview).
   const todayQ = useDailyDssrPreview(stationId, currentBusinessDate, {
@@ -183,9 +196,9 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   const [selectedShiftId, setSelectedShiftId] = useState<string | null>(null);
 
   // Shift Tab Sub-Navigation
-  const [selectedSubTab, setSelectedSubTab] = useState<'today' | 'business-day' | 'history'>(
-    canWorkLiveShift ? 'today' : 'business-day',
-  );
+  const [selectedSubTab, setSelectedSubTab] = useState<
+    'today' | 'business-day' | 'history' | 'planning'
+  >(canWorkLiveShift ? 'today' : 'business-day');
   const [selectedBusinessDayDate, setSelectedBusinessDayDate] = useState<string | null>(null);
   // Deep link from the top-bar business-day pill. Derived rather than synced by
   // an effect; this consumer had no re-fire guard at all and relied purely on
@@ -208,7 +221,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
           ? 'today'
           : selectedSubTab;
   const requestedBusinessDayDate = intentBusinessDay ?? selectedBusinessDayDate;
-  const setShiftSubTab = (tab: 'today' | 'business-day' | 'history') => {
+  const setShiftSubTab = (tab: 'today' | 'business-day' | 'history' | 'planning') => {
     clearNavIntent();
     setSelectedSubTab(tab);
   };
@@ -246,6 +259,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   // Guard so a background status refresh right after "Cancel & Re-open" does
   // not overwrite the pre-filled OpenShiftForm state (#841).
   const [prefillFromCancel, setPrefillFromCancel] = useState(false);
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [editSetupOpen, setEditSetupOpen] = useState(false);
   const [cancelShiftOpen, setCancelShiftOpen] = useState(false);
   const [openFormVisible, setOpenFormVisible] = useState(false);
@@ -257,6 +271,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
     setDateSyncBusinessDate(currentBusinessDate);
     setPreserveNextShiftDate(false);
     setPrefillFromCancel(false);
+    setSelectedPlanId(null);
     setEditSetupOpen(false);
     setCancelShiftOpen(false);
     setOpenFormVisible(false);
@@ -291,7 +306,10 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   const showOpenForm = (visible: boolean) => {
     openShiftKeys.current = null;
     setOpenRefusal(null);
-    if (!visible) setPrefillFromCancel(false);
+    if (!visible) {
+      setPrefillFromCancel(false);
+      setSelectedPlanId(null);
+    }
     setOpenFormVisible(visible);
   };
   // Handover Drawer states
@@ -302,6 +320,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
     setSelectedSubTab('today');
     setOpenFormVisible(false);
     setPrefillFromCancel(false);
+    setSelectedPlanId(null);
     setViewingShiftSummary(false);
     setHandoverDrawerOpen(false);
     setEditSetupOpen(false);
@@ -473,7 +492,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
       setPreserveNextShiftDate(false);
     }
 
-    if (!prefillFromCancel && !openFormVisible) {
+    if (!prefillFromCancel && selectedPlanId === null && !openFormVisible) {
       if (statusData.templates) {
         const templates: Array<{ id: string }> = statusData.templates;
         setSelectedTemplateId((prev: string) =>
@@ -505,6 +524,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
         stationId: selectedStation.id,
         shiftTemplateId: values.shiftTemplateId,
         businessDate: values.businessDate,
+        ...(selectedPlanId ? { planId: selectedPlanId } : {}),
         ...buildOpenShiftAssignments(
           staffAssignments.filter(
             (a) => !busyResources?.duIds[a.duId] && !busyResources?.attendantIds[a.userId],
@@ -673,6 +693,9 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   const lastShiftSummary = data?.lastShiftSummary ?? null;
   const isZeroState = activeShift?.isZeroState === true;
   const principal = principalFor(userRole);
+  const canPlanShifts = can(principal, 'shifts.plan');
+  const canOpenShifts = can(principal, 'shifts.open');
+  const canViewPlanning = can(principal, 'pages.shifts');
   const canEditSetup = activeShift
     ? isZeroState
       ? canAny(principal, ['shifts.open', 'shifts.editActive'])
@@ -682,6 +705,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
 
   const handleReopenWithSnapshot = (snapshot: CancelledShiftSetupSnapshot) => {
     setPrefillFromCancel(true);
+    setSelectedPlanId(null);
     openShiftKeys.current = null;
     setOpenRefusal(null);
     setSelectedTemplateId(snapshot.shiftTemplateId);
@@ -985,31 +1009,98 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
     );
   }
 
-  const primary = openFormVisible
-    ? null
-    : activeShift
-      ? mayClose
-        ? {
-            label:
-              shiftScreenState === 'closing'
-                ? 'Continue close'
-                : activeShifts.length > 1
-                  ? `Close ${activeShift.templateName}`
-                  : 'Close shift',
-            icon: 'lock' as const,
-            onClick: startClose,
-          }
-        : null
-      : data && can(principal, 'shifts.open')
-        ? {
-            label: 'Open shift',
-            icon: 'play' as const,
-            onClick: () => {
-              setShiftSubTab('today');
-              showOpenForm(true);
-            },
-          }
-        : null;
+  const handleOpenFromPlan = (plan: ShiftPlanWithAssignments) => {
+    setPrefillFromCancel(false);
+    setSelectedPlanId(plan.id);
+    openShiftKeys.current = null;
+    setOpenRefusal(null);
+    setSelectedTemplateId(plan.shiftTemplateId);
+    setBusinessDate(plan.businessDate);
+    setPreserveNextShiftDate(true);
+
+    const assignByDu = new Map(plan.assignments.map((a) => [a.duId, a]));
+    const dispensersList = (data?.dispensers ?? []) as Array<{ id: string }>;
+    const mergedAssignments = dispensersList.map((du) => {
+      const planned = assignByDu.get(du.id);
+      return {
+        duId: du.id,
+        userId: planned?.userId ?? '',
+        openingFloat: 0,
+      };
+    });
+    for (const planned of plan.assignments) {
+      if (!mergedAssignments.some((a) => a.duId === planned.duId)) {
+        mergedAssignments.push({
+          duId: planned.duId,
+          userId: planned.userId,
+          openingFloat: 0,
+        });
+      }
+    }
+    setStaffAssignments(mergedAssignments);
+    setSkippedDuIds(
+      new Set(
+        dispensersList
+          .filter((du) => !assignByDu.has(du.id) && !busyResources?.duIds[du.id])
+          .map((du) => du.id),
+      ),
+    );
+    setTerminalAssignments(
+      plan.terminalLinks.map((link) => ({
+        terminalId: link.terminalId,
+        duId: link.duId ?? '',
+      })),
+    );
+
+    setShiftSubTab('today');
+    setOpenFormVisible(true);
+  };
+
+  const handleSkipUpNextPlan = async (plan: ShiftPlanWithAssignments) => {
+    setSkippingPlanId(plan.id);
+    try {
+      await skipPlanMutation.mutateAsync({
+        planId: plan.id,
+        body: { status: 'SKIPPED' },
+      });
+      toast.success('Shift plan skipped.');
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error && err.message ? err.message : 'Could not skip shift plan.',
+        { title: 'Skip failed' },
+      );
+    } finally {
+      setSkippingPlanId(null);
+    }
+  };
+
+  const primary =
+    openFormVisible || shiftSubTab === 'planning'
+      ? null
+      : activeShift
+        ? mayClose
+          ? {
+              label:
+                shiftScreenState === 'closing'
+                  ? 'Continue close'
+                  : activeShifts.length > 1
+                    ? `Close ${activeShift.templateName}`
+                    : 'Close shift',
+              icon: 'lock' as const,
+              onClick: startClose,
+            }
+          : null
+        : data && canOpenShifts
+          ? {
+              label: 'Open shift',
+              icon: 'play' as const,
+              onClick: () => {
+                setSelectedPlanId(null);
+                setShiftSubTab('today');
+                showOpenForm(true);
+              },
+            }
+          : null;
 
   const idleDispenserLabels = busyResources
     ? idleDispensers.map(
@@ -1018,11 +1109,12 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
     : [];
   const canOpenIdle =
     canWorkLiveShift &&
+    shiftSubTab !== 'planning' &&
     !openFormVisible &&
     !awaitingOpenedShift &&
     activeShifts.length > 0 &&
     idleDispenserLabels.length > 0 &&
-    can(principal, 'shifts.open');
+    canOpenShifts;
   const idleSummary =
     idleDispenserLabels.length <= 2
       ? `${idleDispenserLabels.join(', ')} idle`
@@ -1075,6 +1167,9 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
       dividerBefore: isMultiShift && canWorkLiveShift,
     },
     { id: 'history', label: 'History', concept: 'history' },
+    ...(canViewPlanning
+      ? [{ id: 'planning', label: 'Planning', concept: 'planning' as const }]
+      : []),
   ];
 
   const activeTabId =
@@ -1121,7 +1216,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
                 clearNavIntent();
                 selectShift(id.slice('shift:'.length));
               } else {
-                setShiftSubTab(id as 'today' | 'business-day' | 'history');
+                setShiftSubTab(id as 'today' | 'business-day' | 'history' | 'planning');
               }
             }}
             tabs={tabs}
@@ -1133,6 +1228,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
                   leftIcon={<Icon name="plus" size="xs" aria-hidden="true" />}
                   title={`${idleDispenserLabels.join(', ')} idle`}
                   onClick={() => {
+                    setSelectedPlanId(null);
                     setBusinessDate(currentBusinessDate);
                     setShiftSubTab('today');
                     showOpenForm(true);
@@ -1162,6 +1258,16 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
             />
           )}
           {shiftSubTab === 'history' && historyTab}
+          {shiftSubTab === 'planning' && (
+            <ShiftPlanningTab
+              stationId={selectedStation.id}
+              currentBusinessDate={currentBusinessDate}
+              dayStartsAt={stationClock.dayStartsAt}
+              canPlan={canPlanShifts}
+              canOpen={canOpenShifts}
+              onOpenFromPlan={handleOpenFromPlan}
+            />
+          )}
           {shiftSubTab === 'today' && (
             <DataSection
               title="shift status"
@@ -1170,6 +1276,17 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
               placeholderHeight={420}
               enabled
             >
+              {!openFormVisible && !awaitingOpenedShift && (
+                <UpNextPlanStrip
+                  plans={upNextQ.data?.plans}
+                  canOpen={canOpenShifts}
+                  canPlan={canPlanShifts}
+                  skippingPlanId={skippingPlanId}
+                  onOpenFromPlan={handleOpenFromPlan}
+                  onSkipPlan={(plan) => void handleSkipUpNextPlan(plan)}
+                  onViewRoster={() => setShiftSubTab('planning')}
+                />
+              )}
               {activeShift && !openFormVisible && !awaitingOpenedShift ? (
                 <LiveShiftView
                   shift={activeShift}

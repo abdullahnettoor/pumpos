@@ -29,9 +29,12 @@ import {
 } from '../services/cloud.js';
 import {
   resolveTankLevelSettings,
+  type CopyShiftPlansBody,
+  type CreateShiftPlanBody,
   type ProfitLossStatementReport,
   type RoleChangePreview,
   type TankLevelSettings,
+  type UpdateShiftPlanBody,
   type UserPermissionsView,
 } from '@pump/shared';
 import { patchQueryData } from './patches/applyPatch.js';
@@ -65,17 +68,22 @@ import type {
   RecordDensityReadingPayload,
 } from '@pump/shared';
 import type {
+  ArchiveShiftPlanResponse,
   BusinessDayStatusResponse,
   CancelShiftPayload,
   CancelShiftResult,
+  CopyShiftPlansResponse,
   DailyCashBook,
   DashboardSummary,
   FuelPrice,
   FundingAccount,
   FinancialAccountRow,
+  ShiftPlanMutationResponse,
+  ShiftPlansListResponse,
   SupplierPaymentRow,
   UpdateOpenShiftSetupPayload,
   UpdateOpenShiftSetupResult,
+  UpNextShiftPlansResponse,
 } from '../services/cloud.js';
 import type {
   AccessDocument,
@@ -179,6 +187,11 @@ export const queryKeys = {
   // Both sit under the 'shift-summaries' prefix, so useInvalidateOperational refreshes them.
   shiftSummaryHistory: (stationId: string) => ['shift-summaries', 'history', stationId] as const,
   shiftSummary: (shiftId: string) => ['shift-summaries', 'one', shiftId] as const,
+  shiftPlansPrefix: () => ['shift-plans'] as const,
+  shiftPlans: (stationId: string, from: string, to: string) =>
+    ['shift-plans', stationId, from, to] as const,
+  upNextShiftPlansPrefix: () => ['shift-plans-up-next'] as const,
+  upNextShiftPlans: (stationId: string) => ['shift-plans-up-next', stationId] as const,
   dashboardSummary: (stationId: string) => ['dashboard-summary', stationId] as const,
   shiftTransactions: (shiftId: string) => ['shift-transactions', shiftId] as const,
   merchandiseHandovers: (shiftId: string) => ['merchandise-handovers', shiftId] as const,
@@ -1279,6 +1292,42 @@ export function useShiftSummaries(stationId: string | null | undefined, options?
   return useQuery({
     queryKey: queryKeys.shiftSummaries(stationId ?? ''),
     queryFn: () => shiftService.getShiftSummaries(stationId!),
+    enabled: !!stationId,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+/**
+ * Planned shifts for a station across `[from, to]`. Operational tier and never
+ * persisted so edits, skips, and opens reflect promptly across devices.
+ */
+export function useShiftPlans(
+  stationId: string | null | undefined,
+  from: string,
+  to: string,
+  options?: Options<ShiftPlansListResponse>,
+) {
+  return useQuery({
+    queryKey: queryKeys.shiftPlans(stationId ?? '', from, to),
+    queryFn: () => shiftService.getShiftPlans(stationId!, from, to),
+    enabled: !!stationId && !!from && !!to,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+/**
+ * Upcoming `PLANNED` shifts for the station's current Business Day (falling back
+ * to tomorrow if none remain today). Operational tier, never persisted.
+ */
+export function useUpNextShiftPlans(
+  stationId: string | null | undefined,
+  options?: Options<UpNextShiftPlansResponse>,
+) {
+  return useQuery({
+    queryKey: queryKeys.upNextShiftPlans(stationId ?? ''),
+    queryFn: () => shiftService.getUpNextShiftPlans(stationId!),
     enabled: !!stationId,
     ...TIER.operational,
     ...options,
@@ -2533,6 +2582,8 @@ export function useInvalidateOperational() {
       inv(['shift-status']),
       inv(['business-day-status']),
       inv(['shift-summaries']),
+      inv(queryKeys.shiftPlansPrefix()),
+      inv(queryKeys.upNextShiftPlansPrefix()),
       inv(['dashboard-summary']),
       inv(['business-day-list']),
       inv(['shift-transactions']),
@@ -2884,6 +2935,67 @@ export function useCancelShiftMutation(stationId: string | null | undefined) {
         );
       }
       void invalidate(stationId);
+    },
+  });
+}
+
+function invalidateShiftPlanQueries(qc: QueryClient): void {
+  void qc.invalidateQueries({ queryKey: queryKeys.shiftPlansPrefix() });
+  void qc.invalidateQueries({ queryKey: queryKeys.upNextShiftPlansPrefix() });
+}
+
+export function useCreateShiftPlanMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: {
+      body: CreateShiftPlanBody;
+      idempotencyKey?: string;
+    }): Promise<ShiftPlanMutationResponse> =>
+      shiftService.createShiftPlan(vars.body, { idempotencyKey: vars.idempotencyKey }),
+    // Synchronous on purpose (pump-data-caching rule 6).
+    onSuccess: () => {
+      invalidateShiftPlanQueries(qc);
+    },
+  });
+}
+
+export function useUpdateShiftPlanMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: {
+      planId: string;
+      body: UpdateShiftPlanBody;
+    }): Promise<ShiftPlanMutationResponse> => shiftService.updateShiftPlan(vars.planId, vars.body),
+    // Synchronous on purpose (pump-data-caching rule 6).
+    onSuccess: () => {
+      invalidateShiftPlanQueries(qc);
+    },
+  });
+}
+
+export function useDeleteShiftPlanMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (planId: string): Promise<ArchiveShiftPlanResponse> =>
+      shiftService.deleteShiftPlan(planId),
+    // Synchronous on purpose (pump-data-caching rule 6).
+    onSuccess: () => {
+      invalidateShiftPlanQueries(qc);
+    },
+  });
+}
+
+export function useCopyShiftPlansMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: {
+      body: CopyShiftPlansBody;
+      idempotencyKey?: string;
+    }): Promise<CopyShiftPlansResponse> =>
+      shiftService.copyShiftPlans(vars.body, { idempotencyKey: vars.idempotencyKey }),
+    // Synchronous on purpose (pump-data-caching rule 6).
+    onSuccess: () => {
+      invalidateShiftPlanQueries(qc);
     },
   });
 }

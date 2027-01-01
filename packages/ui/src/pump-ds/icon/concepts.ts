@@ -36,6 +36,7 @@ export const CONCEPT_ICON = {
   'live-shift': 'pump',
   'business-days': 'calendar',
   history: 'clock',
+  planning: 'calendar-range',
 
   // Inventory
   tanks: 'tank',

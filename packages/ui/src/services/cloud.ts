@@ -91,6 +91,11 @@ import {
   type UserPermissionsView,
   type HeadNature,
   type TankRulesSettings,
+  type ShiftPlanStatus,
+  type ShiftPlanConflictWarning,
+  type CreateShiftPlanBody,
+  type UpdateShiftPlanBody,
+  type CopyShiftPlansBody,
 } from '@pump/shared';
 import { getAccessToken, refreshAccessToken } from './auth/tokenStore.js';
 
@@ -143,6 +148,76 @@ export interface UpdateOpenShiftSetupResult {
 }
 
 export type CancelShiftPayload = CancelShiftBody;
+
+export interface ShiftPlanAssignment {
+  duId: string;
+  duCode: string;
+  duName: string;
+  userId: string;
+  userName: string;
+}
+
+export interface ShiftPlanTerminalLink {
+  terminalId: string;
+  terminalLabel: string;
+  terminalCode: string | null;
+  duId: string | null;
+}
+
+export interface ShiftPlanWithAssignments {
+  id: string;
+  organizationId: string;
+  stationId: string;
+  businessDate: string; // YYYY-MM-DD
+  shiftTemplateId: string;
+  templateName: string;
+  startTime: string; // HH:MM
+  endTime: string; // HH:MM
+  status: ShiftPlanStatus;
+  openedShiftId: string | null;
+  notes: string | null;
+  createdBy: string;
+  updatedBy: string | null;
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  assignments: ShiftPlanAssignment[];
+  terminalLinks: ShiftPlanTerminalLink[];
+}
+
+export interface ShiftPlansListResponse {
+  plans: ShiftPlanWithAssignments[];
+  warnings: ShiftPlanConflictWarning[];
+}
+
+export interface UpNextShiftPlansResponse {
+  plans: ShiftPlanWithAssignments[];
+}
+
+export interface ShiftPlanMutationResponse {
+  plan: ShiftPlanWithAssignments;
+  warnings: ShiftPlanConflictWarning[];
+}
+
+export interface ArchiveShiftPlanResponse {
+  planId: string;
+  archivedAt: string;
+}
+
+export interface CopyShiftPlanNotice {
+  sourcePlanId: string;
+  targetDate: string;
+  templateName: string;
+  reason: 'SLOT_EXISTS' | 'TEMPLATE_INACTIVE' | 'NO_ACTIVE_ASSIGNMENTS';
+}
+
+export interface CopyShiftPlansResponse {
+  copiedCount: number;
+  skippedCount: number;
+  createdPlans: ShiftPlanWithAssignments[];
+  warnings: ShiftPlanConflictWarning[];
+  notices: CopyShiftPlanNotice[];
+}
 
 export interface CancelledShiftSetupSnapshot {
   shiftTemplateId: string;
@@ -1122,6 +1197,58 @@ export class CloudShiftService {
     return request<CancelShiftResult>(
       `/shifts/${encodeURIComponent(shiftId)}/cancel`,
       { method: 'POST', body: JSON.stringify(payload) },
+      { idempotencyKey: opts?.idempotencyKey },
+    );
+  }
+
+  async getShiftPlans(
+    stationId: string,
+    from: string,
+    to: string,
+  ): Promise<ShiftPlansListResponse> {
+    const query = new URLSearchParams({ stationId, from, to });
+    return request<ShiftPlansListResponse>(`/shifts/plans?${query.toString()}`);
+  }
+
+  async getUpNextShiftPlans(stationId: string): Promise<UpNextShiftPlansResponse> {
+    const query = new URLSearchParams({ stationId });
+    return request<UpNextShiftPlansResponse>(`/shifts/plans/up-next?${query.toString()}`);
+  }
+
+  async createShiftPlan(
+    body: CreateShiftPlanBody,
+    opts?: { idempotencyKey?: string },
+  ): Promise<ShiftPlanMutationResponse> {
+    return request<ShiftPlanMutationResponse>(
+      '/shifts/plans',
+      { method: 'POST', body: JSON.stringify(body) },
+      { idempotencyKey: opts?.idempotencyKey },
+    );
+  }
+
+  async updateShiftPlan(
+    planId: string,
+    body: UpdateShiftPlanBody,
+  ): Promise<ShiftPlanMutationResponse> {
+    return request<ShiftPlanMutationResponse>(`/shifts/plans/${encodeURIComponent(planId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  }
+
+  async deleteShiftPlan(planId: string): Promise<ArchiveShiftPlanResponse> {
+    return request<ArchiveShiftPlanResponse>(`/shifts/plans/${encodeURIComponent(planId)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async copyShiftPlans(
+    body: CopyShiftPlansBody,
+    opts?: { idempotencyKey?: string },
+  ): Promise<CopyShiftPlansResponse> {
+    return request<CopyShiftPlansResponse>(
+      '/shifts/plans/copy',
+      { method: 'POST', body: JSON.stringify(body) },
       { idempotencyKey: opts?.idempotencyKey },
     );
   }
