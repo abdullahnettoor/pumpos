@@ -27,6 +27,11 @@ const access: { data: unknown; isError: boolean; isFetching: boolean; refetch: (
   isFetching: false,
   refetch: accessRefetch,
 };
+const upcomingPlans: { data: unknown[]; isLoading: boolean; isError: boolean } = {
+  data: [],
+  isLoading: false,
+  isError: false,
+};
 const withHandover = (enabled: boolean) => ({
   plan: 'PRO',
   capabilities: {
@@ -63,6 +68,9 @@ vi.mock('@pump/ui', async (importOriginal) => {
 });
 
 vi.mock('../components/CashCountSheet.js', () => ({ CashCountSheet: () => null }));
+vi.mock('./home/useMyUpcomingPlans.js', () => ({
+  useMyUpcomingPlans: () => upcomingPlans,
+}));
 
 const { AttendantScreen } = await import('./AttendantScreen.js');
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
@@ -231,6 +239,9 @@ describe('AttendantScreen', () => {
     access.data = withHandover(true);
     access.isError = false;
     accessRefetch.mockClear();
+    upcomingPlans.data = [];
+    upcomingPlans.isLoading = false;
+    upcomingPlans.isError = false;
   });
   afterEach(cleanup);
 
@@ -600,6 +611,65 @@ describe('AttendantScreen', () => {
         const name = button.getAttribute('aria-label') ?? button.textContent ?? '';
         expect(name.trim()).not.toMatch(FORBIDDEN);
       }
+    });
+  });
+
+  describe('Your upcoming shifts card', () => {
+    const samplePlan = {
+      planId: 'plan-1',
+      stationId: 'station-1',
+      stationName: 'Highway Fuels',
+      stationCode: 'HF',
+      businessDate: '2026-10-10',
+      shiftTemplateId: 'tpl-1',
+      templateName: 'Morning 8h',
+      startTime: '06:00:00',
+      endTime: '14:00:00',
+      dus: [{ duId: 'du-1', duCode: 'DU1', duName: 'Dispenser 1' }],
+    };
+
+    it('renders nothing when there are no upcoming plans (NoShiftState unchanged)', () => {
+      upcomingPlans.data = [];
+      renderScreen();
+      expect(screen.getByText('No shift assigned')).toBeDefined();
+      expect(screen.queryByRole('region', { name: 'Your upcoming shifts' })).toBeNull();
+    });
+
+    it('shows Your upcoming shifts below NoShiftState when plans exist', () => {
+      upcomingPlans.data = [samplePlan];
+      renderScreen();
+      expect(screen.getByText('No shift assigned')).toBeDefined();
+      const card = screen.getByRole('region', { name: 'Your upcoming shifts' });
+      expect(within(card).getByText('10 Oct 2026')).toBeDefined();
+      expect(within(card).getByText('Morning 8h')).toBeDefined();
+      expect(within(card).getByText('06:00–14:00')).toBeDefined();
+      expect(within(card).getByText('DU1')).toBeDefined();
+    });
+
+    it('shows Your upcoming shifts below RecordedState when handover is recorded', () => {
+      assignment.data = makeAssignment({ du: { handover: RECORDED_HANDOVER } });
+      upcomingPlans.data = [samplePlan];
+      renderScreen();
+      expect(screen.getByText('Handover recorded')).toBeDefined();
+      const card = screen.getByRole('region', { name: 'Your upcoming shifts' });
+      expect(within(card).getByText('Morning 8h')).toBeDefined();
+    });
+
+    it('shows Your upcoming shifts below HandoverNotOfferedState', () => {
+      access.data = withHandover(false);
+      upcomingPlans.data = [samplePlan];
+      renderScreen();
+      const card = screen.getByRole('region', { name: 'Your upcoming shifts' });
+      expect(within(card).getByText('Morning 8h')).toBeDefined();
+    });
+
+    it('fails gracefully without blocking NoShiftState when upcoming plans fail to load', () => {
+      upcomingPlans.data = [];
+      upcomingPlans.isError = true;
+      renderScreen();
+      expect(screen.getByText('No shift assigned')).toBeDefined();
+      const card = screen.getByRole('region', { name: 'Your upcoming shifts' });
+      expect(within(card).getByText('Could not load your upcoming shifts.')).toBeDefined();
     });
   });
 });
