@@ -1,4 +1,11 @@
-import { hasAtMostThreeDecimals, MAX_METER_READING, round2, roundQty } from '@pump/shared';
+import {
+  checkOpeningReadingBounds,
+  isUntouchedNozzleReading,
+  num,
+  openingReadingValueSchema,
+  round2,
+  roundQty,
+} from '@pump/shared';
 import { formatMoney, formatQuantity } from '../../utils/format.js';
 
 export interface DuActivitySummary {
@@ -286,19 +293,24 @@ export function editableFirstShiftReadings(
   );
 }
 
+function toReadingBoundsInput(reading: ShiftSetupNozzleReadingInput) {
+  return {
+    openingReading: num(reading.openingReading),
+    closingReading: num(reading.closingReading),
+    testingVolume: num(reading.testingVolume),
+  };
+}
+
 /** Whether a nozzle reading already carries a closing/testing entry or belongs to a handed-over DU. */
 export function isNozzleReadingTouched(
   reading: ShiftSetupNozzleReadingInput,
   handedOverDuIds: ReadonlySet<string>,
 ): boolean {
-  if (reading.duId && handedOverDuIds.has(reading.duId)) return true;
-  const opening = Number(reading.openingReading ?? 0);
-  const closing = Number(reading.closingReading ?? 0);
-  const testing = Number(reading.testingVolume ?? 0);
-  return closing !== opening || testing !== 0;
+  const hasHandover = Boolean(reading.duId && handedOverDuIds.has(reading.duId));
+  return !isUntouchedNozzleReading(toReadingBoundsInput(reading), hasHandover);
 }
 
-/** Validate a single edited opening reading draft against the server rules. */
+/** Validate a single edited opening reading draft against the shared server rules. */
 export function openingReadingEditError(
   reading: ShiftSetupNozzleReadingInput,
   rawDraft: string,
@@ -306,22 +318,18 @@ export function openingReadingEditError(
 ): string | null {
   const trimmed = rawDraft.trim();
   if (!trimmed) return 'Enter an opening reading.';
-  const value = Number(trimmed);
-  if (!Number.isFinite(value) || value < 0) return 'Enter a reading of 0 or more.';
-  if (value > MAX_METER_READING) return 'Reading exceeds the supported meter value.';
-  if (!hasAtMostThreeDecimals(value)) {
-    return 'Use at most 3 decimal places.';
+  const parsed = openingReadingValueSchema.safeParse(trimmed);
+  if (!parsed.success) {
+    return parsed.error.issues[0]?.message ?? 'Enter a valid opening reading.';
   }
-  if (isNozzleReadingTouched(reading, handedOverDuIds)) {
+  const hasHandover = Boolean(reading.duId && handedOverDuIds.has(reading.duId));
+  const bounds = checkOpeningReadingBounds(toReadingBoundsInput(reading), parsed.data, hasHandover);
+  if (!bounds.ok) {
     const unit = reading.unit || 'L';
-    const closing = Number(reading.closingReading ?? 0);
-    const testing = Number(reading.testingVolume ?? 0);
-    if (value > closing) {
-      return `Cannot exceed closing reading (${formatQuantity(closing, unit, { decimals: 3 })}).`;
+    if (bounds.reason === 'exceeds_closing') {
+      return `Cannot exceed closing reading (${formatQuantity(bounds.closingReading, unit, { decimals: 3 })}).`;
     }
-    if (roundQty(closing - value) < testing) {
-      return `Leaves less than testing volume (${formatQuantity(testing, unit, { decimals: 3 })}).`;
-    }
+    return `Leaves less than testing volume (${formatQuantity(bounds.testingVolume, unit, { decimals: 3 })}).`;
   }
   return null;
 }
@@ -337,10 +345,10 @@ export function changedOpeningReadings(
     if (!nozzleId) continue;
     const raw = drafts[nozzleId];
     if (raw === undefined) continue;
-    const parsed = Number(raw.trim());
-    if (!Number.isFinite(parsed)) continue;
-    const next = roundQty(parsed);
-    const current = roundQty(Number(r.openingReading ?? 0));
+    const parsed = openingReadingValueSchema.safeParse(raw.trim());
+    if (!parsed.success) continue;
+    const next = roundQty(parsed.data);
+    const current = roundQty(num(r.openingReading));
     if (next !== current) {
       changes.push({ nozzleId, openingReading: next });
     }

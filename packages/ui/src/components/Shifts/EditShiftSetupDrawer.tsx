@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { dispenserLabel, type BusyShiftOwner, type BusyShiftResources } from '@pump/shared';
+import { dispenserLabel, num, type BusyShiftOwner, type BusyShiftResources } from '@pump/shared';
 import { Drawer } from '../Drawer.js';
 import { Banner } from '../primitives/Banner.js';
 import { Field, NumberInput, Select, Textarea } from '../primitives/Field.js';
@@ -692,9 +692,9 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
                 const unitLabel = reading.unit || 'L';
                 const touched = isNozzleReadingTouched(reading, handedOverDuIds);
                 const hint = touched
-                  ? `Closing ${formatQuantity(Number(reading.closingReading ?? 0), unitLabel, { decimals: 3 })}${
-                      Number(reading.testingVolume ?? 0) > 0
-                        ? ` · Test ${formatQuantity(Number(reading.testingVolume), unitLabel, { decimals: 3 })}`
+                  ? `Closing ${formatQuantity(num(reading.closingReading), unitLabel, { decimals: 3 })}${
+                      num(reading.testingVolume) > 0
+                        ? ` · Test ${formatQuantity(num(reading.testingVolume), unitLabel, { decimals: 3 })}`
                         : ''
                     }`
                   : undefined;
