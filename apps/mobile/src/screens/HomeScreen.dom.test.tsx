@@ -33,6 +33,9 @@ const feed = vi.hoisted(() => ({
   alerts: [] as unknown[],
   previewError: false,
   assignment: null as unknown,
+  upcomingPlans: [] as unknown[],
+  upcomingPlansLoading: false,
+  upcomingPlansError: false,
 }));
 
 vi.mock('@pump/ui', async (importOriginal) => {
@@ -57,6 +60,13 @@ vi.mock('@pump/ui', async (importOriginal) => {
   };
 });
 vi.mock('../lib/alerts.js', () => ({ useMobileAlerts: () => feed.alerts }));
+vi.mock('./home/useMyUpcomingPlans.js', () => ({
+  useMyUpcomingPlans: () =>
+    q(feed.upcomingPlans, {
+      isLoading: feed.upcomingPlansLoading,
+      isError: feed.upcomingPlansError,
+    }),
+}));
 
 const { HomeScreen } = await import('./HomeScreen.js');
 const { NavProvider, useNav } = await import('../shell/nav.js');
@@ -258,6 +268,9 @@ beforeEach(() => {
     suppliers: [{ currentBalance: 1043200 }],
     alerts: [],
     previewError: false,
+    upcomingPlans: [],
+    upcomingPlansLoading: false,
+    upcomingPlansError: false,
   });
   window.history.replaceState(null, '', '/');
 });
@@ -705,5 +718,112 @@ describe('Home: Business Date', () => {
     renderHome();
     expect(screen.queryByText(/Could not load today/)).toBeNull();
     expect(screen.getByText('₹2,19,720', { selector: 'p' })).toBeTruthy();
+  });
+});
+
+const upcomingPlan = (idx: number, over: Record<string, unknown> = {}) => ({
+  planId: `plan-${idx}`,
+  stationId: 'st-1',
+  stationName: 'Highway Fuels',
+  stationCode: 'HF',
+  businessDate: `2026-10-${String(10 + idx).padStart(2, '0')}`,
+  shiftTemplateId: 'tpl-1',
+  templateName: 'Morning 8h',
+  startTime: '06:00:00',
+  endTime: '14:00:00',
+  dus: [
+    { duId: 'du-1', duCode: 'DU1', duName: 'Dispenser 1' },
+    { duId: 'du-2', duCode: 'DU2', duName: 'Dispenser 2' },
+  ],
+  ...over,
+});
+
+describe('Home: Your upcoming shifts card', () => {
+  it('renders nothing when there are no upcoming plans', () => {
+    feed.upcomingPlans = [];
+    renderHome();
+    expect(screen.queryByRole('region', { name: 'Your upcoming shifts' })).toBeNull();
+    expect(screen.queryByText(/Your upcoming shifts/i)).toBeNull();
+  });
+
+  it('renders nothing while loading', () => {
+    feed.upcomingPlans = [];
+    feed.upcomingPlansLoading = true;
+    renderHome();
+    expect(screen.queryByRole('region', { name: 'Your upcoming shifts' })).toBeNull();
+  });
+
+  it('fails gracefully on error without pretending "No shifts" or crashing Home', () => {
+    feed.upcomingPlans = [];
+    feed.upcomingPlansError = true;
+    renderHome();
+    const section = screen.getByRole('region', { name: 'Your upcoming shifts' });
+    expect(within(section).getByText('Could not load your upcoming shifts.')).toBeTruthy();
+    expect(within(section).queryByText(/no shifts/i)).toBeNull();
+    expect(screen.getByText(/^Sales ·/)).toBeTruthy();
+  });
+
+  it('renders single-station duties with formatted date, template window, and DUs, omitting station name', () => {
+    feed.upcomingPlans = [
+      upcomingPlan(0, { templateName: 'Morning 8h', startTime: '06:00:00', endTime: '14:00:00' }),
+      upcomingPlan(1, {
+        templateName: 'Evening 8h',
+        startTime: '14:00',
+        endTime: '22:00',
+        dus: [{ duId: 'du-3', duCode: 'DU3', duName: 'Dispenser 3' }],
+      }),
+    ];
+    renderHome();
+    const section = screen.getByRole('region', { name: 'Your upcoming shifts' });
+    expect(within(section).getByText('Your upcoming shifts')).toBeTruthy();
+    expect(within(section).getByText('10 Oct 2026')).toBeTruthy();
+    expect(within(section).getByText('Morning 8h')).toBeTruthy();
+    expect(within(section).getByText('06:00–14:00')).toBeTruthy();
+    expect(within(section).getByText('DU1, DU2')).toBeTruthy();
+    expect(within(section).getByText('11 Oct 2026')).toBeTruthy();
+    expect(within(section).getByText('Evening 8h')).toBeTruthy();
+    expect(within(section).getByText('14:00–22:00')).toBeTruthy();
+    expect(within(section).getByText('DU3')).toBeTruthy();
+    expect(within(section).queryByText('Highway Fuels')).toBeNull();
+  });
+
+  it('caps display at 5 duties and shows station names when plans span multiple stations', () => {
+    feed.upcomingPlans = [
+      upcomingPlan(0, { stationId: 'st-1', stationName: 'Highway Fuels' }),
+      upcomingPlan(1, { stationId: 'st-2', stationName: 'City Fuels' }),
+      upcomingPlan(2, { stationId: 'st-1', stationName: 'Highway Fuels' }),
+      upcomingPlan(3, { stationId: 'st-2', stationName: 'City Fuels' }),
+      upcomingPlan(4, { stationId: 'st-1', stationName: 'Highway Fuels' }),
+      upcomingPlan(5, {
+        stationId: 'st-2',
+        stationName: 'City Fuels',
+        templateName: 'Sixth Shift',
+      }),
+    ];
+    renderHome();
+    const section = screen.getByRole('region', { name: 'Your upcoming shifts' });
+    const rows = within(section).getAllByRole('listitem');
+    expect(rows).toHaveLength(5);
+    expect(within(section).queryByText('15 Oct 2026')).toBeNull();
+    expect(within(section).queryByText('Sixth Shift')).toBeNull();
+    expect(within(section).getAllByText('Highway Fuels')).toHaveLength(3);
+    expect(within(section).getAllByText('City Fuels')).toHaveLength(2);
+  });
+
+  it('does not render financial or other-staff fields', () => {
+    feed.upcomingPlans = [upcomingPlan(0)];
+    renderHome();
+    const section = screen.getByRole('region', { name: 'Your upcoming shifts' });
+    expect(section.textContent).not.toContain('₹');
+    expect(within(section).queryByText(/float|variance|salary|notes|attendant/i)).toBeNull();
+  });
+
+  it('keeps showing cached plans when a background refresh fails', () => {
+    feed.upcomingPlans = [upcomingPlan(0)];
+    feed.upcomingPlansError = true;
+    renderHome();
+    const section = screen.getByRole('region', { name: 'Your upcoming shifts' });
+    expect(within(section).queryByText(/Could not load/)).toBeNull();
+    expect(within(section).getByText('10 Oct 2026')).toBeTruthy();
   });
 });

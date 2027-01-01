@@ -13,6 +13,7 @@ import { LiveShiftStrip } from './home/LiveShiftStrip.js';
 import { MoneyPosition } from './home/MoneyPosition.js';
 import { SalesHeadline } from './home/SalesHeadline.js';
 import { TankGauges } from './home/TankGauges.js';
+import { UpcomingShiftsCard } from './home/UpcomingShiftsCard.js';
 import { useHomeData } from './home/useHomeData.js';
 import { TankDetailPage } from './tanks/TankDetailPage.js';
 
@@ -53,6 +54,7 @@ export const HomeScreen: React.FC<Props> = ({ station, role = null }) => {
       <HandoverCard />
       <DecantationCard station={station} />
       <LiveShiftStrip shift={m.live} openShiftCount={m.openShiftCount} loading={m.shiftLoading} />
+      <UpcomingShiftsCard />
 
       <SectionLabel right={m.comparison ? <ComparisonNote c={m.comparison} /> : undefined}>
         Sales · {m.dateLabel}
