@@ -21,6 +21,7 @@ import { DuStrip } from './attendant/DuStrip.js';
 import { HandoverNotOfferedState } from './attendant/HandoverNotOfferedState.js';
 import { NoShiftState } from './attendant/NoShiftState.js';
 import { RecordedState } from './attendant/RecordedState.js';
+import { UpcomingShiftsCard } from './home/UpcomingShiftsCard.js';
 import { buildRecap, type MerchandiseHandoverRecord } from '../lib/handover/recap.js';
 
 /**
@@ -163,7 +164,16 @@ export const AttendantScreen: React.FC<{
         edgeClass={scrollEdgeClass(scrolled)}
       />
       <main ref={setScroller} className="no-scrollbar flex-1 overflow-y-auto px-4 pt-4">
-        {isForm ? body : <div className="pb-8">{body}</div>}
+        {isForm ? (
+          body
+        ) : (
+          <div className="pb-8">
+            {body}
+            <div className="-mx-3 mt-2">
+              <UpcomingShiftsCard />
+            </div>
+          </div>
+        )}
       </main>
       <AccountSheet
         open={accountOpen}
