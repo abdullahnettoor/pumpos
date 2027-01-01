@@ -11,6 +11,7 @@ import {
   validationError,
 } from '../../../kernel/index.js';
 import type { EventPublisher, ExecutionContext, Result, UseCase } from '../../../kernel/index.js';
+import type { ShiftPlanRepository } from '../shift-plans/ports.js';
 import type {
   CancelShiftStateReader,
   Shift,
@@ -31,6 +32,7 @@ export interface CancelShiftCommand {
 export interface CancelShiftDeps extends ShiftWriteDeps {
   openShiftLocks: Pick<OpenShiftLockRepository, 'releaseForShift'>;
   cancelState: CancelShiftStateReader;
+  shiftPlans?: Pick<ShiftPlanRepository, 'reopenFromCancelledShift'>;
   events: EventPublisher;
 }
 
@@ -147,6 +149,14 @@ export class CancelShift implements UseCase<CancelShiftCommand, CancelShiftResul
     };
     await this.deps.shifts.save(cancelled);
     await this.deps.openShiftLocks.releaseForShift(ctx.organizationId, shift.stationId, shift.id);
+    if (this.deps.shiftPlans) {
+      await this.deps.shiftPlans.reopenFromCancelledShift(
+        ctx.organizationId,
+        shift.id,
+        ctx.actorId ?? 'system',
+        nowIso,
+      );
+    }
 
     await this.deps.events.publish([
       eventFromContext(ctx, {

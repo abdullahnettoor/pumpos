@@ -329,4 +329,20 @@ describe('CancelShift', () => {
     expect(shifts.saved).toBeNull();
     expect(store.events).toHaveLength(0);
   });
+
+  it('reopens any linked shift plan when cancelling a shift', async () => {
+    const reopened: { orgId: string; shiftId: string; updatedBy: string }[] = [];
+    const { deps } = makeDeps();
+    const result = await new CancelShift({
+      ...deps,
+      shiftPlans: {
+        reopenFromCancelledShift: async (orgId, shiftId, updatedBy) => {
+          reopened.push({ orgId, shiftId, updatedBy });
+        },
+      },
+    }).execute({ shiftId: 'shift-1', reason: 'Opened wrong template' }, context);
+
+    expect(result.success).toBe(true);
+    expect(reopened).toEqual([{ orgId: 'org-1', shiftId: 'shift-1', updatedBy: 'mgr-1' }]);
+  });
 });

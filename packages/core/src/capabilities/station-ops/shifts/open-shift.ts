@@ -2,9 +2,11 @@ import { z } from 'zod';
 import { isValidBusinessDate, resolveBusinessDate } from '@pump/shared';
 import {
   BusinessEvents,
+  conflictError,
   err,
   eventFromContext,
   invariantViolation,
+  notFoundError,
   ok,
   validationError,
   requireTenantReference,
@@ -18,6 +20,7 @@ import type {
   TenantReferenceReader,
 } from '../../../kernel/index.js';
 import type { BusinessDay, BusinessDayWriteRepository } from '../business-days/index.js';
+import type { ShiftPlanRepository } from '../shift-plans/ports.js';
 import type { NozzleRepository } from '../../station-setup/nozzles/index.js';
 import type { FuelPriceRepository } from '../../station-setup/pricing/index.js';
 import type {
@@ -44,6 +47,8 @@ export interface OpenShiftCommand {
   /** In-service dispensers explicitly turned off for this shift (#848). */
   skippedDuIds?: string[];
   terminalLinks?: TerminalLinkInput[];
+  /** Optional originating shift plan id (#902). */
+  planId?: string;
   initialReadings?: { nozzleId: string; openingReading: number }[];
 }
 
@@ -67,6 +72,7 @@ const schema = z.object({
   terminalLinks: z
     .array(z.object({ terminalId: z.string().min(1), duId: z.string().nullish() }))
     .optional(),
+  planId: z.string().uuid('planId must be a valid UUID').optional(),
   initialReadings: z
     .array(z.object({ nozzleId: z.string().min(1), openingReading: z.coerce.number().min(0) }))
     .optional(),
@@ -116,6 +122,7 @@ export interface OpenShiftDeps {
   dispensers: InServiceDispenserReader;
   staff: StaffDirectory;
   fuels: FuelNameReader;
+  shiftPlans?: Pick<ShiftPlanRepository, 'findById' | 'markOpened'>;
   events: EventPublisher;
 }
 
@@ -171,6 +178,24 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
     }
 
     await this.deps.businessDays.lockStation(ctx.organizationId, cmd.stationId);
+    if (cmd.planId) {
+      if (!this.deps.shiftPlans) {
+        return err(invariantViolation('Shift plan repository is not configured'));
+      }
+      const plan = await this.deps.shiftPlans.findById(ctx.organizationId, cmd.planId);
+      if (!plan || plan.stationId !== cmd.stationId) {
+        return err(notFoundError('ShiftPlan', cmd.planId));
+      }
+      if (plan.archivedAt !== null || plan.status !== 'PLANNED') {
+        return err(
+          conflictError('Shift plan is no longer available to open', {
+            planId: plan.id,
+            status: plan.status,
+            archived: plan.archivedAt !== null,
+          }),
+        );
+      }
+    }
     const existingLocks = await this.deps.openShiftLocks.listByStation(
       ctx.organizationId,
       cmd.stationId,
@@ -405,6 +430,15 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
       updatedAt: nowIso,
     };
     await this.deps.shifts.save(shift);
+    if (cmd.planId && this.deps.shiftPlans) {
+      await this.deps.shiftPlans.markOpened(
+        ctx.organizationId,
+        cmd.planId,
+        shift.id,
+        ctx.actorId ?? 'system',
+        nowIso,
+      );
+    }
     await this.deps.openShiftLocks.acquire(shift.id, ctx.organizationId, cmd.stationId, resources);
 
     if (cmd.staffAssignments && cmd.staffAssignments.length > 0) {
@@ -436,6 +470,7 @@ export class OpenShift implements UseCase<OpenShiftCommand, OpenShiftResult> {
             openingFloat: a.openingFloat,
           })),
           skippedDuIds,
+          ...(cmd.planId ? { planId: cmd.planId } : {}),
         },
         presentation: {
           templateId: 'shift-opened.v2',

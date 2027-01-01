@@ -87,6 +87,7 @@ const CATALOGUE = {
   'dashboard.yourShift': def('Dashboard', 'See the "Your shift" card', ['Staff']),
 
   // Shifts
+  'shifts.plan': def('Shifts', 'Plan and schedule shifts', OM, { requires: ['pages.shifts'] }),
   'shifts.open': def('Shifts', 'Open a shift', OMS, { requires: ['pages.shifts'] }),
   'shifts.editActive': def('Shifts', 'Edit active shift setup', OM, { requires: ['pages.shifts'] }),
   'shifts.close': def('Shifts', 'Close a shift', OMS, { requires: ['pages.shifts'] }),

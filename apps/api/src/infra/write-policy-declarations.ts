@@ -29,6 +29,30 @@ export const WRITE_POLICY_DECLARATIONS: WritePolicyRegistry = declareWritePolici
     rationale: 'A new Shift is new work, not the completion of open work.',
   },
   {
+    operation: 'POST /shifts/plans',
+    restricted: 'BLOCKED',
+    rationale:
+      'Planning future shifts is scheduling work, not finishing an open Shift or Business Day.',
+  },
+  {
+    operation: 'PATCH /shifts/plans/:planId',
+    restricted: 'BLOCKED',
+    rationale:
+      'Editing future shift plans is scheduling work, not finishing an open Shift or Business Day.',
+  },
+  {
+    operation: 'DELETE /shifts/plans/:planId',
+    restricted: 'BLOCKED',
+    rationale:
+      'Archiving future shift plans is scheduling work, not finishing an open Shift or Business Day.',
+  },
+  {
+    operation: 'POST /shifts/plans/copy',
+    restricted: 'BLOCKED',
+    rationale:
+      'Copying shift plans creates future schedules rather than completing open station work.',
+  },
+  {
     operation: 'PATCH /shifts/:id/setup',
     restricted: 'FINISH_OPEN_WORK',
     rationale:
