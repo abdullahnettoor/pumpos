@@ -226,6 +226,41 @@ describe('TimelineCard', () => {
     expect(bar.className).not.toContain('border-brand');
   });
 
+  it('marks a late-opened morning shift past end using its Business Day window', () => {
+    vi.setSystemTime(new Date('2027-01-01T15:07:00Z')); // 8:37 pm IST
+    hooks.useDashboardSummary.mockReturnValue(
+      ok({
+        today: {
+          shifts: [
+            shift({
+              businessDate: '2027-01-01',
+              openedAt: '2027-01-01T11:27:00Z', // 4:57 pm IST
+            }),
+          ],
+        },
+      }),
+    );
+    hooks.useShiftStatus.mockReturnValue(
+      ok({
+        activeShifts: [
+          {
+            id: 's1',
+            businessDate: '2027-01-01',
+            openedAt: '2027-01-01T11:27:00Z',
+            scheduledStartTime: '06:00',
+            scheduledEndTime: '14:00',
+            staffAssignments: [{ id: 'a1', userId: 'u1', duId: 'd1' }],
+            handovers: [],
+          },
+        ],
+      }),
+    );
+    mount('Owner', '06:00', '2027-01-01');
+    const bar = screen.getByTestId('timeline-bar-running');
+    expect(bar.textContent).toMatch(/^Shift 1 · past end, 1 handover dueOpened /);
+    expect(bar.className).toContain('border-warning-fg');
+  });
+
   describe.each(['05:30', '00:00'])('night template with Day Start %s', (dayStart) => {
     const NIGHT = [
       { id: 'n1', name: 'Night', startTime: '22:00', endTime: '06:00', isActive: true },

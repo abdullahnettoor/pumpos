@@ -101,6 +101,23 @@ describe('nozzleGroups', () => {
     const [, du2] = nozzleGroups(shift(), { now: AFTER_END, timeZone: TZ });
     expect(du2.status).toBe('handover-due');
   });
+
+  it('reads a pending Drawer as Handover due immediately for a late-opened morning Shift', () => {
+    const [, du2] = nozzleGroups(
+      shift({
+        openedAt: '2027-01-01T11:27:00.000Z', // 4:57 pm IST
+        businessDate: '2027-01-01',
+        scheduledStartTime: '06:00',
+        scheduledEndTime: '14:00',
+      }),
+      {
+        now: Date.parse('2027-01-01T15:07:00.000Z'), // 8:37 pm IST
+        timeZone: TZ,
+        dayStartsAt: '06:00',
+      },
+    );
+    expect(du2.status).toBe('handover-due');
+  });
 });
 
 describe('nozzle order (#244, carried over from the readings grid)', () => {
@@ -384,5 +401,21 @@ describe('liveShiftState', () => {
     expect(liveShiftState({ openedAt: OPENED, scheduledEndTime: '22:00' }, AFTER_END, TZ)).toBe(
       'shift-past-end',
     );
+  });
+
+  it('is Past scheduled end immediately for a morning Shift opened after its end', () => {
+    expect(
+      liveShiftState(
+        {
+          openedAt: '2027-01-01T11:27:00.000Z', // 4:57 pm IST
+          businessDate: '2027-01-01',
+          scheduledStartTime: '06:00',
+          scheduledEndTime: '14:00',
+        },
+        Date.parse('2027-01-01T15:07:00.000Z'), // 8:37 pm IST
+        TZ,
+        '06:00',
+      ),
+    ).toBe('shift-past-end');
   });
 });

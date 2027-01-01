@@ -96,6 +96,21 @@ describe('deriveLiveShiftCards', () => {
     expect(after.dus.map((d) => d.status)).toEqual(['due', 'recorded', 'due']);
   });
 
+  it('marks a late-opened morning shift due using its Business Day window', () => {
+    const [card] = deriveLiveShiftCards(
+      status({
+        businessDate: '2027-01-01',
+        openedAt: '2027-01-01T11:27:00.000Z', // 4:57 pm IST
+        scheduledStartTime: '06:00',
+        scheduledEndTime: '14:00',
+      }),
+      at('2027-01-01T15:07:00.000Z'), // 8:37 pm IST
+      tz,
+      '06:00',
+    );
+    expect(card.dus.map((d) => d.status)).toEqual(['due', 'recorded', 'due']);
+  });
+
   it('carries the declared cash and the server variance on a recorded row', () => {
     const [card] = deriveLiveShiftCards(status(), at('2026-10-09T11:42:00Z'), tz);
     expect(card.dus[1]).toMatchObject({ attendant: 'Sajid P', declared: 21480, variance: 0 });

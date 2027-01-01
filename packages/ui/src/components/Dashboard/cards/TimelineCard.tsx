@@ -37,17 +37,26 @@ import { useTimelineCollapsed } from './timeline/useTimelineCollapsed.js';
 type Row = Record<string, any>;
 
 /** Drawers of the open shift whose handover is due (shared status). */
-function handoversDue(shift: Row | null | undefined, now: number, timeZone: string): number | null {
+function handoversDue(
+  shift: Row | null | undefined,
+  now: number,
+  timeZone: string,
+  dayStartsAt: string,
+  tpl?: TimelineTemplate,
+): number | null {
   if (!shift) return null;
   const statuses = deriveDuHandoverStatuses(
     {
       openedAt: String(shift.openedAt),
-      scheduledEndTime: shift.scheduledEndTime,
+      businessDate: shift.businessDate,
+      scheduledStartTime: shift.scheduledStartTime ?? tpl?.startTime,
+      scheduledEndTime: shift.scheduledEndTime ?? tpl?.endTime,
       staffAssignments: shift.staffAssignments ?? [],
       handovers: shift.handovers ?? [],
     },
     now,
     timeZone,
+    dayStartsAt,
   );
   return statuses.filter((x) => x === 'due').length;
 }
@@ -81,12 +90,23 @@ export const TimelineCard: React.FC = () => {
     const { from: dayStartAt } = businessDayWindow(businessDate, { timeZone, dayStartsAt });
     const carryOvers = active.flatMap((shift) => {
       const carry = deriveCarryOver({ active: shift, lastShift: null, businessDate, dayStartAt });
+      const tpl = tplById.get(shift.shiftTemplateId);
       return carry
         ? [
             {
               id: shift.id as string,
               carry,
-              late: isHandoverDue(String(carry.openedAt), now, shift.scheduledEndTime, timeZone),
+              late: isHandoverDue(
+                String(carry.openedAt),
+                now,
+                shift.scheduledEndTime ?? tpl?.endTime,
+                timeZone,
+                {
+                  scheduledStart: shift.scheduledStartTime ?? tpl?.startTime,
+                  businessDate: carry.businessDate,
+                  dayStartsAt,
+                },
+              ),
             },
           ]
         : [];
@@ -134,8 +154,13 @@ export const TimelineCard: React.FC = () => {
               now,
               running?.scheduledEndTime ?? tpl?.endTime,
               timeZone,
+              {
+                scheduledStart: running?.scheduledStartTime ?? tpl?.startTime,
+                businessDate: running?.businessDate ?? businessDate,
+                dayStartsAt,
+              },
             ),
-          handoversDue: handoversDue(running, now, timeZone),
+          handoversDue: handoversDue(running, now, timeZone, dayStartsAt, tpl),
         };
       });
     const segments = scheduleSegments(templateList, timeline, dayStartsAt);

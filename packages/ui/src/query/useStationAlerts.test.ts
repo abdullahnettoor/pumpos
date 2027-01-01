@@ -172,6 +172,23 @@ describe('deriveStationAlerts — shift to-dos', () => {
     expect(alert).toMatchObject({ severity: 'danger', title: '2 handovers overdue' });
   });
 
+  it('marks a late-opened morning shift overdue using its Business Day window', () => {
+    const [alert] = deriveStationAlerts([], [], {
+      now: Date.parse('2027-01-01T15:07:00.000Z'), // 8:37 pm IST
+      timeZone: TZ,
+      dayStartsAt: '06:00',
+      activeShifts: [
+        shift({
+          businessDate: '2027-01-01',
+          openedAt: '2027-01-01T11:27:00.000Z', // 4:57 pm IST
+          scheduledStartTime: '06:00',
+          scheduledEndTime: '14:00',
+        }),
+      ],
+    });
+    expect(alert).toMatchObject({ severity: 'danger', title: '2 handovers overdue' });
+  });
+
   it('links each concurrent Shift’s handover alert to that Shift', () => {
     const alerts = deriveStationAlerts([], [], {
       ...base,

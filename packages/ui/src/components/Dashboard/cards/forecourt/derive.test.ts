@@ -92,6 +92,27 @@ describe('deriveForecourt live', () => {
     expect(m.pastEnd).toBe(true);
     expect(m.dus.filter((d) => d.status === 'due')).toHaveLength(2);
   });
+
+  it('marks a late-opened morning shift past end and its open DUs due', () => {
+    const m = deriveForecourt({
+      ...base,
+      businessDate: '2027-01-01',
+      status: {
+        activeShifts: [
+          shift({
+            businessDate: '2027-01-01',
+            openedAt: '2027-01-01T11:27:00.000Z', // 4:57 pm IST
+            scheduledStartTime: '06:00',
+            scheduledEndTime: '14:00',
+          }),
+        ],
+      },
+      now: Date.parse('2027-01-01T15:07:00.000Z'), // 8:37 pm IST
+    });
+    if (m.kind !== 'live') throw new Error('expected live');
+    expect(m.pastEnd).toBe(true);
+    expect(m.dus.filter((d) => d.status === 'due')).toHaveLength(2);
+  });
 });
 
 describe('deriveForecourt idle', () => {

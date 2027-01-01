@@ -44,11 +44,17 @@ export * from './beforeClose.js';
 
 /** Live, or Past scheduled end once the template's end has passed. */
 export function liveShiftState(
-  shift: Pick<ShiftInput, 'openedAt' | 'scheduledEndTime'>,
+  shift: Pick<ShiftInput, 'openedAt' | 'scheduledStartTime' | 'scheduledEndTime' | 'businessDate'>,
   now: number,
   timeZone?: string,
+  dayStartsAt?: string,
 ): ShiftStatusState {
-  return timeZone && isHandoverDue(shift.openedAt, now, shift.scheduledEndTime, timeZone)
+  return timeZone &&
+    isHandoverDue(shift.openedAt, now, shift.scheduledEndTime, timeZone, {
+      scheduledStart: shift.scheduledStartTime,
+      businessDate: shift.businessDate,
+      dayStartsAt,
+    })
     ? 'shift-past-end'
     : 'shift-live';
 }
@@ -77,9 +83,14 @@ export function liveShiftFigures(input: {
   billed: BilledSaleInput[];
   now: number;
   timeZone?: string;
+  dayStartsAt?: string;
   formatMoney: (rupees: number) => string;
 }): LiveShiftFigures {
-  const groups = nozzleGroups(input.shift, { now: input.now, timeZone: input.timeZone });
+  const groups = nozzleGroups(input.shift, {
+    now: input.now,
+    timeZone: input.timeZone,
+    dayStartsAt: input.dayStartsAt,
+  });
   const fuel = fuelTotals(countedRows(groups));
   const drawers = drawerFigures(input.shift);
   const products = productSales({

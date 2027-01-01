@@ -37,6 +37,7 @@ export type AlertSeverity = 'danger' | 'warning' | 'info';
 export interface ShiftAlertInput {
   now: number;
   timeZone: string;
+  dayStartsAt?: string;
   /** The running Shifts from GET /shifts/status (full). */
   activeShifts?: readonly (HandoverShiftLike & {
     id: string;
@@ -125,11 +126,11 @@ const SEV_RANK: Record<AlertSeverity, number> = { danger: 0, warning: 1, info: 2
 /** To-dos for the running shift, the open-shift prompt and today's density. */
 export function deriveShiftAlerts(input: ShiftAlertInput): StationAlert[] {
   const list: StationAlert[] = [];
-  const { activeShifts = [], now, timeZone } = input;
+  const { activeShifts = [], now, timeZone, dayStartsAt } = input;
   const concurrent = activeShifts.length > 1;
 
   for (const shift of activeShifts) {
-    const statuses = deriveDuHandoverStatuses(shift, now, timeZone);
+    const statuses = deriveDuHandoverStatuses(shift, now, timeZone, dayStartsAt);
     const open = statuses.filter((s) => s !== 'recorded').length;
     if (open > 0) {
       const overdue = statuses.includes('due');

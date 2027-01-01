@@ -52,16 +52,28 @@ export function deriveLiveShiftCards(
   status: unknown,
   now: number,
   timeZone: string,
+  dayStartsAt?: string,
 ): LiveShiftCard[] {
-  return readOpenShifts(status).map((shift) => deriveLiveShiftCard(shift, now, timeZone));
+  return readOpenShifts(status).map((shift) =>
+    deriveLiveShiftCard(shift, now, timeZone, dayStartsAt),
+  );
 }
 
-function deriveLiveShiftCard(shift: Snapshot, now: number, timeZone: string): LiveShiftCard {
+function deriveLiveShiftCard(
+  shift: Snapshot,
+  now: number,
+  timeZone: string,
+  dayStartsAt?: string,
+): LiveShiftCard {
   const assignments = (shift.staffAssignments ?? []) as Snapshot[];
   const handovers = new Map(
     ((shift.handovers ?? []) as Snapshot[]).map((h) => [`${h.userId}:${h.duId}`, h]),
   );
-  const due = isHandoverDue(String(shift.openedAt), now, shift.scheduledEndTime, timeZone);
+  const due = isHandoverDue(String(shift.openedAt), now, shift.scheduledEndTime, timeZone, {
+    scheduledStart: shift.scheduledStartTime as string | null | undefined,
+    businessDate: shift.businessDate ? String(shift.businessDate) : null,
+    dayStartsAt,
+  });
 
   const dus = assignments.map((a, i): LiveDu => {
     const h = handovers.get(`${a.userId}:${a.duId}`);
