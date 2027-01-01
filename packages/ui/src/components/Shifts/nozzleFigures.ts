@@ -60,7 +60,7 @@ export interface NozzleGroup {
  */
 export function nozzleGroups(
   shift: ShiftInput,
-  opts: { now: number; timeZone?: string },
+  opts: { now: number; timeZone?: string; dayStartsAt?: string },
 ): NozzleGroup[] {
   const readings = [...(shift.nozzleReadings ?? [])].sort(
     compareByDispenserThenNozzle<NozzleReadingInput>(dispenserLabel, (r) => r.nozzleName),
@@ -71,7 +71,11 @@ export function nozzleGroups(
   const handovers = shift.handovers ?? [];
   const due =
     !!opts.timeZone &&
-    isHandoverDue(shift.openedAt, opts.now, shift.scheduledEndTime, opts.timeZone);
+    isHandoverDue(shift.openedAt, opts.now, shift.scheduledEndTime, opts.timeZone, {
+      scheduledStart: shift.scheduledStartTime,
+      businessDate: shift.businessDate,
+      dayStartsAt: opts.dayStartsAt,
+    });
 
   const toRow = (r: NozzleReadingInput, recorded: boolean): NozzleRow => {
     const opening = n(r.openingReading);

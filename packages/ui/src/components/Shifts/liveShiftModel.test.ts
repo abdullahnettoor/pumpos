@@ -385,4 +385,20 @@ describe('liveShiftState', () => {
       'shift-past-end',
     );
   });
+
+  it('is Past scheduled end immediately for a morning Shift opened after its end', () => {
+    expect(
+      liveShiftState(
+        {
+          openedAt: '2027-01-01T11:27:00.000Z', // 4:57 pm IST
+          businessDate: '2027-01-01',
+          scheduledStartTime: '06:00',
+          scheduledEndTime: '14:00',
+        },
+        Date.parse('2027-01-01T15:07:00.000Z'), // 8:37 pm IST
+        TZ,
+        '06:00',
+      ),
+    ).toBe('shift-past-end');
+  });
 });

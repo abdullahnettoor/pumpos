@@ -34,6 +34,7 @@ export const YourShiftCard: React.FC = () => {
         ? {
             now: now.getTime(),
             timeZone,
+            dayStartsAt,
             activeShifts: shiftQ.data.activeShifts,
             nextShift: nextShiftToOpen({
               now,

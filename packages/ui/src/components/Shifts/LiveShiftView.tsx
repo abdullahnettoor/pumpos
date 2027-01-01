@@ -34,6 +34,7 @@ export interface LiveShiftViewProps {
   shift: LiveShift;
   stationId: string | null;
   timeZone?: string;
+  dayStartsAt?: string;
   currentBusinessDate: string;
   /** Declared cash sales from the close-shift cash summary. */
   cashDeclared: number;
@@ -71,6 +72,7 @@ export const LiveShiftView: React.FC<LiveShiftViewProps> = ({
   shift,
   stationId,
   timeZone,
+  dayStartsAt,
   currentBusinessDate,
   cashDeclared,
   before,
@@ -111,9 +113,10 @@ export const LiveShiftView: React.FC<LiveShiftViewProps> = ({
         billed,
         now,
         timeZone,
+        dayStartsAt,
         formatMoney: wholeMoney,
       }),
-    [shift, cashDeclared, before, handoverSales, billed, now, timeZone],
+    [shift, cashDeclared, before, handoverSales, billed, now, timeZone, dayStartsAt],
   );
 
   const onAction = (action: CheckAction) => {
@@ -126,7 +129,7 @@ export const LiveShiftView: React.FC<LiveShiftViewProps> = ({
     <div className="flex flex-col gap-4">
       <LiveShiftBar
         templateName={shift.templateName}
-        state={liveShiftState(shift, now, timeZone)}
+        state={liveShiftState(shift, now, timeZone, dayStartsAt)}
         openedAt={shift.openedAt}
         openedByName={shift.openedByName}
         scheduledEndTime={shift.scheduledEndTime}

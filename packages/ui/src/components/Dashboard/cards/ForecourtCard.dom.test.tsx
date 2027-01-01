@@ -178,7 +178,7 @@ describe('ForecourtCard live', () => {
       }),
     );
     mount('Manager', vi.fn(), <ForecourtColumn />);
-    expect(screen.getByText(/Live 3h 12m · Shift 3 · 8 Oct/)).toBeTruthy();
+    expect(screen.getByText(/Past scheduled end · Shift 3 · 8 Oct/)).toBeTruthy();
     expect(screen.getByText('Shift 3 · 8 Oct · 3 DUs')).toBeTruthy();
   });
 

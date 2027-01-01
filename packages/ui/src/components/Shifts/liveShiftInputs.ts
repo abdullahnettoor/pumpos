@@ -56,6 +56,8 @@ export interface ReconDrawerInput {
 
 export interface ShiftInput {
   openedAt: string;
+  businessDate?: string | null;
+  scheduledStartTime?: string | null;
   scheduledEndTime?: string | null;
   nozzleReadings?: NozzleReadingInput[] | null;
   staffAssignments?: StaffAssignmentInput[] | null;

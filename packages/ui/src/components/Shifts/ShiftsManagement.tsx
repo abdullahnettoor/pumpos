@@ -892,7 +892,11 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
             onStepChange={flow.setStep}
             onBack={flow.leave}
             queries={[inventoryStatusQ, shiftTxQ, statusSectionQ]}
-            groups={nozzleGroups(activeShift, { now, timeZone: stationSettings.timezone })}
+            groups={nozzleGroups(activeShift, {
+              now,
+              timeZone: stationSettings.timezone,
+              dayStartsAt: stationSettings.business_day_starts_at,
+            })}
             readingErrors={f.readingErrors}
             tanks={inventoryStatusQ.data ?? []}
             drawerRows={f.drawerRows}
@@ -1029,7 +1033,12 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
     ? []
     : isMultiShift
       ? activeShifts.map((shift) => {
-          const state = liveShiftState(shift, now, stationSettings.timezone);
+          const state = liveShiftState(
+            shift,
+            now,
+            stationSettings.timezone,
+            stationSettings.business_day_starts_at,
+          );
           const duText =
             Array.isArray(shift.duCodes) && shift.duCodes.length > 0
               ? shift.duCodes.join(', ')
@@ -1166,6 +1175,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
                   shift={activeShift}
                   stationId={stationId}
                   timeZone={stationSettings.timezone}
+                  dayStartsAt={stationSettings.business_day_starts_at}
                   currentBusinessDate={currentBusinessDate}
                   cashDeclared={flow.figures.cashLines.cashDeclared}
                   before={beforeHandovers}

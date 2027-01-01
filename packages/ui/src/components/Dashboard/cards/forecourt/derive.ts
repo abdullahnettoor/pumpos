@@ -168,20 +168,27 @@ export function deriveForecourt(input: DeriveInput): ForecourtModel {
 }
 
 function deriveLiveShift(shift: Row, input: DeriveInput, last: LastClosed | null): LiveForecourt {
-  const { summary, templates, now, timeZone, businessDate } = input;
+  const { summary, templates, now, timeZone, dayStartsAt, businessDate } = input;
   const identity = summary?.activeShifts?.find((row: Row) => row.id === shift.id);
   const assignments = (shift.staffAssignments ?? []) as Row[];
   const handovers = (shift.handovers ?? []) as Row[];
   const readings = (shift.nozzleReadings ?? []) as Row[];
+  const tpl = (templates ?? []).find((t) => t.id === shift.shiftTemplateId);
+  const end = (shift.scheduledEndTime ?? tpl?.endTime) as string | null | undefined;
+  const start = (shift.scheduledStartTime ?? tpl?.startTime) as string | null | undefined;
+  const shiftBusinessDate = typeof shift.businessDate === 'string' ? shift.businessDate : null;
   const statuses = deriveDuHandoverStatuses(
     {
       openedAt: String(shift.openedAt),
+      businessDate: shiftBusinessDate,
+      scheduledStartTime: start,
       scheduledEndTime: shift.scheduledEndTime,
       staffAssignments: assignments,
       handovers,
     },
     now,
     timeZone,
+    dayStartsAt,
   );
   const dus = assignments.map((a, i): DuRow => {
     const h = handovers.find((x) => x.userId === a.userId && x.duId === a.duId);
@@ -207,9 +214,6 @@ function deriveLiveShift(shift: Row, input: DeriveInput, last: LastClosed | null
     ...dus.filter((d) => d.status === 'recorded'),
   ];
   const recon = (shift.reconciliation ?? {}) as Row;
-  const tpl = (templates ?? []).find((t) => t.id === shift.shiftTemplateId);
-  const end = (shift.scheduledEndTime ?? tpl?.endTime) as string | null | undefined;
-  const start = (shift.scheduledStartTime ?? tpl?.startTime) as string | null | undefined;
   const recorded = dus.length - sorted.filter((d) => d.status !== 'recorded').length;
   return {
     kind: 'live',
@@ -218,10 +222,14 @@ function deriveLiveShift(shift: Row, input: DeriveInput, last: LastClosed | null
     label: shiftDisplayLabel({ ...shift, shiftId: shift.id }),
     duCodes: identity?.duCodes ?? shift.duCodes ?? [],
     dateTag:
-      typeof shift.businessDate === 'string' && businessDate && shift.businessDate !== businessDate
-        ? formatDayMonth(shift.businessDate)
+      shiftBusinessDate && businessDate && shiftBusinessDate !== businessDate
+        ? formatDayMonth(shiftBusinessDate)
         : null,
-    pastEnd: isHandoverDue(String(shift.openedAt), now, shift.scheduledEndTime, timeZone),
+    pastEnd: isHandoverDue(String(shift.openedAt), now, shift.scheduledEndTime, timeZone, {
+      scheduledStart: start,
+      businessDate: shiftBusinessDate,
+      dayStartsAt,
+    }),
     elapsed: formatElapsed(String(shift.openedAt), now),
     window: start && end ? `${formatHHMM(start)} → ${formatHHMM(end)}` : null,
     endLabel: end ? formatHHMM(end) : null,

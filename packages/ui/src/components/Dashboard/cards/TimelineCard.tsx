@@ -37,17 +37,25 @@ import { useTimelineCollapsed } from './timeline/useTimelineCollapsed.js';
 type Row = Record<string, any>;
 
 /** Drawers of the open shift whose handover is due (shared status). */
-function handoversDue(shift: Row | null | undefined, now: number, timeZone: string): number | null {
+function handoversDue(
+  shift: Row | null | undefined,
+  now: number,
+  timeZone: string,
+  dayStartsAt: string,
+): number | null {
   if (!shift) return null;
   const statuses = deriveDuHandoverStatuses(
     {
       openedAt: String(shift.openedAt),
+      businessDate: shift.businessDate,
+      scheduledStartTime: shift.scheduledStartTime,
       scheduledEndTime: shift.scheduledEndTime,
       staffAssignments: shift.staffAssignments ?? [],
       handovers: shift.handovers ?? [],
     },
     now,
     timeZone,
+    dayStartsAt,
   );
   return statuses.filter((x) => x === 'due').length;
 }
@@ -86,7 +94,11 @@ export const TimelineCard: React.FC = () => {
             {
               id: shift.id as string,
               carry,
-              late: isHandoverDue(String(carry.openedAt), now, shift.scheduledEndTime, timeZone),
+              late: isHandoverDue(String(carry.openedAt), now, shift.scheduledEndTime, timeZone, {
+                scheduledStart: shift.scheduledStartTime,
+                businessDate: carry.businessDate,
+                dayStartsAt,
+              }),
             },
           ]
         : [];
@@ -134,8 +146,13 @@ export const TimelineCard: React.FC = () => {
               now,
               running?.scheduledEndTime ?? tpl?.endTime,
               timeZone,
+              {
+                scheduledStart: running?.scheduledStartTime ?? tpl?.startTime,
+                businessDate: running?.businessDate ?? businessDate,
+                dayStartsAt,
+              },
             ),
-          handoversDue: handoversDue(running, now, timeZone),
+          handoversDue: handoversDue(running, now, timeZone, dayStartsAt),
         };
       });
     const segments = scheduleSegments(templateList, timeline, dayStartsAt);
