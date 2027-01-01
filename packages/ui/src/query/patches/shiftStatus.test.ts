@@ -230,6 +230,7 @@ describe('withUpdatedOpenShiftSetup', () => {
           },
         ],
         reattributedCounts: { handovers: 0, sales: 0, customerTransactions: 0 },
+        updatedOpeningReadings: [],
       },
       { staffNames: new Map([['u-meena', 'Meena']]) },
     );
@@ -347,6 +348,7 @@ describe('withUpdatedOpenShiftSetup (#848)', () => {
         terminalLinks: [],
         recalculatedHandovers: [],
         reattributedCounts: { handovers: 0, sales: 0, customerTransactions: 0 },
+        updatedOpeningReadings: [],
       },
       { staffNames: new Map([['u-meena', 'Meena']]) },
     );
@@ -359,6 +361,46 @@ describe('withUpdatedOpenShiftSetup (#848)', () => {
       userId: 'u-meena',
       openingFloat: '500',
       userName: 'Meena',
+    });
+  });
+
+  it('patches updated first-shift opening readings and recalculated handover expectedSales', () => {
+    const before = cachedStatus();
+    const after = withUpdatedOpenShiftSetup(before, {
+      shiftId: 'shift-1',
+      isZeroState: false,
+      reason: 'Fixed decimals',
+      staffAssignments: [{ duId: 'du-1', userId: 'u-ravi', openingFloat: 2000 }],
+      terminalLinks: [],
+      recalculatedHandovers: [
+        {
+          id: 'h-2',
+          openingFloat: '2000',
+          expectedSales: '160007.8',
+          expectedCash: '18515.52',
+          varianceAmount: '-3.52',
+        },
+      ],
+      reattributedCounts: { handovers: 0, sales: 0, customerTransactions: 0 },
+      updatedOpeningReadings: [
+        {
+          id: 'nr-1',
+          nozzleId: 'nz-1',
+          openingReading: '755053.260',
+          closingReading: '755116.620',
+          volumeSold: '63.360',
+        },
+      ],
+    });
+    expect(after.activeShifts[0].nozzleReadings?.[0]).toMatchObject({
+      openingReading: '755053.260',
+      closingReading: '755116.620',
+      volumeSold: '63.360',
+    });
+    expect(after.activeShifts[0].handovers?.[0]).toMatchObject({
+      expectedSales: '160007.8',
+      expectedCash: '18515.52',
+      varianceAmount: '-3.52',
     });
   });
 });

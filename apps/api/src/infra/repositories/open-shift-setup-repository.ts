@@ -4,6 +4,7 @@ import type {
   OpenShiftSetupRepository,
   ReattributionCounts,
   ShiftSetupHandoverUpdate,
+  ShiftSetupOpeningReadingUpdate,
   ShiftSetupReattribution,
   ShiftSetupSnapshot,
 } from '@pump/core';
@@ -120,7 +121,31 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
           JOIN shifts sh ON sh.id = nr.shift_id AND sh.organization_id = ${organizationId} AND sh.station_id = ${stationId}
           JOIN nozzles nz ON nz.id = nr.nozzle_id AND nz.organization_id = ${organizationId} AND nz.station_id = ${stationId}
           WHERE nr.shift_id = ${shiftId}
-            AND (nr.closing_reading <> nr.opening_reading OR nr.testing_volume <> 0)), '[]'::jsonb) AS dirty_nozzle_reading_du_ids
+            AND (nr.closing_reading <> nr.opening_reading OR nr.testing_volume <> 0)), '[]'::jsonb) AS dirty_nozzle_reading_du_ids,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object(
+            'id', nr.id,
+            'nozzleId', nr.nozzle_id,
+            'duId', nz.du_id,
+            'nozzleName', nz.name,
+            'openingReading', nr.opening_reading::float8,
+            'closingReading', nr.closing_reading::float8,
+            'testingVolume', nr.testing_volume::float8,
+            'unitPrice', COALESCE(nr.unit_price, 0)::float8,
+            'hasPriorClosedShift', EXISTS (
+              SELECT 1
+              FROM nozzle_readings prev_nr
+              JOIN shifts prev_sh ON prev_sh.id = prev_nr.shift_id
+              WHERE prev_nr.nozzle_id = nr.nozzle_id
+                AND prev_sh.organization_id = ${organizationId}
+                AND prev_sh.station_id = ${stationId}
+                AND prev_sh.id <> ${shiftId}
+                AND prev_sh.status IN ('CLOSED', 'LOCKED')
+            )
+          ) ORDER BY nz.name, nr.id)
+          FROM nozzle_readings nr
+          JOIN shifts sh ON sh.id = nr.shift_id AND sh.organization_id = ${organizationId} AND sh.station_id = ${stationId}
+          JOIN nozzles nz ON nz.id = nr.nozzle_id AND nz.organization_id = ${organizationId} AND nz.station_id = ${stationId}
+          WHERE nr.shift_id = ${shiftId}), '[]'::jsonb) AS nozzle_readings
     `)) as unknown as [Record<string, any>];
 
     const salesCountsByAttendant = new Map<string, number>();
@@ -141,6 +166,7 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
       staffAssignments: (row.staff_assignments as ShiftSetupSnapshot['staffAssignments']) ?? [],
       terminalLinks: (row.terminal_links as ShiftSetupSnapshot['terminalLinks']) ?? [],
       handovers: (row.handovers as ShiftSetupSnapshot['handovers']) ?? [],
+      nozzleReadings: (row.nozzle_readings as ShiftSetupSnapshot['nozzleReadings']) ?? [],
       nonZeroTerminalEntries:
         (row.non_zero_terminal_entries as ShiftSetupSnapshot['nonZeroTerminalEntries']) ?? [],
       salesCountsByAttendant,
@@ -264,6 +290,7 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
         .update(schema.attendantHandovers)
         .set({
           openingFloat: u.openingFloat,
+          ...(u.expectedSales !== undefined ? { expectedSales: u.expectedSales } : {}),
           expectedCash: u.expectedCash,
           varianceAmount: u.varianceAmount,
         })
@@ -398,6 +425,56 @@ export class DrizzleOpenShiftSetupRepository implements OpenShiftSetupRepository
           sql`${schema.nozzleReadings.testingVolume} = 0`,
         ),
       );
+  }
+
+  async updateOpeningReadings(
+    organizationId: string,
+    stationId: string,
+    shiftId: string,
+    updates: ShiftSetupOpeningReadingUpdate[],
+    updatedAt: string,
+  ): Promise<void> {
+    if (updates.length === 0) return;
+    const owned = await this.verifyShiftOwned(organizationId, shiftId, stationId);
+    if (!owned) return;
+
+    const readingValues = sql.join(
+      updates.map(
+        (u) =>
+          sql`(${u.id}::uuid, ${u.nozzleId}::uuid, ${u.openingReading}::numeric, ${u.closingReading ?? null}::numeric, ${u.volumeSold}::numeric)`,
+      ),
+      sql`, `,
+    );
+    await this.db.execute(sql`
+      UPDATE nozzle_readings nr SET
+        opening_reading = v.opening_reading,
+        closing_reading = COALESCE(v.closing_reading, nr.closing_reading),
+        volume_sold = v.volume_sold
+      FROM (VALUES ${readingValues}) AS v(id, nozzle_id, opening_reading, closing_reading, volume_sold)
+      WHERE nr.id = v.id
+        AND nr.shift_id = ${shiftId}
+        AND nr.nozzle_id = v.nozzle_id
+        AND EXISTS (
+          SELECT 1 FROM shifts sh
+          WHERE sh.id = nr.shift_id
+            AND sh.organization_id = ${organizationId}
+            AND sh.station_id = ${stationId}
+        )
+    `);
+
+    const nozzleValues = sql.join(
+      updates.map((u) => sql`(${u.nozzleId}::uuid, ${u.openingReading}::numeric)`),
+      sql`, `,
+    );
+    await this.db.execute(sql`
+      UPDATE nozzles nz SET
+        current_reading = v.opening_reading,
+        updated_at = ${updatedAt}::timestamp
+      FROM (VALUES ${nozzleValues}) AS v(nozzle_id, opening_reading)
+      WHERE nz.id = v.nozzle_id
+        AND nz.organization_id = ${organizationId}
+        AND nz.station_id = ${stationId}
+    `);
   }
 
   private async verifyShiftOwned(

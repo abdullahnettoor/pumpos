@@ -604,7 +604,17 @@ shiftsRouter.get('/status', async (c) => {
             'nz', ${rowJsonNullable(schema.nozzles, 'nz')},
             'prod', ${rowJsonNullable(schema.products, 'prod')},
             'tnk', ${rowJsonNullable(schema.tanks, 'tnk')},
-            'du', ${rowJsonNullable(schema.dispenserUnits, 'du')}
+            'du', ${rowJsonNullable(schema.dispenserUnits, 'du')},
+            'hasPriorClosedShift', EXISTS (
+              SELECT 1
+              FROM nozzle_readings prev_nr
+              JOIN shifts prev_sh ON prev_sh.id = prev_nr.shift_id
+              WHERE prev_nr.nozzle_id = nr.nozzle_id
+                AND prev_sh.organization_id = ${orgId}
+                AND prev_sh.station_id = ${stationId}
+                AND prev_sh.id <> active.id
+                AND prev_sh.status IN ('CLOSED', 'LOCKED')
+            )
           ) ORDER BY nr.created_at, nr.id)
           FROM nozzle_readings nr
           LEFT JOIN nozzles nz ON nz.id = nr.nozzle_id
@@ -786,7 +796,7 @@ shiftsRouter.get('/status', async (c) => {
     }
 
     const nozzleReadings = nozzleReadingRows
-      .map(({ nr, nz, prod, tnk, du }) => ({
+      .map(({ nr, nz, prod, tnk, du, hasPriorClosedShift }) => ({
         ...nr,
         nozzleName: nz?.name ?? 'Unknown',
         productId: nz?.productId ?? null,
@@ -797,6 +807,7 @@ shiftsRouter.get('/status', async (c) => {
         duId: nz?.duId ?? null,
         duName: du?.name ?? 'Unknown',
         duCode: du?.code ?? 'Unknown',
+        hasPriorClosedShift: Boolean(hasPriorClosedShift),
       }))
       // Unsorted, this is raw Postgres row order — nondeterministic, so the
       // handover drawer could list the same nozzles differently on each open.

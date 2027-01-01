@@ -22,6 +22,7 @@ import {
   type UpdateOpenShiftSetupCommand,
   type ReattributionCounts,
   type ShiftSetupHandoverUpdate,
+  type ShiftSetupOpeningReadingUpdate,
   type ShiftSetupReattribution,
   type ShiftSetupSnapshot,
 } from './update-open-shift-setup.js';
@@ -146,6 +147,8 @@ class FakeSetupRepo implements OpenShiftSetupRepository {
   handoverUpdates: ShiftSetupHandoverUpdate[] = [];
   reattributionMoves: ShiftSetupReattribution[] = [];
   deletedReadingDus: string[][] = [];
+  openingReadingUpdates: ShiftSetupOpeningReadingUpdate[] = [];
+  openingReadingUpdatedAt: string | null = null;
 
   constructor(
     private readonly snapshot: ShiftSetupSnapshot,
@@ -212,6 +215,17 @@ class FakeSetupRepo implements OpenShiftSetupRepository {
   ): Promise<void> {
     this.deletedReadingDus.push(duIds);
   }
+
+  async updateOpeningReadings(
+    _orgId: string,
+    _stationId: string,
+    _shiftId: string,
+    updates: ShiftSetupOpeningReadingUpdate[],
+    updatedAt: string,
+  ): Promise<void> {
+    this.openingReadingUpdates.push(...updates);
+    this.openingReadingUpdatedAt = updatedAt;
+  }
 }
 
 function zeroStateSnapshot(overrides: Partial<ShiftSetupSnapshot> = {}): ShiftSetupSnapshot {
@@ -243,6 +257,7 @@ function zeroStateSnapshot(overrides: Partial<ShiftSetupSnapshot> = {}): ShiftSe
     ],
     terminalLinks: [{ id: 'tl-1', terminalId: 'term-1', duId: 'du-1' }],
     handovers: [],
+    nozzleReadings: [],
     nonZeroTerminalEntries: [],
     salesCountsByAttendant: new Map(),
     customerTxnCountsByUserDu: new Map(),
@@ -1170,6 +1185,521 @@ describe('UpdateOpenShiftSetup', () => {
         expect(res.error.code).toBe('CONFLICT');
         expect(res.error.message).toMatch(/credit\/OMC sales/i);
       }
+    });
+  });
+
+  describe('first-shift opening reading corrections', () => {
+    const firstShiftReadings = (
+      overrides: Partial<ShiftSetupSnapshot['nozzleReadings'][number]>[] = [],
+    ) => {
+      const defaults = [
+        {
+          id: 'nr-3',
+          nozzleId: 'n-3',
+          duId: 'du-2',
+          nozzleName: 'N3',
+          openingReading: 755053,
+          closingReading: 755116.62,
+          testingVolume: 10,
+          unitPrice: 102.47,
+          hasPriorClosedShift: false,
+        },
+        {
+          id: 'nr-4',
+          nozzleId: 'n-4',
+          duId: 'du-2',
+          nozzleName: 'N4',
+          openingReading: 919290,
+          closingReading: 919702.96,
+          testingVolume: 10,
+          unitPrice: 102.47,
+          hasPriorClosedShift: false,
+        },
+        {
+          id: 'nr-5',
+          nozzleId: 'n-5',
+          duId: 'du-2',
+          nozzleName: 'N5',
+          openingReading: 467627,
+          closingReading: 467933.09,
+          testingVolume: 10,
+          unitPrice: 113.86,
+          hasPriorClosedShift: false,
+        },
+        {
+          id: 'nr-6',
+          nozzleId: 'n-6',
+          duId: 'du-2',
+          nozzleName: 'N6',
+          openingReading: 1359975,
+          closingReading: 1360684.63,
+          testingVolume: 10,
+          unitPrice: 113.86,
+          hasPriorClosedShift: false,
+        },
+      ];
+      return defaults.map((row, idx) => ({ ...row, ...overrides[idx] }));
+    };
+
+    it('lets Staff fix untouched zero-state first-shift opening readings upward without a reason', async () => {
+      const snapshot = zeroStateSnapshot({
+        nozzleReadings: [
+          {
+            id: 'nr-1',
+            nozzleId: 'n-1',
+            duId: 'du-1',
+            nozzleName: 'N1',
+            openingReading: 755053,
+            closingReading: 755053,
+            testingVolume: 0,
+            unitPrice: 102.47,
+            hasPriorClosedShift: false,
+          },
+        ],
+      });
+      const { useCase, setup, store } = buildUseCase({ snapshot });
+      const res = await useCase.execute(
+        {
+          shiftId: 'sh-1',
+          openingReadings: [{ nozzleId: 'n-1', openingReading: 755053.26 }],
+        },
+        makeCtx('Staff'),
+      );
+
+      expect(res.success).toBe(true);
+      if (!res.success) return;
+      expect(setup.openingReadingUpdates).toEqual([
+        {
+          id: 'nr-1',
+          nozzleId: 'n-1',
+          openingReading: '755053.260',
+          closingReading: '755053.260',
+          volumeSold: '0',
+        },
+      ]);
+      expect(setup.openingReadingUpdatedAt).toBe(NOW.toISOString());
+      expect(res.data.updatedOpeningReadings).toEqual([
+        {
+          id: 'nr-1',
+          nozzleId: 'n-1',
+          openingReading: '755053.260',
+          closingReading: '755053.260',
+          volumeSold: '0',
+        },
+      ]);
+      expect(store.events).toHaveLength(1);
+      expect(
+        (store.events[0]?.metadata?.presentation as { values?: unknown } | undefined)?.values,
+      ).toEqual({ changeSummary: 'opening readings' });
+      expect(store.events[0]?.payload).toMatchObject({
+        before: { openingReadings: [{ nozzleId: 'n-1', openingReading: 755053 }] },
+        after: { openingReadings: [{ nozzleId: 'n-1', openingReading: 755053.26 }] },
+      });
+    });
+
+    it('recalculates handover expected sales, expected cash, and variance when editing active first-shift openings', async () => {
+      const snapshot = zeroStateSnapshot({
+        activity: {
+          handovers: 1,
+          sales: 0,
+          customerTransactions: 0,
+          ledgerEntries: 0,
+          stockMovements: 0,
+        },
+        staffAssignments: [
+          {
+            id: 'sa-2',
+            userId: 'u-2',
+            duId: 'du-2',
+            openingFloat: 2000,
+            duCode: 'DU-2',
+            duName: 'Dispenser 2',
+          },
+        ],
+        terminalLinks: [],
+        handovers: [
+          {
+            id: 'ho-1',
+            attendantId: 'u-2',
+            duId: 'du-2',
+            openingFloat: 2000,
+            expectedSales: 160158.43,
+            cardHandedOver: 43210.39,
+            upiHandedOver: 98281.89,
+            creditHandedOver: 0,
+            cashDrops: 2000,
+            drawerExpenseTotal: 0,
+            fuelOwnUseTotal: 0,
+            cashHandedOver: 18512,
+            expectedCash: 18666.15,
+            varianceAmount: -154.15,
+            omcCardSales: 0,
+            creditSales: 0,
+            merchandiseCash: 0,
+          },
+        ],
+        nozzleReadings: firstShiftReadings(),
+        dirtyNozzleReadingDuIds: new Set(['du-2']),
+      });
+      const { useCase, setup } = buildUseCase({ snapshot });
+      const res = await useCase.execute(
+        {
+          shiftId: 'sh-1',
+          reason: 'Entered integer openings without decimals on first shift',
+          openingReadings: [
+            { nozzleId: 'n-3', openingReading: 755053.26 },
+            { nozzleId: 'n-4', openingReading: 919290.01 },
+            { nozzleId: 'n-5', openingReading: 467627.63 },
+            { nozzleId: 'n-6', openingReading: 1359975.45 },
+          ],
+        },
+        makeCtx('Manager'),
+      );
+
+      expect(res.success).toBe(true);
+      if (!res.success) return;
+      expect(setup.openingReadingUpdates).toEqual([
+        { id: 'nr-3', nozzleId: 'n-3', openingReading: '755053.260', volumeSold: '63.360' },
+        { id: 'nr-4', nozzleId: 'n-4', openingReading: '919290.010', volumeSold: '412.950' },
+        { id: 'nr-5', nozzleId: 'n-5', openingReading: '467627.630', volumeSold: '305.460' },
+        { id: 'nr-6', nozzleId: 'n-6', openingReading: '1359975.450', volumeSold: '709.180' },
+      ]);
+      expect(setup.handoverUpdates).toEqual([
+        {
+          id: 'ho-1',
+          openingFloat: '2000',
+          expectedSales: '160007.8',
+          expectedCash: '18515.52',
+          varianceAmount: '-3.52',
+        },
+      ]);
+      expect(res.data.updatedOpeningReadings).toEqual([
+        {
+          id: 'nr-3',
+          nozzleId: 'n-3',
+          openingReading: '755053.260',
+          closingReading: '755116.620',
+          volumeSold: '63.360',
+        },
+        {
+          id: 'nr-4',
+          nozzleId: 'n-4',
+          openingReading: '919290.010',
+          closingReading: '919702.960',
+          volumeSold: '412.950',
+        },
+        {
+          id: 'nr-5',
+          nozzleId: 'n-5',
+          openingReading: '467627.630',
+          closingReading: '467933.090',
+          volumeSold: '305.460',
+        },
+        {
+          id: 'nr-6',
+          nozzleId: 'n-6',
+          openingReading: '1359975.450',
+          closingReading: '1360684.630',
+          volumeSold: '709.180',
+        },
+      ]);
+    });
+
+    it('refuses editing a nozzle that already has a prior closed or locked shift', async () => {
+      const snapshot = zeroStateSnapshot({
+        nozzleReadings: [
+          {
+            id: 'nr-1',
+            nozzleId: 'n-1',
+            duId: 'du-1',
+            nozzleName: 'N1',
+            openingReading: 1000,
+            closingReading: 1000,
+            testingVolume: 0,
+            unitPrice: 100,
+            hasPriorClosedShift: true,
+          },
+        ],
+      });
+      const { useCase, setup } = buildUseCase({ snapshot });
+      const res = await useCase.execute(
+        {
+          shiftId: 'sh-1',
+          openingReadings: [{ nozzleId: 'n-1', openingReading: 999.5 }],
+        },
+        makeCtx('Owner'),
+      );
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error.code).toBe('INVARIANT_VIOLATION');
+        expect(res.error.message).toMatch(/first shift/i);
+      }
+      expect(setup.openingReadingUpdates).toEqual([]);
+    });
+
+    it('ignores unchanged reading submissions for nozzles with a prior closed shift', async () => {
+      const snapshot = zeroStateSnapshot({
+        nozzleReadings: [
+          {
+            id: 'nr-1',
+            nozzleId: 'n-1',
+            duId: 'du-1',
+            nozzleName: 'N1',
+            openingReading: 1000,
+            closingReading: 1000,
+            testingVolume: 0,
+            unitPrice: 100,
+            hasPriorClosedShift: true,
+          },
+        ],
+      });
+      const { useCase, setup } = buildUseCase({ snapshot });
+      const res = await useCase.execute(
+        {
+          shiftId: 'sh-1',
+          openingReadings: [{ nozzleId: 'n-1', openingReading: 1000 }],
+        },
+        makeCtx('Manager'),
+      );
+      expect(res.success).toBe(true);
+      expect(setup.openingReadingUpdates).toEqual([]);
+    });
+
+    it('rejects opening reading above closing - testing when a handover is recorded', async () => {
+      const snapshot = zeroStateSnapshot({
+        activity: {
+          handovers: 1,
+          sales: 0,
+          customerTransactions: 0,
+          ledgerEntries: 0,
+          stockMovements: 0,
+        },
+        staffAssignments: [
+          {
+            id: 'sa-2',
+            userId: 'u-2',
+            duId: 'du-2',
+            openingFloat: 2000,
+            duCode: 'DU-2',
+            duName: 'Dispenser 2',
+          },
+        ],
+        handovers: [
+          {
+            id: 'ho-1',
+            attendantId: 'u-2',
+            duId: 'du-2',
+            openingFloat: 2000,
+            expectedSales: 5494.44,
+            cardHandedOver: 0,
+            upiHandedOver: 0,
+            creditHandedOver: 0,
+            cashDrops: 0,
+            drawerExpenseTotal: 0,
+            fuelOwnUseTotal: 0,
+            cashHandedOver: 7494.44,
+            expectedCash: 7494.44,
+            varianceAmount: 0,
+            omcCardSales: 0,
+            creditSales: 0,
+            merchandiseCash: 0,
+          },
+        ],
+        nozzleReadings: [firstShiftReadings()[0]!],
+      });
+      const { useCase } = buildUseCase({ snapshot });
+      const res = await useCase.execute(
+        {
+          shiftId: 'sh-1',
+          reason: 'Fix typo',
+          openingReadings: [{ nozzleId: 'n-3', openingReading: 755110 }],
+        },
+        makeCtx('Manager'),
+      );
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error.code).toBe('VALIDATION_ERROR');
+        expect(res.error.message).toMatch(/testing volume/i);
+      }
+    });
+
+    it('rejects duplicate nozzle ids, unknown nozzles, and nozzles on a deactivated DU', async () => {
+      const snapshot = zeroStateSnapshot({
+        terminalLinks: [],
+        nozzleReadings: [
+          {
+            id: 'nr-1',
+            nozzleId: 'n-1',
+            duId: 'du-1',
+            nozzleName: 'N1',
+            openingReading: 100,
+            closingReading: 100,
+            testingVolume: 0,
+            unitPrice: 100,
+            hasPriorClosedShift: false,
+          },
+          {
+            id: 'nr-2',
+            nozzleId: 'n-2',
+            duId: 'du-2',
+            nozzleName: 'N2',
+            openingReading: 200,
+            closingReading: 200,
+            testingVolume: 0,
+            unitPrice: 100,
+            hasPriorClosedShift: false,
+          },
+        ],
+      });
+      const { useCase } = buildUseCase({ snapshot });
+
+      const dup = await useCase.execute(
+        {
+          shiftId: 'sh-1',
+          openingReadings: [
+            { nozzleId: 'n-1', openingReading: 101 },
+            { nozzleId: 'n-1', openingReading: 102 },
+          ],
+        },
+        makeCtx('Manager'),
+      );
+      expect(dup.success).toBe(false);
+      if (!dup.success) expect(dup.error.code).toBe('VALIDATION_ERROR');
+
+      const unknown = await useCase.execute(
+        {
+          shiftId: 'sh-1',
+          openingReadings: [{ nozzleId: 'n-999', openingReading: 10 }],
+        },
+        makeCtx('Manager'),
+      );
+      expect(unknown.success).toBe(false);
+      if (!unknown.success) expect(unknown.error.code).toBe('VALIDATION_ERROR');
+
+      const deactivated = await useCase.execute(
+        {
+          shiftId: 'sh-1',
+          staffAssignments: [{ duId: 'du-1', userId: 'u-1', openingFloat: 2000 }],
+          openingReadings: [{ nozzleId: 'n-2', openingReading: 210 }],
+        },
+        makeCtx('Manager'),
+      );
+      expect(deactivated.success).toBe(false);
+      if (!deactivated.success) expect(deactivated.error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('recalculates handover using both edited opening float and edited opening reading in one save', async () => {
+      const snapshot = zeroStateSnapshot({
+        activity: {
+          handovers: 1,
+          sales: 0,
+          customerTransactions: 0,
+          ledgerEntries: 0,
+          stockMovements: 0,
+        },
+        staffAssignments: [
+          {
+            id: 'sa-2',
+            userId: 'u-2',
+            duId: 'du-2',
+            openingFloat: 2000,
+            duCode: 'DU-2',
+            duName: 'Dispenser 2',
+          },
+        ],
+        terminalLinks: [],
+        handovers: [
+          {
+            id: 'ho-1',
+            attendantId: 'u-2',
+            duId: 'du-2',
+            openingFloat: 2000,
+            expectedSales: 1000,
+            cardHandedOver: 0,
+            upiHandedOver: 0,
+            creditHandedOver: 0,
+            cashDrops: 0,
+            drawerExpenseTotal: 0,
+            fuelOwnUseTotal: 0,
+            cashHandedOver: 2500,
+            expectedCash: 3000,
+            varianceAmount: -500,
+            omcCardSales: 0,
+            creditSales: 0,
+            merchandiseCash: 0,
+          },
+        ],
+        nozzleReadings: [
+          {
+            id: 'nr-3',
+            nozzleId: 'n-3',
+            duId: 'du-2',
+            nozzleName: 'N3',
+            openingReading: 100,
+            closingReading: 110,
+            testingVolume: 0,
+            unitPrice: 100,
+            hasPriorClosedShift: false,
+          },
+        ],
+        dirtyNozzleReadingDuIds: new Set(['du-2']),
+      });
+      const { useCase, setup } = buildUseCase({ snapshot });
+      const res = await useCase.execute(
+        {
+          shiftId: 'sh-1',
+          reason: 'Fixed float and opening reading',
+          staffAssignments: [{ duId: 'du-2', userId: 'u-2', openingFloat: 1500 }],
+          openingReadings: [{ nozzleId: 'n-3', openingReading: 100.5 }],
+        },
+        makeCtx('Manager'),
+      );
+      expect(res.success).toBe(true);
+      // Net litres: 9.5 * 100 = 950; expectedCash = 1500 + 950 = 2450; variance = 2500 - 2450 = 50.
+      expect(setup.handoverUpdates).toEqual([
+        {
+          id: 'ho-1',
+          openingFloat: '1500',
+          expectedSales: '950',
+          expectedCash: '2450',
+          varianceAmount: '50',
+        },
+      ]);
+    });
+
+    it('rejects Staff and missing reason when editing opening readings on an active shift', async () => {
+      const snapshot = zeroStateSnapshot({
+        activity: {
+          handovers: 1,
+          sales: 0,
+          customerTransactions: 0,
+          ledgerEntries: 0,
+          stockMovements: 0,
+        },
+        nozzleReadings: [firstShiftReadings()[0]!],
+      });
+      const { useCase } = buildUseCase({ snapshot });
+
+      const staffAttempt = await useCase.execute(
+        {
+          shiftId: 'sh-1',
+          reason: 'Trying',
+          openingReadings: [{ nozzleId: 'n-3', openingReading: 755053.26 }],
+        },
+        makeCtx('Staff'),
+      );
+      expect(staffAttempt.success).toBe(false);
+      if (!staffAttempt.success) expect(staffAttempt.error.code).toBe('FORBIDDEN');
+
+      const noReason = await useCase.execute(
+        {
+          shiftId: 'sh-1',
+          openingReadings: [{ nozzleId: 'n-3', openingReading: 755053.26 }],
+        },
+        makeCtx('Manager'),
+      );
+      expect(noReason.success).toBe(false);
+      if (!noReason.success) expect(noReason.error.code).toBe('VALIDATION_ERROR');
     });
   });
 });

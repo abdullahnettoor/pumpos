@@ -2847,6 +2847,9 @@ export function useUpdateOpenShiftSetupMutation(stationId: string | null | undef
         patchQueryData<ShiftStatusSlice>(qc, queryKeys.shiftStatus(stationId, true), (status) =>
           withUpdatedShiftSetupResources(status, answer),
         );
+        if ((answer.updatedOpeningReadings?.length ?? 0) > 0) {
+          void qc.invalidateQueries({ queryKey: queryKeys.nozzles(stationId) });
+        }
       }
       void invalidate(stationId);
     },

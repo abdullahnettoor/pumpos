@@ -4,6 +4,8 @@ import {
   drawerProductCash,
   productCashDrawer,
   reconcileDrawer,
+  round2,
+  roundQty,
   updateOpenShiftSetupCommandSchema,
 } from '@pump/shared';
 import {
@@ -94,11 +96,34 @@ export interface ReattributionCounts {
   customerTransactions: number;
 }
 
+export interface ShiftSetupNozzleReadingRow {
+  id: string;
+  nozzleId: string;
+  duId: string;
+  nozzleName: string;
+  openingReading: number;
+  closingReading: number;
+  testingVolume: number;
+  unitPrice: number;
+  /** True when this nozzle has at least one reading in another CLOSED or LOCKED shift. */
+  hasPriorClosedShift: boolean;
+}
+
+export interface ShiftSetupOpeningReadingUpdate {
+  id: string;
+  nozzleId: string;
+  openingReading: string;
+  /** Set only for untouched zero-state readings so closing stays equal to opening. */
+  closingReading?: string;
+  volumeSold: string;
+}
+
 export interface ShiftSetupSnapshot {
   activity: ShiftActivityCounts;
   staffAssignments: ShiftSetupAssignmentRow[];
   terminalLinks: ShiftSetupTerminalLinkRow[];
   handovers: ShiftSetupHandoverRow[];
+  nozzleReadings: ShiftSetupNozzleReadingRow[];
   /** Rows in handover_terminal_entries for this shift with non-zero card or UPI amount. */
   nonZeroTerminalEntries: NonZeroTerminalEntryRow[];
   /** Count of sales rows grouped by attendantId for this shift. */
@@ -114,6 +139,7 @@ export interface ShiftSetupSnapshot {
 export interface ShiftSetupHandoverUpdate {
   id: string;
   openingFloat: string;
+  expectedSales?: string;
   expectedCash: string;
   varianceAmount: string;
 }
@@ -158,6 +184,13 @@ export interface OpenShiftSetupRepository {
     shiftId: string,
     duIds: string[],
   ): Promise<void>;
+  updateOpeningReadings(
+    organizationId: string,
+    stationId: string,
+    shiftId: string,
+    updates: ShiftSetupOpeningReadingUpdate[],
+    updatedAt: string,
+  ): Promise<void>;
 }
 
 export interface UpdateOpenShiftSetupCommand {
@@ -177,6 +210,11 @@ export interface UpdateOpenShiftSetupCommand {
   }>;
   /** Required true when reassigning an attendant on a DU that already has records. */
   reattributeRecords?: boolean;
+  /** First-shift opening reading corrections (no prior CLOSED/LOCKED shift for the nozzle). */
+  openingReadings?: Array<{
+    nozzleId: string;
+    openingReading: number;
+  }>;
 }
 
 export interface UpdateOpenShiftSetupDeps {
@@ -196,6 +234,15 @@ export interface UpdateOpenShiftSetupDeps {
 export interface ShiftSetupStateSnapshot {
   staffAssignments: Array<{ duId: string; userId: string; openingFloat: number }>;
   terminalLinks: Array<{ terminalId: string; duId: string | null }>;
+  openingReadings?: Array<{ nozzleId: string; openingReading: number }>;
+}
+
+export interface UpdatedOpeningReadingResult {
+  id: string;
+  nozzleId: string;
+  openingReading: string;
+  closingReading: string;
+  volumeSold: string;
 }
 
 export interface UpdateOpenShiftSetupResult {
@@ -206,6 +253,7 @@ export interface UpdateOpenShiftSetupResult {
   terminalLinks: ShiftSetupStateSnapshot['terminalLinks'];
   recalculatedHandovers: ShiftSetupHandoverUpdate[];
   reattributedCounts: ReattributionCounts;
+  updatedOpeningReadings: UpdatedOpeningReadingResult[];
 }
 
 /**
@@ -483,10 +531,187 @@ export class UpdateOpenShiftSetup implements UseCase<
       }
     }
 
-    // 4. Compute atomic handover recalculations for any DU whose opening float changed.
-    // Use post-edit DU ownership so simultaneous reassignment + float edit reflects
-    // the updated productCashDrawer assignment.
+    // 3b. Validate and stage first-shift opening reading corrections.
+    const deactivatedSet = new Set(deactivatedDuIds);
+    const openingReadingUpdates: ShiftSetupOpeningReadingUpdate[] = [];
+    const updatedOpeningReadings: UpdatedOpeningReadingResult[] = [];
+    const affectedOpeningDuIds = new Set<string>();
+    const nextOpeningByNozzle = new Map<string, number>();
+    const beforeOpeningReadings: Array<{ nozzleId: string; openingReading: number }> = [];
+    const afterOpeningReadings: Array<{ nozzleId: string; openingReading: number }> = [];
+    if (cmd.openingReadings !== undefined) {
+      const seenNozzles = new Set<string>();
+      const readingsByNozzle = new Map(snapshot.nozzleReadings.map((r) => [r.nozzleId, r]));
+      const handoverDuIds = new Set(snapshot.handovers.map((h) => h.duId));
+
+      for (const item of cmd.openingReadings) {
+        if (seenNozzles.has(item.nozzleId)) {
+          return err(
+            validationError('Duplicate nozzle IDs are not allowed in opening readings', {
+              nozzleId: item.nozzleId,
+            }),
+          );
+        }
+        seenNozzles.add(item.nozzleId);
+
+        const current = readingsByNozzle.get(item.nozzleId);
+        if (!current) {
+          return err(
+            validationError('Opening reading can only be edited for nozzles in this shift', {
+              nozzleId: item.nozzleId,
+            }),
+          );
+        }
+
+        const currentOpening = roundQty(current.openingReading);
+        const nextOpening = roundQty(item.openingReading);
+        if (nextOpening === currentOpening) continue;
+
+        if (current.hasPriorClosedShift) {
+          return err(
+            invariantViolation(
+              "Opening reading can only be edited on a nozzle's first shift. Later shifts carry forward the previous closing reading.",
+              { nozzleId: current.nozzleId, duId: current.duId },
+            ),
+          );
+        }
+        if (deactivatedSet.has(current.duId)) {
+          return err(
+            validationError('Cannot edit opening readings for a dispenser being turned off', {
+              nozzleId: current.nozzleId,
+              duId: current.duId,
+            }),
+          );
+        }
+
+        const untouched =
+          !handoverDuIds.has(current.duId) &&
+          current.closingReading === current.openingReading &&
+          current.testingVolume === 0;
+        const formattedOpening = nextOpening.toFixed(3);
+        let update: ShiftSetupOpeningReadingUpdate;
+        let resultRow: UpdatedOpeningReadingResult;
+        if (untouched) {
+          update = {
+            id: current.id,
+            nozzleId: current.nozzleId,
+            openingReading: formattedOpening,
+            closingReading: formattedOpening,
+            volumeSold: '0',
+          };
+          resultRow = {
+            id: current.id,
+            nozzleId: current.nozzleId,
+            openingReading: formattedOpening,
+            closingReading: formattedOpening,
+            volumeSold: '0',
+          };
+        } else {
+          if (nextOpening > current.closingReading) {
+            return err(
+              validationError('Opening reading cannot exceed closing reading', {
+                nozzleId: current.nozzleId,
+                openingReading: nextOpening,
+                closingReading: current.closingReading,
+              }),
+            );
+          }
+          const grossVolume = roundQty(current.closingReading - nextOpening);
+          if (grossVolume < current.testingVolume) {
+            return err(
+              validationError('Opening reading leaves gross volume below testing volume', {
+                nozzleId: current.nozzleId,
+                grossVolume,
+                testingVolume: current.testingVolume,
+              }),
+            );
+          }
+          const formattedVolume = grossVolume.toFixed(3);
+          update = {
+            id: current.id,
+            nozzleId: current.nozzleId,
+            openingReading: formattedOpening,
+            volumeSold: formattedVolume,
+          };
+          resultRow = {
+            id: current.id,
+            nozzleId: current.nozzleId,
+            openingReading: formattedOpening,
+            closingReading: roundQty(current.closingReading).toFixed(3),
+            volumeSold: formattedVolume,
+          };
+        }
+
+        openingReadingUpdates.push(update);
+        updatedOpeningReadings.push(resultRow);
+        affectedOpeningDuIds.add(current.duId);
+        nextOpeningByNozzle.set(current.nozzleId, nextOpening);
+        beforeOpeningReadings.push({ nozzleId: current.nozzleId, openingReading: currentOpening });
+        afterOpeningReadings.push({ nozzleId: current.nozzleId, openingReading: nextOpening });
+      }
+    }
+
+    // 4. Compute atomic handover recalculations for any DU whose opening float or
+    // first-shift opening reading changed. Use post-edit DU ownership so simultaneous
+    // reassignment + float edit reflects the updated productCashDrawer assignment.
     const handoverUpdates: ShiftSetupHandoverUpdate[] = [];
+    const nextAssignByDu = new Map(nextAssignments.map((a) => [a.duId, a]));
+    const handledHandoverIds = new Set<string>();
+    const recalculateHandover = (
+      handover: ShiftSetupHandoverRow,
+      nextUserId: string,
+      nextFloat: number,
+      openingChanged: boolean,
+    ) => {
+      if (handledHandoverIds.has(handover.id)) return;
+      handledHandoverIds.add(handover.id);
+
+      const postEditAttendantDus = nextAssignments
+        .filter((a) => a.userId === nextUserId)
+        .map((a) => {
+          const existing = currentByDu.get(a.duId);
+          return {
+            duId: a.duId,
+            duCode: existing?.duCode ?? null,
+            duName: existing?.duName ?? null,
+          };
+        });
+      const merchandiseCash = drawerProductCash({
+        assignments: postEditAttendantDus,
+        duId: handover.duId,
+        productCash: handover.merchandiseCash,
+      });
+      const expectedFuelSales = openingChanged
+        ? snapshot.nozzleReadings
+            .filter((r) => r.duId === handover.duId)
+            .reduce((sum, r) => {
+              const opening = nextOpeningByNozzle.get(r.nozzleId) ?? r.openingReading;
+              const grossVolume = roundQty(r.closingReading - opening);
+              return sum + (grossVolume - r.testingVolume) * r.unitPrice;
+            }, 0)
+        : handover.expectedSales;
+      const recon = reconcileDrawer({
+        openingFloat: nextFloat,
+        expectedFuelSales,
+        merchandiseCash,
+        cardHandedOver: handover.cardHandedOver,
+        upiHandedOver: handover.upiHandedOver,
+        creditSales: handover.creditSales,
+        omcCardSales: handover.omcCardSales,
+        cashHandedOver: handover.cashHandedOver,
+        cashDrops: handover.cashDrops,
+        drawerExpenses: handover.drawerExpenseTotal,
+        ownUse: handover.fuelOwnUseTotal,
+      });
+      handoverUpdates.push({
+        id: handover.id,
+        openingFloat: String(nextFloat),
+        ...(openingChanged ? { expectedSales: String(round2(expectedFuelSales)) } : {}),
+        expectedCash: String(recon.expectedCash),
+        varianceAmount: String(recon.varianceAmount),
+      });
+    };
+
     if (cmd.staffAssignments !== undefined) {
       for (const next of cmd.staffAssignments) {
         const prev = currentByDu.get(next.duId);
@@ -494,43 +719,21 @@ export class UpdateOpenShiftSetup implements UseCase<
           (h) => h.duId === next.duId && (!prev || h.attendantId === prev.userId),
         );
         if (!handover) continue;
-        if (prev && prev.openingFloat === next.openingFloat) continue;
-
-        const postEditAttendantDus = cmd.staffAssignments
-          .filter((a) => a.userId === next.userId)
-          .map((a) => {
-            const existing = currentByDu.get(a.duId);
-            return {
-              duId: a.duId,
-              duCode: existing?.duCode ?? null,
-              duName: existing?.duName ?? null,
-            };
-          });
-        const merchandiseCash = drawerProductCash({
-          assignments: postEditAttendantDus,
-          duId: handover.duId,
-          productCash: handover.merchandiseCash,
-        });
-        const recon = reconcileDrawer({
-          openingFloat: next.openingFloat,
-          expectedFuelSales: handover.expectedSales,
-          merchandiseCash,
-          cardHandedOver: handover.cardHandedOver,
-          upiHandedOver: handover.upiHandedOver,
-          creditSales: handover.creditSales,
-          omcCardSales: handover.omcCardSales,
-          cashHandedOver: handover.cashHandedOver,
-          cashDrops: handover.cashDrops,
-          drawerExpenses: handover.drawerExpenseTotal,
-          ownUse: handover.fuelOwnUseTotal,
-        });
-        handoverUpdates.push({
-          id: handover.id,
-          openingFloat: String(next.openingFloat),
-          expectedCash: String(recon.expectedCash),
-          varianceAmount: String(recon.varianceAmount),
-        });
+        const floatDidChange = !prev || prev.openingFloat !== next.openingFloat;
+        const openingDidChange = affectedOpeningDuIds.has(next.duId);
+        if (!floatDidChange && !openingDidChange) continue;
+        recalculateHandover(handover, next.userId, next.openingFloat, openingDidChange);
       }
+    }
+    for (const handover of snapshot.handovers) {
+      if (!affectedOpeningDuIds.has(handover.duId) || handledHandoverIds.has(handover.id)) continue;
+      const nextAssign = nextAssignByDu.get(handover.duId);
+      recalculateHandover(
+        handover,
+        nextAssign?.userId ?? handover.attendantId,
+        nextAssign?.openingFloat ?? handover.openingFloat,
+        true,
+      );
     }
 
     // 5. Build before/after snapshots for auditability.
@@ -545,6 +748,13 @@ export class UpdateOpenShiftSetup implements UseCase<
       terminalLinks: sortTerminalLinks(
         snapshot.terminalLinks.map((l) => ({ terminalId: l.terminalId, duId: l.duId })),
       ),
+      ...(beforeOpeningReadings.length > 0
+        ? {
+            openingReadings: [...beforeOpeningReadings].sort((a, b) =>
+              a.nozzleId.localeCompare(b.nozzleId),
+            ),
+          }
+        : {}),
     };
     const after: ShiftSetupStateSnapshot = {
       staffAssignments:
@@ -561,6 +771,13 @@ export class UpdateOpenShiftSetup implements UseCase<
         nextTerminalLinks !== undefined
           ? sortTerminalLinks(nextTerminalLinks)
           : before.terminalLinks,
+      ...(afterOpeningReadings.length > 0
+        ? {
+            openingReadings: [...afterOpeningReadings].sort((a, b) =>
+              a.nozzleId.localeCompare(b.nozzleId),
+            ),
+          }
+        : {}),
     };
 
     // 6. Persist atomically within the caller's transaction.
@@ -574,6 +791,15 @@ export class UpdateOpenShiftSetup implements UseCase<
     }
     if (readingsToSeed.length > 0) {
       await this.deps.nozzleReadings.saveMany(readingsToSeed);
+    }
+    if (openingReadingUpdates.length > 0) {
+      await this.deps.setup.updateOpeningReadings(
+        ctx.organizationId,
+        shift.stationId,
+        shift.id,
+        openingReadingUpdates,
+        ctx.clock.now().toISOString(),
+      );
     }
     if (cmd.staffAssignments !== undefined) {
       await this.deps.setup.replaceStaffAssignments(
@@ -613,11 +839,11 @@ export class UpdateOpenShiftSetup implements UseCase<
     );
 
     const changeParts: string[] = [];
-    if (
-      handoverUpdates.length > 0 ||
-      floatChanged(before.staffAssignments, after.staffAssignments)
-    ) {
+    if (floatChanged(before.staffAssignments, after.staffAssignments)) {
       changeParts.push('opening float');
+    }
+    if (openingReadingUpdates.length > 0) {
+      changeParts.push('opening readings');
     }
     if (attendantChanged(before.staffAssignments, after.staffAssignments)) {
       changeParts.push('attendant assignment');
@@ -665,6 +891,7 @@ export class UpdateOpenShiftSetup implements UseCase<
       terminalLinks: after.terminalLinks,
       recalculatedHandovers: handoverUpdates,
       reattributedCounts,
+      updatedOpeningReadings,
     });
   }
 

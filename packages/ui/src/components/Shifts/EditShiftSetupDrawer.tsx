@@ -11,16 +11,22 @@ import { summarizeBusyTerminals, terminalLabel } from './ShiftWidePosPanel.js';
 import { useUpdateOpenShiftSetupMutation } from '../../query/hooks.js';
 import { useKeyedSave } from '../../office-records/useKeyedSave.js';
 import type { UpdateOpenShiftSetupPayload } from '../../services/cloud.js';
-import { inr } from '../../utils/format.js';
+import { formatQuantity, inr } from '../../utils/format.js';
 import { clearDuFromSetup } from './openShiftAssignments.js';
 import {
+  changedOpeningReadings,
   describeReattribution,
   detectReassignments,
+  editableFirstShiftReadings,
   findBlockedTerminals,
+  formatOpeningReadingDraft,
+  isNozzleReadingTouched,
   isTerminalMoveBlocked,
   openingFloatWarning,
+  openingReadingEditError,
   previousShiftFloatForDu,
   type ActiveShiftAssignmentRow,
+  type ShiftSetupNozzleReadingInput,
 } from './openShiftSetupModel.js';
 
 interface DispenserOption {
@@ -67,12 +73,7 @@ export interface EditShiftSetupDrawerProps {
         upiAmount?: number | string | null;
       }> | null;
     }> | null;
-    nozzleReadings?: Array<{
-      duId?: string | null;
-      openingReading?: number | string | null;
-      closingReading?: number | string | null;
-      testingVolume?: number | string | null;
-    }> | null;
+    nozzleReadings?: ShiftSetupNozzleReadingInput[] | null;
   };
   dispensers: DispenserOption[];
   staff: StaffOption[];
@@ -150,6 +151,16 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
     () => currentTerminalLinks.map(({ terminalId, duId }) => ({ terminalId, duId: duId ?? '' })),
   );
 
+  const [openingDrafts, setOpeningDrafts] = useState<Record<string, string>>(() => {
+    const map: Record<string, string> = {};
+    for (const r of shift.nozzleReadings ?? []) {
+      if (r.nozzleId && r.hasPriorClosedShift === false) {
+        map[r.nozzleId] = formatOpeningReadingDraft(r.openingReading);
+      }
+    }
+    return map;
+  });
+
   const [reason, setReason] = useState('');
   const [reattributeConfirmed, setReattributeConfirmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -199,6 +210,33 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
     [assignments, runningByDu],
   );
   const allDusOff = duList.length > 0 && activeDus.length === 0;
+
+  const handedOverDuIds = useMemo(
+    () => new Set((shift.handovers ?? []).map((h) => h.duId).filter((id): id is string => !!id)),
+    [shift.handovers],
+  );
+  const activeDuIdSet = useMemo(() => new Set(activeDus.map((du) => du.id)), [activeDus]);
+  const editableOpenings = useMemo(
+    () => editableFirstShiftReadings(shift.nozzleReadings, activeDuIdSet),
+    [shift.nozzleReadings, activeDuIdSet],
+  );
+  const openingErrors = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const r of editableOpenings) {
+      if (!r.nozzleId) continue;
+      const errMsg = openingReadingEditError(r, openingDrafts[r.nozzleId] ?? '', handedOverDuIds);
+      if (errMsg) map[r.nozzleId] = errMsg;
+    }
+    return map;
+  }, [editableOpenings, openingDrafts, handedOverDuIds]);
+  const hasOpeningErrors = Object.keys(openingErrors).length > 0;
+  const hasHandoverForEditableOpening = editableOpenings.some(
+    (r) => !!r.duId && handedOverDuIds.has(r.duId),
+  );
+  const pendingOpeningChanges = useMemo(
+    () => changedOpeningReadings(editableOpenings, openingDrafts),
+    [editableOpenings, openingDrafts],
+  );
 
   const pendingReassignments = useMemo(
     () => detectReassignments(currentAssignments, activeAssignments, staffNameById),
@@ -291,6 +329,11 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
       return;
     }
 
+    if (hasOpeningErrors) {
+      setError('Fix the highlighted opening readings before saving.');
+      return;
+    }
+
     if (pendingReassignments.length > 0 && !reattributeConfirmed) {
       setError('Confirm re-attribution of existing records before saving.');
       return;
@@ -308,6 +351,7 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
         duId: duId || null,
       })),
       ...(pendingReassignments.length > 0 ? { reattributeRecords: true } : {}),
+      ...(pendingOpeningChanges.length > 0 ? { openingReadings: pendingOpeningChanges } : {}),
     };
 
     try {
@@ -365,6 +409,7 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
                 updateSetup.isPending ||
                 allDusOff ||
                 unattendedDus.length > 0 ||
+                hasOpeningErrors ||
                 (pendingReassignments.length > 0 && !reattributeConfirmed)
               }
             >
@@ -626,6 +671,59 @@ const EditShiftSetupDrawerBody: React.FC<EditShiftSetupDrawerProps> = ({
               </Panel>
             );
           })()}
+
+        {editableOpenings.length > 0 && (
+          <Panel
+            title="First-shift opening readings"
+            role="group"
+            aria-label="First-shift opening readings"
+          >
+            <p className="mb-3 mt-0 text-[12px] text-ink-muted">
+              Include decimals (e.g. 755053.260). After this shift closes, future shifts carry
+              forward each closing reading automatically.
+              {hasHandoverForEditableOpening ? ' Saved handovers recalculate on save.' : ''}
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {editableOpenings.map((reading) => {
+                const nozzleId = reading.nozzleId!;
+                const labelBase = [reading.nozzleName ?? 'Nozzle', reading.productCode]
+                  .filter(Boolean)
+                  .join(' — ');
+                const unitLabel = reading.unit || 'L';
+                const touched = isNozzleReadingTouched(reading, handedOverDuIds);
+                const hint = touched
+                  ? `Closing ${formatQuantity(Number(reading.closingReading ?? 0), unitLabel, { decimals: 3 })}${
+                      Number(reading.testingVolume ?? 0) > 0
+                        ? ` · Test ${formatQuantity(Number(reading.testingVolume), unitLabel, { decimals: 3 })}`
+                        : ''
+                    }`
+                  : undefined;
+                return (
+                  <Field
+                    key={nozzleId}
+                    label={`${labelBase} (${unitLabel})`}
+                    htmlFor={`setup-opening-${nozzleId}`}
+                    hint={hint}
+                    error={openingErrors[nozzleId]}
+                  >
+                    <NumberInput
+                      id={`setup-opening-${nozzleId}`}
+                      step="0.001"
+                      min="0"
+                      placeholder="0.000"
+                      value={openingDrafts[nozzleId] ?? ''}
+                      invalid={!!openingErrors[nozzleId]}
+                      onChange={(e) => {
+                        setOpeningDrafts((prev) => ({ ...prev, [nozzleId]: e.target.value }));
+                        setError(null);
+                      }}
+                    />
+                  </Field>
+                );
+              })}
+            </div>
+          </Panel>
+        )}
 
         {pendingReassignments.length > 0 && (
           <Banner severity="warning" title="Existing records will be re-attributed">

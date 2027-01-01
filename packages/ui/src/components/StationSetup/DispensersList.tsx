@@ -480,6 +480,7 @@ export const DispensersList: React.FC<DispensersListProps> = ({
                         label={`Opening reading (${products.find((p) => p.id === nozzle.productId)?.unit || 'L'})`}
                       >
                         <NumberInput
+                          step="0.001"
                           value={nozzle.currentReading ?? ''}
                           placeholder="Meter reading"
                           min="0"

@@ -296,6 +296,21 @@ export function withUpdatedOpenShiftSetup<T extends ShiftStatusSlice>(
     };
   });
 
+  const readingUpdates = new Map((result.updatedOpeningReadings ?? []).map((r) => [r.nozzleId, r]));
+  const nozzleReadings =
+    readingUpdates.size > 0 && Array.isArray(shift.nozzleReadings)
+      ? shift.nozzleReadings.map((row) => {
+          const updated = readingUpdates.get(str(row.nozzleId));
+          if (!updated || (row.id !== undefined && row.id !== updated.id)) return row;
+          return {
+            ...row,
+            openingReading: updated.openingReading,
+            closingReading: updated.closingReading,
+            volumeSold: updated.volumeSold,
+          };
+        })
+      : shift.nozzleReadings;
+
   const recalcById = new Map(result.recalculatedHandovers.map((h) => [h.id, h]));
   const handovers = (shift.handovers ?? []).map((h) => {
     const updated = recalcById.get(str(h.id));
@@ -303,6 +318,7 @@ export function withUpdatedOpenShiftSetup<T extends ShiftStatusSlice>(
     return {
       ...h,
       openingFloat: updated.openingFloat,
+      ...(updated.expectedSales !== undefined ? { expectedSales: updated.expectedSales } : {}),
       expectedCash: updated.expectedCash,
       varianceAmount: updated.varianceAmount,
     };
@@ -355,6 +371,7 @@ export function withUpdatedOpenShiftSetup<T extends ShiftStatusSlice>(
       handovers,
       terminalLinks,
       reconciliation,
+      ...(nozzleReadings !== undefined ? { nozzleReadings } : {}),
     }),
     result,
   );

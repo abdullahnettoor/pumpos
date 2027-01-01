@@ -25,6 +25,27 @@ export const updateOpenShiftSetupBodySchema = z
       )
       .optional(),
     reattributeRecords: z.boolean().optional(),
+    /**
+     * First-shift opening reading corrections. Only nozzles with no prior
+     * CLOSED/LOCKED shift may be edited; later shifts carry forward the prior
+     * shift's closing reading automatically.
+     */
+    openingReadings: z
+      .array(
+        z.object({
+          nozzleId: z.string().trim().min(1, 'nozzleId is required'),
+          openingReading: z.coerce
+            .number()
+            .finite()
+            .min(0, 'openingReading must be >= 0')
+            .max(999_999_999_999.999, 'openingReading exceeds the supported meter value')
+            .refine(
+              (value) => Math.abs(value * 1000 - Math.round(value * 1000)) < 1e-6,
+              'openingReading supports at most 3 decimal places',
+            ),
+        }),
+      )
+      .optional(),
   })
   .strict();
 
@@ -38,8 +59,11 @@ export const updateOpenShiftSetupCommandSchema = updateOpenShiftSetupBodySchema
     shiftId: z.string().trim().min(1, 'shiftId is required'),
   })
   .refine(
-    (data) => data.staffAssignments !== undefined || data.terminalLinks !== undefined,
-    'At least one of staffAssignments or terminalLinks must be provided',
+    (data) =>
+      data.staffAssignments !== undefined ||
+      data.terminalLinks !== undefined ||
+      data.openingReadings !== undefined,
+    'At least one of staffAssignments, terminalLinks, or openingReadings must be provided',
   );
 
 /**

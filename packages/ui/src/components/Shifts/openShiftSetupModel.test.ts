@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
+  changedOpeningReadings,
   describeReattribution,
   detectReassignments,
+  editableFirstShiftReadings,
   findBlockedTerminals,
+  formatOpeningReadingDraft,
   isTerminalMoveBlocked,
   openingFloatWarning,
+  openingReadingEditError,
   previousShiftFloatForDu,
 } from './openShiftSetupModel.js';
 
@@ -189,5 +193,65 @@ describe('previousShiftFloatForDu & openingFloatWarning', () => {
     );
     expect(openingFloatWarning(20000, 0)).toBeNull();
     expect(openingFloatWarning(20000, null)).toBeNull();
+  });
+
+  it('filters first-shift opening readings fail-closed and validates decimals and bounds', () => {
+    const readings = [
+      {
+        id: 'nr-1',
+        nozzleId: 'n-1',
+        duId: 'du-1',
+        openingReading: '755053.000',
+        closingReading: '755116.620',
+        testingVolume: '10.000',
+        hasPriorClosedShift: false,
+      },
+      {
+        id: 'nr-2',
+        nozzleId: 'n-2',
+        duId: 'du-1',
+        openingReading: '100.000',
+        closingReading: '100.000',
+        testingVolume: '0.000',
+        hasPriorClosedShift: true,
+      },
+      {
+        id: 'nr-3',
+        nozzleId: 'n-3',
+        duId: 'du-2',
+        openingReading: '200.000',
+        closingReading: '200.000',
+        testingVolume: '0.000',
+        hasPriorClosedShift: false,
+      },
+      {
+        id: 'nr-4',
+        nozzleId: 'n-4',
+        duId: 'du-1',
+        openingReading: '300.000',
+        closingReading: '300.000',
+        testingVolume: '0.000',
+      },
+    ];
+    expect(editableFirstShiftReadings(readings, new Set(['du-1'])).map((r) => r.nozzleId)).toEqual([
+      'n-1',
+    ]);
+    expect(formatOpeningReadingDraft('755053.000')).toBe('755053');
+    expect(formatOpeningReadingDraft('755053.260')).toBe('755053.26');
+
+    const handed = new Set(['du-1']);
+    expect(openingReadingEditError(readings[0]!, '755053.26', handed)).toBeNull();
+    expect(openingReadingEditError(readings[0]!, '755053.2612', handed)).toMatch(/3 decimal/i);
+    expect(openingReadingEditError(readings[0]!, '755120', handed)).toMatch(/closing reading/i);
+    expect(openingReadingEditError(readings[0]!, '755110', handed)).toMatch(/testing volume/i);
+    // Untouched reading on du-2 can increase freely above initial closing.
+    expect(openingReadingEditError(readings[2]!, '205.125', handed)).toBeNull();
+
+    expect(
+      changedOpeningReadings([readings[0]!, readings[2]!], {
+        'n-1': '755053.000',
+        'n-3': '200.5',
+      }),
+    ).toEqual([{ nozzleId: 'n-3', openingReading: 200.5 }]);
   });
 });
