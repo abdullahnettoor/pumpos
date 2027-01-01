@@ -37,6 +37,10 @@ const CLOSE_PATH: ReadonlyArray<[string, string, string]> = [
 
 const NEW_CYCLE: ReadonlyArray<[string, string, string]> = [
   ['POST', '/shifts/open', 'a new Shift is new work'],
+  ['POST', '/shifts/plans', 'planning future shifts is new scheduling work'],
+  ['PATCH', '/shifts/plans/:planId', 'editing future shift plans is scheduling work'],
+  ['DELETE', '/shifts/plans/:planId', 'archiving future shift plans is scheduling work'],
+  ['POST', '/shifts/plans/copy', 'copying shift plans creates future schedules'],
   ['POST', '/shifts/business-day/open', 'a new Business Day starts new trading'],
   ['POST', '/shifts/reopen', 'reopening sealed work is an administrative correction'],
 ];
@@ -157,6 +161,10 @@ describe('the family is completely covered', () => {
       'POST /shifts/:id/cancel': 'FINISH_OPEN_WORK',
       'POST /shifts/business-day/close': 'FINISH_OPEN_WORK',
       'POST /shifts/open': 'BLOCKED',
+      'POST /shifts/plans': 'BLOCKED',
+      'PATCH /shifts/plans/:planId': 'BLOCKED',
+      'DELETE /shifts/plans/:planId': 'BLOCKED',
+      'POST /shifts/plans/copy': 'BLOCKED',
       'POST /shifts/reopen': 'BLOCKED',
       'POST /shifts/business-day/open': 'BLOCKED',
     });

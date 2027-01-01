@@ -76,7 +76,7 @@ const DAY_MIN = 1440;
 const minutesFromDayStart = (hhmm: string, dayStartsAt: string): number =>
   (toMinutes(hhmm) - toMinutes(dayStartsAt) + DAY_MIN) % DAY_MIN;
 
-const toMinutes = (hhmm: string): number => {
+export const toMinutes = (hhmm: string): number => {
   const m = /^(\d{1,2}):(\d{2})/.exec(hhmm);
   return m ? Number(m[1]) * 60 + Number(m[2]) : 0;
 };

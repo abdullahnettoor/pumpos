@@ -10,7 +10,14 @@ import {
   ok,
   validationError,
 } from '../../../kernel/index.js';
-import type { EventPublisher, ExecutionContext, Result, UseCase } from '../../../kernel/index.js';
+import type {
+  DomainEvent,
+  EventPublisher,
+  ExecutionContext,
+  Result,
+  UseCase,
+} from '../../../kernel/index.js';
+import type { ShiftPlanRepository } from '../shift-plans/ports.js';
 import type {
   CancelShiftStateReader,
   Shift,
@@ -31,6 +38,7 @@ export interface CancelShiftCommand {
 export interface CancelShiftDeps extends ShiftWriteDeps {
   openShiftLocks: Pick<OpenShiftLockRepository, 'releaseForShift'>;
   cancelState: CancelShiftStateReader;
+  shiftPlans?: Pick<ShiftPlanRepository, 'reopenFromCancelledShift'>;
   events: EventPublisher;
 }
 
@@ -147,8 +155,16 @@ export class CancelShift implements UseCase<CancelShiftCommand, CancelShiftResul
     };
     await this.deps.shifts.save(cancelled);
     await this.deps.openShiftLocks.releaseForShift(ctx.organizationId, shift.stationId, shift.id);
+    const reopenedPlan = this.deps.shiftPlans
+      ? await this.deps.shiftPlans.reopenFromCancelledShift(
+          ctx.organizationId,
+          shift.id,
+          ctx.actorId ?? null,
+          nowIso,
+        )
+      : null;
 
-    await this.deps.events.publish([
+    const events: DomainEvent[] = [
       eventFromContext(ctx, {
         eventType: BusinessEvents.SHIFT_CANCELLED,
         aggregateType: 'Shift',
@@ -161,7 +177,26 @@ export class CancelShift implements UseCase<CancelShiftCommand, CancelShiftResul
           values: { reason },
         },
       }),
-    ]);
+    ];
+    if (reopenedPlan) {
+      events.push(
+        eventFromContext(ctx, {
+          eventType: BusinessEvents.SHIFT_PLAN_UPDATED,
+          aggregateType: 'shift_plan',
+          aggregateId: reopenedPlan.id,
+          stationId: reopenedPlan.stationId,
+          businessDayId: shift.businessDayId,
+          payload: {
+            planId: reopenedPlan.id,
+            previousStatus: 'OPENED',
+            status: 'PLANNED',
+            reason: 'shift_cancelled',
+            cancelledShiftId: shift.id,
+          },
+        }),
+      );
+    }
+    await this.deps.events.publish(events);
 
     return ok({
       shift: cancelled,

@@ -970,6 +970,7 @@ describe('OpenShift — skipped dispensers (#848)', () => {
     nozzles?: Nozzle[];
     lastClosing?: Record<string, number>;
     prices?: FuelPrice[];
+    shiftPlans?: OpenShiftDeps['shiftPlans'];
   }) {
     const shifts = new ShiftRepo();
     const businessDays = new BdRepo();
@@ -993,6 +994,7 @@ describe('OpenShift — skipped dispensers (#848)', () => {
       dispensers: new InServiceDispenserRepo(opts.inService ?? ['du-1', 'du-2']),
       staff: new StaffDirectoryFake(),
       fuels: new FuelNamesFake(),
+      shiftPlans: opts.shiftPlans,
       events,
     });
     return { useCase, nozzleReadings, store };
@@ -1108,5 +1110,115 @@ describe('OpenShift — skipped dispensers (#848)', () => {
     expect(reopenedRes.success).toBe(true);
     const n2Reading = next.nozzleReadings.saved.find((r) => r.nozzleId === 'n2');
     expect(n2Reading?.openingReading).toBe('650');
+  });
+
+  it('links an opening Shift to a PLANNED planId and rejects missing/non-PLANNED plans', async () => {
+    const planId = '99999999-9999-4999-8999-999999999991';
+    const marked: { orgId: string; stationId: string; planId: string; shiftId: string }[] = [];
+    const lockFlags: (boolean | undefined)[] = [];
+    let markResult = true;
+    let planRow: {
+      organizationId: string;
+      stationId: string;
+      status: 'PLANNED' | 'OPENED' | 'SKIPPED';
+      archivedAt: string | null;
+    } | null = {
+      organizationId: 'org-1',
+      stationId: 'st-1',
+      status: 'PLANNED',
+      archivedAt: null,
+    };
+    const shiftPlans = {
+      findById: async (orgId: string, id: string, options?: { forUpdate?: boolean }) => {
+        lockFlags.push(options?.forUpdate);
+        return planRow && planRow.organizationId === orgId && id === planId
+          ? ({ id, ...planRow } as any)
+          : null;
+      },
+      markOpened: async (orgId: string, stationId: string, id: string, shiftId: string) => {
+        marked.push({ orgId, stationId, planId: id, shiftId });
+        return markResult;
+      },
+    };
+    const { useCase, store } = build({ shiftPlans });
+    const okRes = await useCase.execute(
+      {
+        stationId: 'st-1',
+        shiftTemplateId: 'tpl-1',
+        planId,
+        staffAssignments: [
+          { userId: 'u-1', duId: 'du-1', openingFloat: 0 },
+          { userId: 'u-2', duId: 'du-2', openingFloat: 0 },
+        ],
+      },
+      makeContext(),
+    );
+    expect(okRes.success).toBe(true);
+    if (!okRes.success) return;
+    expect(lockFlags).toEqual([true]);
+    expect(marked).toEqual([
+      { orgId: 'org-1', stationId: 'st-1', planId, shiftId: okRes.data.shift.id },
+    ]);
+    expect(
+      (
+        store.events.find((e) => e.eventType === BusinessEvents.SHIFT_OPENED)?.payload as
+          | Record<string, unknown>
+          | undefined
+      )?.planId,
+    ).toBe(planId);
+
+    // Concurrent state change causing markOpened -> false must abort with CONFLICT and emit no SHIFT_OPENED
+    markResult = false;
+    const lostRace = build({ shiftPlans });
+    const lostRaceRes = await lostRace.useCase.execute(
+      {
+        stationId: 'st-1',
+        shiftTemplateId: 'tpl-1',
+        planId,
+        staffAssignments: [
+          { userId: 'u-1', duId: 'du-1', openingFloat: 0 },
+          { userId: 'u-2', duId: 'du-2', openingFloat: 0 },
+        ],
+      },
+      makeContext(),
+    );
+    expect(lostRaceRes.success).toBe(false);
+    if (!lostRaceRes.success) expect(lostRaceRes.error.code).toBe('CONFLICT');
+    expect(lostRace.store.events.some((e) => e.eventType === BusinessEvents.SHIFT_OPENED)).toBe(
+      false,
+    );
+    markResult = true;
+
+    planRow = { organizationId: 'org-1', stationId: 'st-1', status: 'SKIPPED', archivedAt: null };
+    const conflictRes = await build({ shiftPlans }).useCase.execute(
+      {
+        stationId: 'st-1',
+        shiftTemplateId: 'tpl-1',
+        planId,
+        staffAssignments: [
+          { userId: 'u-1', duId: 'du-1', openingFloat: 0 },
+          { userId: 'u-2', duId: 'du-2', openingFloat: 0 },
+        ],
+      },
+      makeContext(),
+    );
+    expect(conflictRes.success).toBe(false);
+    if (!conflictRes.success) expect(conflictRes.error.code).toBe('CONFLICT');
+
+    planRow = { organizationId: 'org-1', stationId: 'st-2', status: 'PLANNED', archivedAt: null };
+    const wrongStationRes = await build({ shiftPlans }).useCase.execute(
+      {
+        stationId: 'st-1',
+        shiftTemplateId: 'tpl-1',
+        planId,
+        staffAssignments: [
+          { userId: 'u-1', duId: 'du-1', openingFloat: 0 },
+          { userId: 'u-2', duId: 'du-2', openingFloat: 0 },
+        ],
+      },
+      makeContext(),
+    );
+    expect(wrongStationRes.success).toBe(false);
+    if (!wrongStationRes.success) expect(wrongStationRes.error.code).toBe('NOT_FOUND');
   });
 });

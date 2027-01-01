@@ -263,6 +263,26 @@ export const EventActivityCatalog = {
   [BusinessEvents.SHIFT_CANCELLED]: warning(BusinessEvents.SHIFT_CANCELLED, 'Shift cancelled', [
     template('shift-cancelled.v1', 'Cancelled an empty shift: {reason}.', { reason: 'text' }),
   ]),
+  [BusinessEvents.SHIFT_PLAN_CREATED]: info(
+    BusinessEvents.SHIFT_PLAN_CREATED,
+    'Shift plan created',
+  ),
+  [BusinessEvents.SHIFT_PLAN_UPDATED]: info(
+    BusinessEvents.SHIFT_PLAN_UPDATED,
+    'Shift plan updated',
+  ),
+  [BusinessEvents.SHIFT_PLAN_SKIPPED]: warning(
+    BusinessEvents.SHIFT_PLAN_SKIPPED,
+    'Shift plan skipped',
+  ),
+  [BusinessEvents.SHIFT_PLAN_ARCHIVED]: warning(
+    BusinessEvents.SHIFT_PLAN_ARCHIVED,
+    'Shift plan archived',
+  ),
+  [BusinessEvents.SHIFT_PLANS_COPIED]: info(
+    BusinessEvents.SHIFT_PLANS_COPIED,
+    'Shift plans copied',
+  ),
   [BusinessEvents.ATTENDANT_ASSIGNED]: info(
     BusinessEvents.ATTENDANT_ASSIGNED,
     'Attendant assigned',

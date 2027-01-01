@@ -84,6 +84,8 @@ import {
   DrizzleFuelNameReader,
 } from '../infra/repositories/station-ops-repositories.js';
 import { DrizzleOpenShiftSetupRepository } from '../infra/repositories/open-shift-setup-repository.js';
+import { DrizzleShiftPlanRepository } from '../infra/repositories/shift-plan-repository.js';
+import { shiftPlansRouter } from './shift-plans.js';
 import { assignableStaffWhere } from '../infra/repositories/assignable-staff.js';
 import {
   DrizzleDssrDataReader,
@@ -108,6 +110,7 @@ type Variables = {
 };
 
 export const shiftsRouter = new Hono<{ Variables: Variables }>();
+shiftsRouter.route('/', shiftPlansRouter);
 
 /**
  * Deterministic nozzle order for the shift-status payload: by dispenser unit,
@@ -1668,6 +1671,7 @@ shiftsRouter.post(
         dispensers: new DrizzleDispenserRepository(tx),
         staff: new DrizzleStaffDirectory(tx),
         fuels: new DrizzleFuelNameReader(tx),
+        shiftPlans: new DrizzleShiftPlanRepository(tx),
         events,
       }).execute(body, buildContext(user, { stationId: body?.stationId, ...clock }));
     });
@@ -2001,6 +2005,7 @@ shiftsRouter.post(
         businessDays: new DrizzleBusinessDayRepository(tx),
         shiftWriteGate: new DrizzleShiftWriteGateReader(tx),
         cancelState: new DrizzleCancelShiftStateReader(tx),
+        shiftPlans: new DrizzleShiftPlanRepository(tx),
         events,
       }).execute({ shiftId, reason: body?.reason }, buildContext(user, { stationId }));
     });

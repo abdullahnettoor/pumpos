@@ -18,6 +18,7 @@ Generated from `catalogue.ts` (`npm run permissions:matrix -w @pump/shared`). Do
 | Pages | View Organization | `pages.organization` | yes | - | - | - | - | yes | - |
 | Dashboard | See the day timeline, forecourt and fuels | `dashboard.operations` | yes | yes | yes | yes | - | - | - |
 | Dashboard | See the "Your shift" card | `dashboard.yourShift` | - | - | - | yes | - | - | - |
+| Shifts | Plan and schedule shifts | `shifts.plan` | yes | yes | - | - | - | - | `pages.shifts` |
 | Shifts | Open a shift | `shifts.open` | yes | yes | - | yes | - | - | `pages.shifts` |
 | Shifts | Edit active shift setup | `shifts.editActive` | yes | yes | - | - | - | - | `pages.shifts` |
 | Shifts | Close a shift | `shifts.close` | yes | yes | - | yes | - | - | `pages.shifts` |

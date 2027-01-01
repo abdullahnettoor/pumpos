@@ -153,6 +153,13 @@ function makeCancelDb(opts: CancelFakeOptions = {}) {
         };
       },
     }),
+    update: () => ({
+      set: () => ({
+        where: () => ({
+          returning: () => Promise.resolve([]),
+        }),
+      }),
+    }),
   };
 
   const lookupRows =
