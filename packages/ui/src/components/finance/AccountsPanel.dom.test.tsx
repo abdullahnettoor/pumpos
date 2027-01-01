@@ -30,9 +30,10 @@ const station = {
   settings: { timezone: 'Asia/Kolkata', business_day_starts_at: '06:00' },
 } as any;
 
-const today = computeRange('today', { timeZone: 'Asia/Kolkata' }).from;
-const monthStart = computeRange('this-month', { timeZone: 'Asia/Kolkata' }).from;
-const monthName = shortMonth(Number(today.slice(5, 7)));
+const TEST_NOW = new Date('2026-10-15T06:00:00Z');
+const clock = { timeZone: 'Asia/Kolkata' };
+let today = '';
+let monthName = '';
 
 const ACCOUNTS = [
   {
@@ -46,33 +47,6 @@ const ACCOUNTS = [
   { id: 'bob', name: 'Bank of Baroda', accountType: 'BANK', balance: '-200', isActive: true },
   { id: 'pos', name: 'HDFC POS', accountType: 'MERCHANT_CLEARING', balance: '300', isActive: true },
 ];
-
-const LEDGER = {
-  account: ACCOUNTS[1],
-  periodOpeningBalance: '4000',
-  entries: [
-    {
-      id: 'l1',
-      direction: 'in',
-      amount: '1500',
-      entryDate: monthStart,
-      sourceType: 'DEPOSIT',
-      sourceId: 't1',
-      notes: 'Daily banking',
-      createdAt: `${monthStart}T06:00:00.000Z`,
-    },
-    {
-      id: 'l2',
-      direction: 'out',
-      amount: '500',
-      entryDate: today,
-      sourceType: 'BANK_CHARGE',
-      sourceId: 'c1',
-      notes: 'Fee',
-      createdAt: `${today}T06:00:00.000Z`,
-    },
-  ],
-};
 
 const leg = (
   id: string,
@@ -99,16 +73,61 @@ const leg = (
   };
 };
 
-const MOVEMENTS = {
-  openings: [],
-  movements: [
-    leg('m1', 't1', 'cash', 'out', 1500, 'DEPOSIT', monthStart),
-    leg('m2', 't1', 'sbi', 'in', 1500, 'DEPOSIT', monthStart),
-    leg('m3', 't2', 'sbi', 'out', 700, 'TRANSFER'),
-    leg('m4', 't2', 'bob', 'in', 700, 'TRANSFER'),
-    leg('m5', 'x', 'sbi', 'out', 500, 'BANK_CHARGE'),
-  ],
-};
+/** Builds date-relative fixtures after `Date` is pinned in `beforeEach`. */
+function makeFixtures() {
+  const todayValue = computeRange('today', clock).from;
+  const monthStart = computeRange('this-month', clock).from;
+  const ledger = {
+    account: ACCOUNTS[1],
+    periodOpeningBalance: '4000',
+    entries: [
+      {
+        id: 'l1',
+        direction: 'in',
+        amount: '1500',
+        entryDate: monthStart,
+        sourceType: 'DEPOSIT',
+        sourceId: 't1',
+        notes: 'Daily banking',
+        createdAt: `${monthStart}T06:00:00.000Z`,
+      },
+      {
+        id: 'l2',
+        direction: 'out',
+        amount: '500',
+        entryDate: todayValue,
+        sourceType: 'BANK_CHARGE',
+        sourceId: 'c1',
+        notes: 'Fee',
+        createdAt: `${todayValue}T06:00:00.000Z`,
+      },
+    ],
+  };
+  const movements = {
+    openings: [],
+    movements: [
+      leg('m1', 't1', 'cash', 'out', 1500, 'DEPOSIT', monthStart),
+      leg('m2', 't1', 'sbi', 'in', 1500, 'DEPOSIT', monthStart),
+      leg('m3', 't2', 'sbi', 'out', 700, 'TRANSFER', todayValue),
+      leg('m4', 't2', 'bob', 'in', 700, 'TRANSFER', todayValue),
+      leg('m5', 'x', 'sbi', 'out', 500, 'BANK_CHARGE', todayValue),
+    ],
+  };
+  const api = {
+    '/finance/accounts': { data: ACCOUNTS },
+    '/finance/accounts/sbi/ledger': { data: ledger },
+    '/finance/movements': { data: movements },
+  };
+  return {
+    today: todayValue,
+    monthName: shortMonth(Number(todayValue.slice(5, 7))),
+    ledger,
+    api,
+  };
+}
+
+let LEDGER!: ReturnType<typeof makeFixtures>['ledger'];
+let API!: ReturnType<typeof makeFixtures>['api'];
 
 type Answer = { data: unknown } | 'fail';
 
@@ -135,12 +154,6 @@ function stubApi(answers: Record<string, Answer>) {
   return fetchMock;
 }
 
-const API = {
-  '/finance/accounts': { data: ACCOUNTS },
-  '/finance/accounts/sbi/ledger': { data: LEDGER },
-  '/finance/movements': { data: MOVEMENTS },
-};
-
 /** The page, on the real hash route; pass a route to start there (a reload or a shared link). */
 const render = (route?: string) => {
   if (route) window.history.replaceState(null, '', `/#${route}`);
@@ -153,12 +166,16 @@ const primaryButtons = () =>
   screen.getAllByRole('button').filter((b) => /bg-brand\b/.test(b.getAttribute('class') ?? ''));
 
 beforeEach(() => {
+  // Pin to mid-month so `this-month` isn't labelled `Today` on the 1st.
+  vi.useFakeTimers({ toFake: ['Date'], now: TEST_NOW });
+  ({ today, monthName, ledger: LEDGER, api: API } = makeFixtures());
   stubApi(API);
 });
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
   __resetNavIntentForTests();
   window.history.replaceState(null, '', '/');
 });
