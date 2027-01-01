@@ -6,7 +6,8 @@ import {
   type ShiftPlanStatus,
 } from '@pump/shared';
 import type { CopyShiftPlansResponse, ShiftPlanWithAssignments } from '../../services/cloud.js';
-import { shortMonth } from '../../utils/format.js';
+import { formatDayMonth } from '../../utils/format.js';
+import type { PumpStatus } from '../../pump-ds/chip/status-map.js';
 
 const DAY_MINUTES = 1440;
 const TICK_COUNT = 6; // 6 intervals of 4h = 24h
@@ -61,20 +62,6 @@ export function weekDatesFor(anchorDate: string): string[] {
   return Array.from({ length: 7 }, (_, i) => shiftBusinessDate(monday, i));
 }
 
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
-
-export function formatWeekdayShort(iso: string): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  if (!y || !m || !d) return iso;
-  return WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
-}
-
-export function formatDayMonthShort(iso: string): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  if (!y || !m || !d) return iso;
-  return `${d} ${shortMonth(m)}`;
-}
-
 export function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
@@ -82,16 +69,10 @@ export function initialsOf(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-export function planStatusTone(status: ShiftPlanStatus): 'success' | 'neutral' | 'warning' {
-  if (status === 'OPENED') return 'success';
-  if (status === 'SKIPPED') return 'neutral';
-  return 'warning';
-}
-
-export function planStatusLabel(status: ShiftPlanStatus): string {
-  if (status === 'OPENED') return 'Opened';
-  if (status === 'SKIPPED') return 'Skipped';
-  return 'Planned';
+export function planPumpStatus(status: ShiftPlanStatus): PumpStatus {
+  if (status === 'OPENED') return 'plan-opened';
+  if (status === 'SKIPPED') return 'plan-skipped';
+  return 'plan-planned';
 }
 
 export interface LaidOutWeekPlan {
@@ -197,12 +178,6 @@ export function conflictResourceLabel(
   return lookup.terminalLabelById.get(warning.resourceId) ?? 'Terminal';
 }
 
-export function conflictResourceKindLabel(type: ShiftPlanConflictWarning['resourceType']): string {
-  if (type === 'DU') return 'Dispenser';
-  if (type === 'ATTENDANT') return 'Attendant';
-  return 'Terminal';
-}
-
 export function buildConflictLookup(
   plans: readonly ShiftPlanWithAssignments[],
   dispensers: readonly { id: string; code?: string | null; name?: string | null }[],
@@ -243,7 +218,7 @@ export function describeConflict(
   lookup: ConflictLabelLookup,
 ): string {
   const resource = conflictResourceLabel(warning, lookup);
-  return `${resource} overlaps with ${warning.conflictingTemplateName} (${formatDayMonthShort(warning.conflictingBusinessDate)})`;
+  return `${resource} overlaps with ${warning.conflictingTemplateName} (${formatDayMonth(warning.conflictingBusinessDate)})`;
 }
 
 export interface AttendantDayLoad {

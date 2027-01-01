@@ -7,8 +7,10 @@ import {
   EmptyState,
   Icon,
   Panel,
+  STATUS_MAP,
   SectionHeader,
   SegmentedControl,
+  formatTimeRange12h,
 } from '../../pump-ds/index.js';
 import { Banner } from '../primitives/Banner.js';
 import { Tooltip } from '../primitives/Tooltip.js';
@@ -18,7 +20,6 @@ import {
   useDispensers,
   usePaymentTerminals,
   useShiftPlans,
-  useShiftTemplates,
   useUsers,
 } from '../../query/hooks.js';
 import {
@@ -27,12 +28,11 @@ import {
   type SubmitKeySession,
 } from '../../office-records/submitKeys.js';
 import type { ShiftPlanWithAssignments } from '../../services/cloud.js';
-import { formatShortDay } from '../../utils/format.js';
+import { formatDateSpan, formatShortDay } from '../../utils/format.js';
 import {
   ShiftPlanDrawer,
   type ShiftPlanDispenserOption,
   type ShiftPlanStaffOption,
-  type ShiftPlanTemplateOption,
   type ShiftPlanTerminalOption,
 } from './ShiftPlanDrawer.js';
 import {
@@ -41,12 +41,9 @@ import {
   computeAttendantDayLoad,
   describeConflict,
   formatCopyToastMessage,
-  formatDayMonthShort,
-  formatWeekdayShort,
   groupConflictsByPlan,
   initialsOf,
-  planStatusTone,
-  relativeWindowPercent,
+  planPumpStatus,
   timelineTicks,
   weekDatesFor,
 } from './shiftPlanningModel.js';
@@ -62,22 +59,17 @@ export interface ShiftPlanningTabProps {
   onOpenFromPlan?: (plan: ShiftPlanWithAssignments) => void;
 }
 
-interface PositionedProps {
+/**
+ * Helper wrappers so computed timeline bar positions/heights are forwarded as
+ * variable `style={style}` props rather than inline JSX object literals.
+ */
+const GanttBarButton: React.FC<{
   style: React.CSSProperties;
   children: React.ReactNode;
-}
-
-/**
- * Helper wrapper so computed timeline bar positions are forwarded as a
- * variable `style={style}` prop rather than inline JSX object literals.
- */
-const GanttBarButton: React.FC<
-  PositionedProps & {
-    onClick: () => void;
-    className: string;
-    'aria-label': string;
-  }
-> = ({ style, children, onClick, className, 'aria-label': ariaLabel }) => (
+  onClick: () => void;
+  className: string;
+  'aria-label': string;
+}> = ({ style, children, onClick, className, 'aria-label': ariaLabel }) => (
   <button
     type="button"
     onClick={onClick}
@@ -87,6 +79,20 @@ const GanttBarButton: React.FC<
   >
     {children}
   </button>
+);
+
+const DuTrackRow: React.FC<{
+  style: React.CSSProperties;
+  'data-testid': string;
+  children: React.ReactNode;
+}> = ({ style, 'data-testid': testId, children }) => (
+  <div
+    data-testid={testId}
+    style={style}
+    className="grid min-w-[720px] grid-cols-[136px_1fr] border-b border-border-soft last:border-b-0"
+  >
+    {children}
+  </div>
 );
 
 const AxisTick: React.FC<{ style: React.CSSProperties; label: string }> = ({ style, label }) => (
@@ -112,6 +118,13 @@ function planSurfaceClass(
     return 'border-border-soft bg-surface-alt text-ink-muted opacity-70 hover:border-border-strong';
   }
   return 'border-border-strong bg-surface text-ink-strong hover:border-brand';
+}
+
+function splitShortDay(iso: string): { weekday: string; dayMonth: string } {
+  const formatted = formatShortDay(iso); // e.g. "Thu 8 Oct"
+  const idx = formatted.indexOf(' ');
+  if (idx === -1) return { weekday: formatted, dayMonth: '' };
+  return { weekday: formatted.slice(0, idx), dayMonth: formatted.slice(idx + 1) };
 }
 
 interface DayGanttViewProps {
@@ -189,23 +202,17 @@ const DayGanttView: React.FC<DayGanttViewProps> = ({
         {displayDispensers.map((du) => {
           const duLabel =
             dispenserLabel({ duCode: du.code, duName: du.name }) ?? du.code ?? du.name ?? '';
-          const duBars = dayPlans
-            .map((plan) => {
-              const assignment = plan.assignments.find((a) => a.duId === du.id);
-              if (!assignment) return null;
-              return { plan, assignment };
-            })
-            .filter(Boolean) as Array<{
-            plan: ShiftPlanWithAssignments;
-            assignment: ShiftPlanWithAssignments['assignments'][number];
-          }>;
+          const duPlans = dayPlans.filter((plan) => plan.assignments.some((a) => a.duId === du.id));
+          // Reuse connected-cluster lane splitting so overlapping plans on the same DU
+          // sit in separate vertical sub-lanes instead of hiding behind one another.
+          const laidOut = assignDayLanes(duPlans, dayStartsAt);
+          const maxLanes = laidOut.reduce((max, item) => Math.max(max, item.totalLanes), 1);
+          const rowStyle: React.CSSProperties = {
+            minHeight: `${maxLanes > 1 ? maxLanes * 64 : 72}px`,
+          };
 
           return (
-            <div
-              key={du.id}
-              data-testid={`du-track-${duLabel}`}
-              className="grid min-h-[72px] min-w-[720px] grid-cols-[136px_1fr] border-b border-border-soft last:border-b-0"
-            >
+            <DuTrackRow key={du.id} data-testid={`du-track-${duLabel}`} style={rowStyle}>
               <div className="flex flex-col justify-center border-r border-border-soft px-3 py-3">
                 <span className="font-mono text-[13px] font-medium text-ink-strong">{duLabel}</span>
                 {du.name && du.code && du.name !== du.code && (
@@ -220,7 +227,7 @@ const DayGanttView: React.FC<DayGanttViewProps> = ({
                   ))}
                 </div>
 
-                {duBars.length === 0 && canPlan && (
+                {laidOut.length === 0 && canPlan && (
                   <div className="absolute inset-0 flex items-center justify-center">
                     <button
                       type="button"
@@ -232,12 +239,8 @@ const DayGanttView: React.FC<DayGanttViewProps> = ({
                   </div>
                 )}
 
-                {duBars.map(({ plan, assignment }) => {
-                  const { leftPct, widthPct } = relativeWindowPercent(
-                    plan.startTime,
-                    plan.endTime,
-                    dayStartsAt,
-                  );
+                {laidOut.map(({ plan, topPct: leftPct, heightPct: widthPct, lane, totalLanes }) => {
+                  const assignment = plan.assignments.find((a) => a.duId === du.id)!;
                   const duTerminals = plan.terminalLinks
                     .filter((t) => t.duId === du.id)
                     .map((t) => t.terminalLabel);
@@ -254,21 +257,25 @@ const DayGanttView: React.FC<DayGanttViewProps> = ({
                       (c.resourceType === 'TERMINAL' && termIds.has(c.resourceId)),
                   );
                   const hasConflict = relevantConflicts.length > 0;
+                  const rangeLabel = formatTimeRange12h(plan.startTime, plan.endTime);
                   const barStyle: React.CSSProperties = {
                     left: `calc(${leftPct}% + 3px)`,
                     width: `calc(${widthPct}% - 6px)`,
+                    top: totalLanes > 1 ? `calc(${(lane / totalLanes) * 100}% + 4px)` : '8px',
+                    height:
+                      totalLanes > 1 ? `calc(${100 / totalLanes}% - 8px)` : 'calc(100% - 16px)',
                   };
                   const tooltipText = hasConflict
                     ? relevantConflicts.map((c) => describeConflict(c, conflictLookup)).join('\n')
-                    : `${plan.templateName} (${plan.startTime}–${plan.endTime}) · ${assignment.userName}`;
+                    : `${plan.templateName} (${rangeLabel}) · ${assignment.userName}`;
 
                   return (
                     <Tooltip key={`${plan.id}-${du.id}`} content={tooltipText}>
                       <GanttBarButton
                         style={barStyle}
                         onClick={() => onSelectPlan(plan)}
-                        aria-label={`${plan.templateName} ${plan.startTime}–${plan.endTime}, ${duLabel}, ${assignment.userName}${hasConflict ? ', overlap warning' : ''}`}
-                        className={`absolute top-2 bottom-2 flex cursor-pointer flex-col justify-between overflow-hidden rounded-card border px-2.5 py-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${planSurfaceClass(plan.status, hasConflict)}`}
+                        aria-label={`${plan.templateName} ${rangeLabel}, ${duLabel}, ${assignment.userName}${hasConflict ? ', overlap warning' : ''}`}
+                        className={`absolute flex cursor-pointer flex-col justify-between overflow-hidden rounded-card border px-2.5 py-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${planSurfaceClass(plan.status, hasConflict)}`}
                       >
                         <div className="flex items-center justify-between gap-1">
                           <span className="truncate text-[13px] font-medium">
@@ -282,12 +289,12 @@ const DayGanttView: React.FC<DayGanttViewProps> = ({
                               aria-label="Overlap warning"
                             />
                           ) : (
-                            <Dot size="sm" tone={planStatusTone(plan.status)} />
+                            <Dot size="sm" tone={STATUS_MAP[planPumpStatus(plan.status)].tone} />
                           )}
                         </div>
                         <div className="flex items-center justify-between gap-2 truncate text-[12px] text-ink-muted">
                           <span className="truncate tabular-nums">
-                            {plan.templateName} · {plan.startTime}–{plan.endTime}
+                            {plan.templateName} · {rangeLabel}
                           </span>
                           {(duTerminals.length > 0 || sharedCount > 0) && (
                             <span className="shrink-0 font-mono">
@@ -302,7 +309,7 @@ const DayGanttView: React.FC<DayGanttViewProps> = ({
                   );
                 })}
               </div>
-            </div>
+            </DuTrackRow>
           );
         })}
       </Panel>
@@ -380,6 +387,7 @@ const Week24hGridView: React.FC<Week24hGridViewProps> = ({
         </div>
         {weekDates.map((d) => {
           const count = plans.filter((p) => p.businessDate === d && p.status !== 'SKIPPED').length;
+          const { weekday, dayMonth } = splitShortDay(d);
           return (
             <div
               key={d}
@@ -392,10 +400,10 @@ const Week24hGridView: React.FC<Week24hGridViewProps> = ({
                 aria-label={`View 24h day roster for ${formatShortDay(d)}`}
               >
                 <div className="text-[13px] font-semibold text-ink-strong group-hover:underline">
-                  {formatWeekdayShort(d)}
+                  {weekday}
                 </div>
                 <div className="text-[12px] tabular-nums text-ink-muted">
-                  {formatDayMonthShort(d)} · {count}
+                  {dayMonth} · {count}
                 </div>
               </button>
               {canPlan && (
@@ -461,6 +469,7 @@ const Week24hGridView: React.FC<Week24hGridViewProps> = ({
                   const planConflicts = conflictsByPlan.get(plan.id) ?? [];
                   const hasConflict = planConflicts.length > 0;
                   const compact = totalLanes > 1;
+                  const rangeLabel = formatTimeRange12h(plan.startTime, plan.endTime);
                   const blockStyle: React.CSSProperties = {
                     top: `calc(${topPct}% + 2px)`,
                     height: `calc(${heightPct}% - 4px)`,
@@ -468,7 +477,7 @@ const Week24hGridView: React.FC<Week24hGridViewProps> = ({
                     width: `calc(${100 / totalLanes}% - 4px)`,
                   };
                   const tooltipLines = [
-                    `${plan.templateName} (${plan.startTime}–${plan.endTime})`,
+                    `${plan.templateName} (${rangeLabel})`,
                     ...plan.assignments.map((a) => {
                       const du = dispenserLabel({ duCode: a.duCode, duName: a.duName }) ?? a.duCode;
                       const pos = plan.terminalLinks
@@ -489,7 +498,7 @@ const Week24hGridView: React.FC<Week24hGridViewProps> = ({
                       <GanttBarButton
                         style={blockStyle}
                         onClick={() => onSelectPlan(plan)}
-                        aria-label={`${plan.templateName} ${plan.startTime}–${plan.endTime} on ${formatShortDay(d)}${hasConflict ? ', overlap warning' : ''}`}
+                        aria-label={`${plan.templateName} ${rangeLabel} on ${formatShortDay(d)}${hasConflict ? ', overlap warning' : ''}`}
                         className={`absolute flex cursor-pointer flex-col overflow-hidden rounded-card border px-1.5 py-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${planSurfaceClass(plan.status, hasConflict)}`}
                       >
                         <div className="flex shrink-0 items-center justify-between gap-1">
@@ -504,11 +513,11 @@ const Week24hGridView: React.FC<Week24hGridViewProps> = ({
                               aria-label="Overlap warning"
                             />
                           ) : (
-                            <Dot size="sm" tone={planStatusTone(plan.status)} />
+                            <Dot size="sm" tone={STATUS_MAP[planPumpStatus(plan.status)].tone} />
                           )}
                         </div>
                         <div className="shrink-0 font-mono text-[12px] leading-tight tabular-nums text-ink-muted">
-                          {plan.startTime}–{plan.endTime}
+                          {rangeLabel}
                         </div>
                         <div className="mt-1.5 flex flex-col gap-0.5 overflow-hidden text-[12px]">
                           {plan.assignments.map((a) => {
@@ -575,7 +584,6 @@ export const ShiftPlanningTab: React.FC<ShiftPlanningTabProps> = ({
 
   const plansQ = useShiftPlans(stationId, queryFrom, queryTo);
   const dispensersQ = useDispensers(stationId);
-  const templatesQ = useShiftTemplates();
   const terminalsQ = usePaymentTerminals(stationId);
   const usersQ = useUsers();
   const copyMutation = useCopyShiftPlansMutation();
@@ -599,10 +607,6 @@ export const ShiftPlanningTab: React.FC<ShiftPlanningTabProps> = ({
         (d) => !d.status || d.status === 'ACTIVE',
       ),
     [dispensersQ.data],
-  );
-  const templates = useMemo(
-    () => (templatesQ.data ?? []) as ShiftPlanTemplateOption[],
-    [templatesQ.data],
   );
   const terminals = useMemo(
     () =>
@@ -704,7 +708,9 @@ export const ShiftPlanningTab: React.FC<ShiftPlanningTabProps> = ({
             <span className="px-2 text-[13px] font-medium tabular-nums text-ink-strong">
               {scope === 'day'
                 ? formatShortDay(selectedDate)
-                : `${formatDayMonthShort(weekDates[0])} – ${formatDayMonthShort(weekDates[6])}`}
+                : formatDateSpan(weekDates[0], weekDates[6], {
+                    referenceDate: currentBusinessDate,
+                  })}
             </span>
             <Button
               variant="ghost"
@@ -803,11 +809,8 @@ export const ShiftPlanningTab: React.FC<ShiftPlanningTabProps> = ({
         defaultDate={drawerState.defaultDate}
         defaultTemplateId={drawerState.defaultTemplateId}
         defaultDuId={drawerState.defaultDuId}
-        templates={templates}
-        dispensers={dispensers}
-        staff={staff}
-        terminals={terminals}
         allPlans={allPlans}
+        loadedRange={{ from: queryFrom, to: queryTo }}
         dayStartsAt={dayStartsAt}
         canPlan={canPlan}
         canOpen={canOpen}

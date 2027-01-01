@@ -23,13 +23,21 @@ const createShiftPlan = vi.fn();
 const updateShiftPlan = vi.fn();
 const deleteShiftPlan = vi.fn();
 const copyShiftPlans = vi.fn();
+const listTemplates = vi.fn();
+const listDispensers = vi.fn();
+const listTerminals = vi.fn();
+const listUsers = vi.fn();
 
 vi.mock('../../services/cloud.js', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
-  const Base = actual.CloudShiftService as new () => object;
+  const BaseShift = actual.CloudShiftService as new () => object;
+  const BaseTemplate = actual.CloudShiftTemplateService as new () => object;
+  const BaseDispenser = actual.CloudDispenserService as new () => object;
+  const BaseTerminal = actual.CloudPaymentTerminalService as new () => object;
+  const BaseUser = actual.CloudUserAssignmentService as new () => object;
   return {
     ...actual,
-    CloudShiftService: class extends Base {
+    CloudShiftService: class extends BaseShift {
       openShift = (...a: unknown[]) => openShift(...a);
       getShiftStatus = (...a: unknown[]) => getShiftStatus(...a);
       getShiftPlans = (...a: unknown[]) => getShiftPlans(...a);
@@ -39,11 +47,24 @@ vi.mock('../../services/cloud.js', async (importOriginal) => {
       deleteShiftPlan = (...a: unknown[]) => deleteShiftPlan(...a);
       copyShiftPlans = (...a: unknown[]) => copyShiftPlans(...a);
     },
+    CloudShiftTemplateService: class extends BaseTemplate {
+      listTemplates = (...a: unknown[]) => listTemplates(...a);
+    },
+    CloudDispenserService: class extends BaseDispenser {
+      listDispensers = (...a: unknown[]) => listDispensers(...a);
+    },
+    CloudPaymentTerminalService: class extends BaseTerminal {
+      listTerminals = (...a: unknown[]) => listTerminals(...a);
+    },
+    CloudUserAssignmentService: class extends BaseUser {
+      listUsers = (...a: unknown[]) => listUsers(...a);
+    },
   };
 });
 
 const { ShiftsManagement } = await import('./ShiftsManagement.js');
 const { ShiftPlanningTab } = await import('./ShiftPlanningTab.js');
+const { UpNextPlanStrip } = await import('./UpNextPlanStrip.js');
 const { queryKeys } = await import('../../query/hooks.js');
 
 const STATION = {
@@ -192,6 +213,10 @@ beforeEach(() => {
   updateShiftPlan.mockReset();
   deleteShiftPlan.mockReset();
   copyShiftPlans.mockReset();
+  listTemplates.mockReset().mockResolvedValue(TEMPLATES);
+  listDispensers.mockReset().mockResolvedValue(DISPENSERS);
+  listTerminals.mockReset().mockResolvedValue(TERMINALS);
+  listUsers.mockReset().mockResolvedValue(STAFF);
   stationDay.current = '2026-10-14';
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-10-14T00:30:00.000Z'));
@@ -250,17 +275,39 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
     expect(screen.queryByRole('button', { name: /^Delete$/i })).toBeNull();
   });
 
-  it('renders Day 24h Gantt + Attendant hours strip and switches to Week 24h grid where clicking day header jumps back to Day', async () => {
+  it('renders Day 24h Gantt + Attendant hours strip (12h times, vertical sub-lanes for overlaps) and switches to Week 24h grid', async () => {
     const client = createTestQueryClient();
     seedStatic(client);
+    const duConflictWarnings: ShiftPlanConflictWarning[] = [
+      ...conflictWarnings,
+      {
+        planId: 'plan-m8',
+        conflictingPlanId: 'plan-d12',
+        conflictingTemplateName: 'Day 12h',
+        conflictingBusinessDate: '2026-10-14',
+        resourceType: 'DU',
+        resourceId: 'du-2',
+      },
+      {
+        planId: 'plan-d12',
+        conflictingPlanId: 'plan-m8',
+        conflictingTemplateName: 'Morning 8h',
+        conflictingBusinessDate: '2026-10-14',
+        resourceType: 'DU',
+        resourceId: 'du-2',
+      },
+    ];
+    getShiftPlans.mockResolvedValue({
+      plans: [planMorning, planDay12Conflict],
+      warnings: duConflictWarnings,
+    });
     client.setQueryData(queryKeys.shiftPlans('st-1', '2026-10-13', '2026-10-15'), {
       plans: [planMorning, planDay12Conflict],
-      warnings: conflictWarnings,
+      warnings: duConflictWarnings,
     });
-    // Week range for Wed 2026-10-14 is Mon 2026-10-12..Sun 2026-10-18 (±1 day: 11..19)
     client.setQueryData(queryKeys.shiftPlans('st-1', '2026-10-11', '2026-10-19'), {
       plans: [planMorning, planDay12Conflict],
-      warnings: conflictWarnings,
+      warnings: duConflictWarnings,
     });
     client.setQueryData(queryKeys.shiftPlans('st-1', '2026-10-14', '2026-10-16'), {
       plans: [],
@@ -278,11 +325,22 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
       { queryClient: client },
     );
 
-    // Day view: 24h Gantt + Attendant hours strip + terminal labels
+    // Day view: 24h Gantt + 12h time labels + terminal labels
     expect(screen.getByTestId('planning-day-view')).toBeDefined();
     const du1Track = screen.getByTestId('du-track-DU1');
     expect(within(du1Track).getByText('Ravi Kumar')).toBeDefined();
+    expect(within(du1Track).getByText(/06:00 AM – 02:00 PM/)).toBeDefined();
     expect(within(du1Track).getByText(/HDFC-1, Paytm-1.*\+1 shared/)).toBeDefined();
+
+    // Overlapping plans on DU2 split into separate vertical sub-lanes (both visible & clickable)
+    const du2Track = screen.getByTestId('du-track-DU2');
+    const du2Bars = within(du2Track).getAllByRole('button');
+    expect(du2Bars).toHaveLength(2);
+    expect(du2Bars[0].style.height).toContain('50%');
+    expect(du2Bars[1].style.height).toContain('50%');
+    expect(du2Bars[0].style.top).not.toBe(du2Bars[1].style.top);
+    expect(within(du2Bars[0]).getByLabelText('Overlap warning')).toBeDefined();
+    expect(within(du2Bars[1]).getByLabelText('Overlap warning')).toBeDefined();
 
     const attendantStrip = screen.getByTestId('attendant-hours-strip');
     expect(within(attendantStrip).getByText(/20h · 2 shifts/)).toBeDefined();
@@ -294,7 +352,6 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
     const wedCol = screen.getByTestId('week-col-2026-10-14');
     const wedButtons = within(wedCol).getAllByRole('button');
     expect(wedButtons).toHaveLength(2);
-    // Split side-by-side: each block gets half width
     expect(wedButtons[0].style.width).toContain('50%');
     expect(wedButtons[1].style.width).toContain('50%');
 
@@ -305,12 +362,12 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
   });
 
   it('shows overlap conflict warnings in grid and drawer without blocking saves', async () => {
-    updateShiftPlan.mockResolvedValueOnce({
-      plan: planMorning,
-      warnings: conflictWarnings,
-    });
     getShiftPlans.mockResolvedValue({
       plans: [planMorning, planDay12Conflict],
+      warnings: conflictWarnings,
+    });
+    updateShiftPlan.mockResolvedValueOnce({
+      plan: planMorning,
       warnings: conflictWarnings,
     });
     const client = createTestQueryClient();
@@ -341,6 +398,139 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
     fireEvent.click(saveBtn);
 
     await waitFor(() => expect(updateShiftPlan).toHaveBeenCalledTimes(1));
+  });
+
+  it('renders OPENED plan as read-only in ShiftPlanDrawer with StatusChip', () => {
+    const openedPlan: ShiftPlanWithAssignments = {
+      ...planMorning,
+      id: 'plan-opened',
+      status: 'OPENED',
+      openedShiftId: 'sh-99',
+    };
+    getShiftPlans.mockResolvedValue({ plans: [openedPlan], warnings: [] });
+    const client = createTestQueryClient();
+    seedStatic(client);
+    client.setQueryData(queryKeys.shiftPlans('st-1', '2026-10-13', '2026-10-15'), {
+      plans: [openedPlan],
+      warnings: [],
+    });
+
+    renderWithProviders(
+      <ShiftPlanningTab
+        stationId="st-1"
+        currentBusinessDate="2026-10-14"
+        dayStartsAt="06:00"
+        canPlan
+        canOpen
+      />,
+      { queryClient: client },
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Morning 8h.*DU1.*Ravi Kumar/i }));
+    expect(screen.getByText('Opened')).toBeDefined();
+    expect(screen.getByText(/Linked to an opened Shift — editing is disabled/i)).toBeDefined();
+    expect(screen.queryByRole('button', { name: /Save changes/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Skip$/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Delete$/i })).toBeNull();
+  });
+
+  it('supports Skip, Restore, and Delete (via useConfirm dialog) in ShiftPlanDrawer', async () => {
+    const skippedPlan: ShiftPlanWithAssignments = { ...planMorning, status: 'SKIPPED' };
+    updateShiftPlan
+      .mockResolvedValueOnce({ plan: skippedPlan, warnings: [] })
+      .mockResolvedValueOnce({ plan: planMorning, warnings: [] });
+    deleteShiftPlan.mockResolvedValueOnce({
+      planId: planMorning.id,
+      archivedAt: '2026-10-14T01:00:00Z',
+    });
+
+    const client = createTestQueryClient();
+    seedStatic(client);
+    getShiftPlans.mockResolvedValue({ plans: [planMorning], warnings: [] });
+    client.setQueryData(queryKeys.shiftPlans('st-1', '2026-10-13', '2026-10-15'), {
+      plans: [planMorning],
+      warnings: [],
+    });
+
+    const view = renderWithProviders(
+      <ShiftPlanningTab
+        stationId="st-1"
+        currentBusinessDate="2026-10-14"
+        dayStartsAt="06:00"
+        canPlan
+        canOpen
+      />,
+      { queryClient: client },
+    );
+
+    // Skip flow
+    fireEvent.click(screen.getByRole('button', { name: /Morning 8h.*DU1.*Ravi Kumar/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    await waitFor(() =>
+      expect(updateShiftPlan).toHaveBeenCalledWith(planMorning.id, { status: 'SKIPPED' }),
+    );
+    view.unmount();
+
+    // Restore flow
+    const client2 = createTestQueryClient();
+    seedStatic(client2);
+    getShiftPlans.mockResolvedValue({ plans: [skippedPlan], warnings: [] });
+    client2.setQueryData(queryKeys.shiftPlans('st-1', '2026-10-13', '2026-10-15'), {
+      plans: [skippedPlan],
+      warnings: [],
+    });
+    renderWithProviders(
+      <ShiftPlanningTab
+        stationId="st-1"
+        currentBusinessDate="2026-10-14"
+        dayStartsAt="06:00"
+        canPlan
+        canOpen
+      />,
+      { queryClient: client2 },
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Morning 8h.*DU1.*Ravi Kumar/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    await waitFor(() =>
+      expect(updateShiftPlan).toHaveBeenLastCalledWith(skippedPlan.id, { status: 'PLANNED' }),
+    );
+
+    // Delete flow via ConfirmDialog
+    fireEvent.click(screen.getByRole('button', { name: /Morning 8h.*DU1.*Ravi Kumar/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete shift plan?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete plan' }));
+    await waitFor(() => expect(deleteShiftPlan).toHaveBeenCalledWith(skippedPlan.id));
+  });
+
+  it('shows error with Retry in ShiftPlanDrawer when a reference query fails (never "No active templates")', async () => {
+    listTemplates.mockRejectedValue(new Error('Templates unavailable'));
+    const client = createTestQueryClient();
+    client.setQueryData(queryKeys.dispensers('st-1'), DISPENSERS);
+    client.setQueryData(queryKeys.paymentTerminals('st-1'), TERMINALS);
+    client.setQueryData(queryKeys.users(), STAFF);
+    client.setQueryData(queryKeys.shiftPlans('st-1', '2026-10-13', '2026-10-15'), {
+      plans: [],
+      warnings: [],
+    });
+
+    renderWithProviders(
+      <ShiftPlanningTab
+        stationId="st-1"
+        currentBusinessDate="2026-10-14"
+        dayStartsAt="06:00"
+        canPlan
+        canOpen
+      />,
+      { queryClient: client },
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Plan shift/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain("Couldn't load shift plan options");
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined();
+    });
+    expect(screen.queryByText('No active templates')).toBeNull();
   });
 
   it('toasts exact copied vs. skipped counts when copying from yesterday and last week', async () => {
@@ -444,9 +634,8 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Plan shift/i }));
 
-    // DU1 is pre-checked; select DU2 as well
-    const checkboxes = screen.getAllByRole('checkbox');
-    fireEvent.click(checkboxes[1]); // enable DU2
+    // DU1 is pre-checked; select DU2 as well via pump-ds Checkbox
+    fireEvent.click(screen.getByLabelText('DU2'));
 
     // Pick attendants
     fireEvent.change(screen.getByLabelText(/Attendant/i, { selector: '#plan-attendant-du-1' }), {
@@ -471,14 +660,12 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
     const sharedGroup = screen.getByRole('group', { name: 'Shift-wide shared terminals' });
     const sharedPine = within(sharedGroup).getByRole('button', { name: /Pine-Shared/ });
     fireEvent.click(sharedPine);
-    // Shared terminal claimed by shift-wide is disabled on DU cards
     const pineOnDu1 = screen.getAllByRole('button', {
       name: /Pine-Shared/,
     })[0] as HTMLButtonElement;
     expect(pineOnDu1.disabled).toBe(true);
     expect(pineOnDu1.textContent).toContain('(shared)');
 
-    // HDFC-1 claimed by DU1 is disabled in Shift-wide section
     const hdfcInShared = within(sharedGroup).getByRole('button', {
       name: /HDFC-1/,
     }) as HTMLButtonElement;
@@ -521,12 +708,12 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
 
     const strip = screen.getByRole('region', { name: 'Up next from plan' });
     expect(within(strip).getByText('Morning 8h')).toBeDefined();
+    expect(within(strip).getByText(/06:00 AM – 02:00 PM/)).toBeDefined();
     expect(within(strip).getByText(/DU1, DU2/)).toBeDefined();
     expect(within(strip).getByText(/Ravi Kumar, Kiran Nair/)).toBeDefined();
 
     fireEvent.click(within(strip).getByRole('button', { name: 'Open shift' }));
 
-    // OpenShiftForm pre-fills attendants & leaves opening floats blank
     expect(
       (screen.getByLabelText('Attendant', { selector: '#attendant-du-1' }) as HTMLSelectElement)
         .value,
@@ -562,6 +749,47 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
         { terminalId: 'term-shared', duId: null },
       ],
     });
+  });
+
+  it('UpNextPlanStrip gates actions by permission, shows +N more when >3 plans, and renders error with Retry', () => {
+    const onViewRoster = vi.fn();
+    const onRetry = vi.fn();
+    const fourPlans = [1, 2, 3, 4].map((n) => ({
+      ...planMorning,
+      id: `p-${n}`,
+      templateName: `Shift ${n}`,
+    }));
+
+    const { rerender } = renderWithProviders(
+      <UpNextPlanStrip
+        plans={fourPlans}
+        canOpen={false}
+        canPlan={false}
+        onOpenFromPlan={vi.fn()}
+        onSkipPlan={vi.fn()}
+        onViewRoster={onViewRoster}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Open shift' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '+1 more' }));
+    expect(onViewRoster).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <UpNextPlanStrip
+        plans={undefined}
+        isError
+        onRetry={onRetry}
+        canOpen
+        canPlan
+        onOpenFromPlan={vi.fn()}
+        onSkipPlan={vi.fn()}
+        onViewRoster={onViewRoster}
+      />,
+    );
+    expect(screen.getByRole('alert').textContent).toContain("Couldn't load upcoming shift plans");
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it('shows error with Retry instead of empty state when shift plans query fails', () => {

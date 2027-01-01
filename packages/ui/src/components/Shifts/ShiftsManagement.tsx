@@ -169,9 +169,10 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
     stationSettings.business_day_starts_at,
   );
   const canWorkLiveShift = can(principalFor(userRole), 'shifts.viewLive');
+  const canViewPlanning = can(principalFor(userRole), 'pages.shifts');
   const statusQ = useShiftStatus(stationId, { refetchOnWindowFocus: false });
   const upNextQ = useUpNextShiftPlans(stationId, {
-    enabled: !!stationId && canWorkLiveShift,
+    enabled: !!stationId && canViewPlanning,
   });
   const skipPlanMutation = useUpdateShiftPlanMutation();
   const [skippingPlanId, setSkippingPlanId] = useState<string | null>(null);
@@ -695,7 +696,6 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
   const principal = principalFor(userRole);
   const canPlanShifts = can(principal, 'shifts.plan');
   const canOpenShifts = can(principal, 'shifts.open');
-  const canViewPlanning = can(principal, 'pages.shifts');
   const canEditSetup = activeShift
     ? isZeroState
       ? canAny(principal, ['shifts.open', 'shifts.editActive'])
@@ -1279,6 +1279,8 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
               {!openFormVisible && !awaitingOpenedShift && (
                 <UpNextPlanStrip
                   plans={upNextQ.data?.plans}
+                  isError={upNextQ.isError}
+                  onRetry={() => void upNextQ.refetch()}
                   canOpen={canOpenShifts}
                   canPlan={canPlanShifts}
                   skippingPlanId={skippingPlanId}

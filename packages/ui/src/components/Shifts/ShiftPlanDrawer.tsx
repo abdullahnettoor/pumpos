@@ -1,39 +1,46 @@
 import React, { useMemo, useState } from 'react';
 import { z } from 'zod';
 import {
+  createShiftPlanBodySchema,
   detectShiftPlanConflicts,
   dispenserLabel,
   isValidBusinessDate,
+  shiftBusinessDate,
   type ShiftPlanConflictCandidate,
 } from '@pump/shared';
 import { Drawer } from '../Drawer.js';
 import { Banner } from '../primitives/Banner.js';
+import { useConfirm } from '../primitives/ConfirmDialog.js';
 import { Field, Select, Textarea } from '../primitives/Field.js';
 import { useToast } from '../primitives/ToastProvider.js';
+import { Checkbox } from '../primitives/Toggle.js';
 import {
   Button,
   Chip,
+  DataSection,
   DatePickerButton,
   Form,
   Icon,
   Panel,
+  StatusChip,
   ToggleChip,
+  formatTimeRange12h,
 } from '../../pump-ds/index.js';
 import { useZodForm } from '../../forms/useZodForm.js';
 import { useKeyedSave } from '../../office-records/useKeyedSave.js';
 import {
   useCreateShiftPlanMutation,
   useDeleteShiftPlanMutation,
+  useDispensers,
+  usePaymentTerminals,
+  useShiftPlans,
+  useShiftTemplates,
   useUpdateShiftPlanMutation,
+  useUsers,
 } from '../../query/hooks.js';
 import type { ShiftPlanWithAssignments } from '../../services/cloud.js';
 import { formatShortDay } from '../../utils/format.js';
-import {
-  buildConflictLookup,
-  describeConflict,
-  planStatusLabel,
-  planStatusTone,
-} from './shiftPlanningModel.js';
+import { buildConflictLookup, describeConflict, planPumpStatus } from './shiftPlanningModel.js';
 
 export interface ShiftPlanTemplateOption {
   id: string;
@@ -74,11 +81,9 @@ export interface ShiftPlanDrawerProps {
   defaultDate: string;
   defaultTemplateId?: string;
   defaultDuId?: string;
-  templates: readonly ShiftPlanTemplateOption[];
-  dispensers: readonly ShiftPlanDispenserOption[];
-  staff: readonly ShiftPlanStaffOption[];
-  terminals: readonly ShiftPlanTerminalOption[];
   allPlans: readonly ShiftPlanWithAssignments[];
+  /** Range of `allPlans` loaded by the parent tab; triggers a targeted fetch when `businessDate` leaves it. */
+  loadedRange: { from: string; to: string };
   dayStartsAt: string;
   canPlan: boolean;
   canOpen: boolean;
@@ -91,13 +96,23 @@ interface DraftRow {
   terminalIds: string[];
 }
 
-const formMetaSchema = z.object({
+const formMetaSchema = createShiftPlanBodySchema.pick({ businessDate: true, notes: true }).extend({
   shiftTemplateId: z.string().min(1, 'Select a shift template'),
-  businessDate: z.string().refine(isValidBusinessDate, 'Select a valid business date'),
-  notes: z.string().max(1000, 'Notes must be at most 1000 characters'),
 });
 
-type FormMetaValues = z.infer<typeof formMetaSchema>;
+type FormMetaValues = z.input<typeof formMetaSchema>;
+
+function mergeOptionsWithPlan<T extends { id: string }>(
+  base: readonly T[],
+  extras: readonly T[],
+): T[] {
+  const byId = new Map<string, T>();
+  for (const item of base) byId.set(item.id, item);
+  for (const item of extras) {
+    if (!byId.has(item.id)) byId.set(item.id, item);
+  }
+  return [...byId.values()];
+}
 
 export const ShiftPlanDrawer: React.FC<ShiftPlanDrawerProps> = (props) => {
   if (!props.isOpen) return null;
@@ -109,8 +124,8 @@ export const ShiftPlanDrawer: React.FC<ShiftPlanDrawerProps> = (props) => {
 
 function buildInitialRows(
   plan: ShiftPlanWithAssignments | null,
-  dispensers: readonly ShiftPlanDispenserOption[],
   defaultDuId?: string,
+  fallbackFirstDuId?: string,
 ): DraftRow[] {
   if (plan) {
     return plan.assignments.map((a) => ({
@@ -119,12 +134,8 @@ function buildInitialRows(
       terminalIds: plan.terminalLinks.filter((t) => t.duId === a.duId).map((t) => t.terminalId),
     }));
   }
-  if (defaultDuId) {
-    return [{ duId: defaultDuId, userId: '', terminalIds: [] }];
-  }
-  if (dispensers.length > 0) {
-    return [{ duId: dispensers[0].id, userId: '', terminalIds: [] }];
-  }
+  if (defaultDuId) return [{ duId: defaultDuId, userId: '', terminalIds: [] }];
+  if (fallbackFirstDuId) return [{ duId: fallbackFirstDuId, userId: '', terminalIds: [] }];
   return [];
 }
 
@@ -140,24 +151,48 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
   defaultDate,
   defaultTemplateId,
   defaultDuId,
-  templates,
-  dispensers,
-  staff,
-  terminals,
   allPlans,
+  loadedRange,
   dayStartsAt,
   canPlan,
   canOpen,
   onOpenFromPlan,
 }) => {
   const toast = useToast();
+  const confirm = useConfirm();
   const createMutation = useCreateShiftPlanMutation();
   const updateMutation = useUpdateShiftPlanMutation();
   const deleteMutation = useDeleteShiftPlanMutation();
   const saveKeyed = useKeyedSave(`shift-plan:create:${stationId}:${defaultDate}`);
 
+  const dispensersQ = useDispensers(stationId);
+  const templatesQ = useShiftTemplates();
+  const terminalsQ = usePaymentTerminals(stationId);
+  const usersQ = useUsers();
+
+  const dispensers = useMemo(
+    () =>
+      ((dispensersQ.data ?? []) as ShiftPlanDispenserOption[]).filter(
+        (d) => !d.status || d.status === 'ACTIVE',
+      ),
+    [dispensersQ.data],
+  );
+  const templates = useMemo(
+    () => (templatesQ.data ?? []) as ShiftPlanTemplateOption[],
+    [templatesQ.data],
+  );
+  const terminals = useMemo(
+    () =>
+      ((terminalsQ.data ?? []) as ShiftPlanTerminalOption[]).filter((t) => t.isActive !== false),
+    [terminalsQ.data],
+  );
+  const staff = useMemo(
+    () => ((usersQ.data ?? []) as ShiftPlanStaffOption[]).filter((u) => u.isActive !== false),
+    [usersQ.data],
+  );
+
   const activeTemplates = useMemo(() => templates.filter((t) => t.isActive !== false), [templates]);
-  const initialTemplateId =
+  const fallbackTemplateId =
     plan?.shiftTemplateId ?? defaultTemplateId ?? activeTemplates[0]?.id ?? '';
 
   const isOpened = plan?.status === 'OPENED';
@@ -172,24 +207,50 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
     formState: { errors },
   } = useZodForm<FormMetaValues>(formMetaSchema, {
     defaultValues: {
-      shiftTemplateId: initialTemplateId,
+      shiftTemplateId: fallbackTemplateId,
       businessDate: plan?.businessDate ?? defaultDate,
       notes: plan?.notes ?? '',
     },
+    values: {
+      shiftTemplateId: fallbackTemplateId,
+      businessDate: plan?.businessDate ?? defaultDate,
+      notes: plan?.notes ?? '',
+    },
+    resetOptions: { keepDirtyValues: true },
   });
 
-  const shiftTemplateId = watch('shiftTemplateId');
+  const watchedTemplateId = watch('shiftTemplateId');
+  const shiftTemplateId = watchedTemplateId || fallbackTemplateId;
   const businessDate = watch('businessDate');
 
+  // When the user edits Business date outside the parent's loaded range, fetch
+  // the ±1 day window so live conflict detection stays accurate.
+  const isDateOutsideRange =
+    !plan &&
+    isValidBusinessDate(businessDate) &&
+    (businessDate < loadedRange.from || businessDate > loadedRange.to);
+  const extraPlansQ = useShiftPlans(
+    stationId,
+    isValidBusinessDate(businessDate) ? shiftBusinessDate(businessDate, -1) : '',
+    isValidBusinessDate(businessDate) ? shiftBusinessDate(businessDate, 1) : '',
+    { enabled: isDateOutsideRange },
+  );
+
+  const referencePlans = useMemo(() => {
+    const byId = new Map<string, ShiftPlanWithAssignments>();
+    for (const p of allPlans) byId.set(p.id, p);
+    for (const p of extraPlansQ.data?.plans ?? []) byId.set(p.id, p);
+    return [...byId.values()];
+  }, [allPlans, extraPlansQ.data]);
+
   const [rows, setRows] = useState<DraftRow[]>(() =>
-    buildInitialRows(plan, dispensers, defaultDuId),
+    buildInitialRows(plan, defaultDuId, dispensers[0]?.id),
   );
   const [sharedTerminalIds, setSharedTerminalIds] = useState<string[]>(() =>
     buildInitialSharedTerminals(plan),
   );
   const [assignmentError, setAssignmentError] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const selectedTemplate = useMemo(
     () =>
@@ -205,11 +266,9 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
     [templates, shiftTemplateId, plan],
   );
 
-  // Live non-blocking overlap detection using the exact shared helper as the API.
   const draftConflicts = useMemo(() => {
     if (!selectedTemplate || !isValidBusinessDate(businessDate)) return [];
     const draftId = plan?.id ?? '__draft__';
-    const assignedRows = rows.filter((r) => r.userId !== '' || r.duId !== '');
     const draftCandidate: ShiftPlanConflictCandidate = {
       id: draftId,
       stationId,
@@ -218,17 +277,15 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
       templateName: selectedTemplate.name,
       startTime: selectedTemplate.startTime,
       endTime: selectedTemplate.endTime,
-      assignments: assignedRows
+      assignments: rows
         .filter((r) => r.userId !== '')
         .map((r) => ({ duId: r.duId, userId: r.userId })),
       terminalLinks: [
-        ...assignedRows.flatMap((r) =>
-          r.terminalIds.map((terminalId) => ({ terminalId, duId: r.duId })),
-        ),
+        ...rows.flatMap((r) => r.terminalIds.map((terminalId) => ({ terminalId, duId: r.duId }))),
         ...sharedTerminalIds.map((terminalId) => ({ terminalId, duId: null })),
       ],
     };
-    const others: ShiftPlanConflictCandidate[] = allPlans
+    const others: ShiftPlanConflictCandidate[] = referencePlans
       .filter((p) => p.id !== draftId)
       .map((p) => ({
         id: p.id,
@@ -251,24 +308,23 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
     selectedTemplate,
     rows,
     sharedTerminalIds,
-    allPlans,
+    referencePlans,
     dayStartsAt,
   ]);
 
   const conflictLookup = useMemo(
-    () => buildConflictLookup(allPlans, dispensers, staff, terminals),
-    [allPlans, dispensers, staff, terminals],
+    () => buildConflictLookup(referencePlans, dispensers, staff, terminals),
+    [referencePlans, dispensers, staff, terminals],
   );
 
   const toggleDu = (duId: string) => {
     if (readOnly) return;
     setAssignmentError(null);
-    setRows((prev) => {
-      if (prev.some((r) => r.duId === duId)) {
-        return prev.filter((r) => r.duId !== duId);
-      }
-      return [...prev, { duId, userId: '', terminalIds: [] }];
-    });
+    setRows((prev) =>
+      prev.some((r) => r.duId === duId)
+        ? prev.filter((r) => r.duId !== duId)
+        : [...prev, { duId, userId: '', terminalIds: [] }],
+    );
   };
 
   const updateRowUser = (duId: string, userId: string) => {
@@ -300,10 +356,20 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
     );
   };
 
+  const refsFailedOrPending =
+    templatesQ.isError ||
+    dispensersQ.isError ||
+    terminalsQ.isError ||
+    usersQ.isError ||
+    templatesQ.isPending ||
+    dispensersQ.isPending ||
+    terminalsQ.isPending ||
+    usersQ.isPending;
+
   const busy = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
 
   const onSubmit = async (meta: FormMetaValues) => {
-    if (readOnly) return;
+    if (readOnly || refsFailedOrPending) return;
     setApiError(null);
     setAssignmentError(null);
 
@@ -324,7 +390,7 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
       ...rows.flatMap((r) => r.terminalIds.map((terminalId) => ({ terminalId, duId: r.duId }))),
       ...sharedTerminalIds.map((terminalId) => ({ terminalId, duId: null as string | null })),
     ];
-    const trimmedNotes = meta.notes.trim() || null;
+    const trimmedNotes = (meta.notes ?? '').trim() || null;
 
     try {
       if (plan) {
@@ -361,11 +427,11 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
       }
       onClose();
     } catch (err: unknown) {
-      const message =
+      setApiError(
         err instanceof Error && err.message
           ? err.message
-          : 'Could not save the shift plan. Check your entries and try again.';
-      setApiError(message);
+          : 'Could not save the shift plan. Check your entries and try again.',
+      );
     }
   };
 
@@ -389,6 +455,14 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
 
   const handleDelete = async () => {
     if (!plan || readOnly) return;
+    const confirmed = await confirm({
+      title: 'Delete shift plan?',
+      message: `Remove ${selectedTemplate?.name ?? plan.templateName} on ${formatShortDay(businessDate)} from the roster. This frees the slot while keeping history.`,
+      confirmLabel: 'Delete plan',
+      danger: true,
+    });
+    if (!confirmed) return;
+
     setApiError(null);
     try {
       await deleteMutation.mutateAsync(plan.id);
@@ -412,53 +486,39 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
   const sharedSet = useMemo(() => new Set(sharedTerminalIds), [sharedTerminalIds]);
 
   const subtitle = selectedTemplate
-    ? `${selectedTemplate.startTime}–${selectedTemplate.endTime} · ${formatShortDay(businessDate)}`
+    ? `${formatTimeRange12h(selectedTemplate.startTime, selectedTemplate.endTime)} · ${formatShortDay(businessDate)}`
     : formatShortDay(businessDate);
 
-  const duOptions = useMemo(() => {
-    // Include any dispenser already attached to an existing plan even if inactive,
-    // so historical/opened rows never vanish in read-only or edit view.
-    const byId = new Map<string, ShiftPlanDispenserOption>();
-    for (const du of dispensers) byId.set(du.id, du);
-    if (plan) {
-      for (const a of plan.assignments) {
-        if (!byId.has(a.duId)) {
-          byId.set(a.duId, { id: a.duId, code: a.duCode, name: a.duName });
-        }
-      }
-    }
-    return [...byId.values()];
-  }, [dispensers, plan]);
-
-  const terminalOptions = useMemo(() => {
-    const byId = new Map<string, ShiftPlanTerminalOption>();
-    for (const t of terminals) byId.set(t.id, t);
-    if (plan) {
-      for (const t of plan.terminalLinks) {
-        if (!byId.has(t.terminalId)) {
-          byId.set(t.terminalId, {
-            id: t.terminalId,
-            label: t.terminalLabel,
-            terminalCode: t.terminalCode,
-          });
-        }
-      }
-    }
-    return [...byId.values()];
-  }, [terminals, plan]);
-
-  const staffOptions = useMemo(() => {
-    const byId = new Map<string, ShiftPlanStaffOption>();
-    for (const u of staff) byId.set(u.id, u);
-    if (plan) {
-      for (const a of plan.assignments) {
-        if (!byId.has(a.userId)) {
-          byId.set(a.userId, { id: a.userId, fullName: a.userName });
-        }
-      }
-    }
-    return [...byId.values()];
-  }, [staff, plan]);
+  const duOptions = useMemo(
+    () =>
+      mergeOptionsWithPlan<ShiftPlanDispenserOption>(
+        dispensers,
+        plan ? plan.assignments.map((a) => ({ id: a.duId, code: a.duCode, name: a.duName })) : [],
+      ),
+    [dispensers, plan],
+  );
+  const terminalOptions = useMemo(
+    () =>
+      mergeOptionsWithPlan<ShiftPlanTerminalOption>(
+        terminals,
+        plan
+          ? plan.terminalLinks.map((t) => ({
+              id: t.terminalId,
+              label: t.terminalLabel,
+              terminalCode: t.terminalCode,
+            }))
+          : [],
+      ),
+    [terminals, plan],
+  );
+  const staffOptions = useMemo(
+    () =>
+      mergeOptionsWithPlan<ShiftPlanStaffOption>(
+        staff,
+        plan ? plan.assignments.map((a) => ({ id: a.userId, fullName: a.userName })) : [],
+      ),
+    [staff, plan],
+  );
 
   const formId = 'shift-plan-drawer-form';
 
@@ -472,7 +532,7 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            {plan && !readOnly && !confirmingDelete && (
+            {plan && !readOnly && (
               <>
                 <Button
                   type="button"
@@ -487,37 +547,14 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
                   type="button"
                   variant="ghost"
                   size="sm"
+                  loading={deleteMutation.isPending}
                   disabled={busy}
-                  onClick={() => setConfirmingDelete(true)}
+                  onClick={() => void handleDelete()}
                   className="text-danger-fg"
                 >
                   Delete
                 </Button>
               </>
-            )}
-            {plan && !readOnly && confirmingDelete && (
-              <div className="flex items-center gap-1.5" role="group" aria-label="Confirm delete">
-                <span className="text-[12px] text-ink-muted">Delete this plan?</span>
-                <Button
-                  type="button"
-                  variant="danger"
-                  size="xs"
-                  loading={deleteMutation.isPending}
-                  disabled={busy}
-                  onClick={() => void handleDelete()}
-                >
-                  Confirm delete
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  disabled={busy}
-                  onClick={() => setConfirmingDelete(false)}
-                >
-                  Cancel
-                </Button>
-              </div>
             )}
           </div>
           <div className="flex items-center gap-2">
@@ -545,7 +582,7 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
                 variant="primary"
                 size="sm"
                 loading={createMutation.isPending || updateMutation.isPending}
-                disabled={busy}
+                disabled={busy || refsFailedOrPending}
               >
                 {plan ? 'Save changes' : 'Save plan'}
               </Button>
@@ -554,285 +591,308 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
         </div>
       }
     >
-      <Form
-        id={formId}
-        onSubmit={handleSubmit(onSubmit)}
-        noValidate
-        className="flex flex-col gap-4"
+      <DataSection
+        title="shift plan options"
+        query={[templatesQ, dispensersQ, terminalsQ, usersQ]}
+        shape="bare"
+        placeholderHeight={260}
+        enabled
       >
-        {plan && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Chip tone={planStatusTone(plan.status)} dot size="sm">
-              {planStatusLabel(plan.status)}
-            </Chip>
-            {isOpened && (
-              <span className="text-[12px] text-ink-muted">
-                Linked to an opened Shift — editing is disabled.
-              </span>
-            )}
-            {!isOpened && !canPlan && (
-              <span className="text-[12px] text-ink-muted">
-                Read-only view — you do not have permission to edit shift plans.
-              </span>
-            )}
-          </div>
-        )}
-
-        {apiError && <Banner severity="danger">{apiError}</Banner>}
-
-        {draftConflicts.length > 0 && (
-          <Banner
-            severity="warning"
-            title={`${draftConflicts.length} overlap warning${draftConflicts.length === 1 ? '' : 's'} (non-blocking)`}
-          >
-            <ul className="m-0 flex list-disc flex-col gap-0.5 pl-4 text-[12px]">
-              {draftConflicts.map((c, idx) => (
-                <li key={`${c.conflictingPlanId}-${c.resourceType}-${c.resourceId}-${idx}`}>
-                  {describeConflict(c, conflictLookup)}
-                </li>
-              ))}
-            </ul>
-          </Banner>
-        )}
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field
-            label="Shift template"
-            htmlFor="plan-shift-template"
-            required
-            error={errors.shiftTemplateId?.message}
-          >
-            <Select
-              id="plan-shift-template"
-              disabled={readOnly || !!plan}
-              invalid={!!errors.shiftTemplateId}
-              {...register('shiftTemplateId')}
-            >
-              {activeTemplates.length === 0 && !plan && (
-                <option value="">No active templates</option>
+        <Form
+          id={formId}
+          onSubmit={handleSubmit(onSubmit)}
+          noValidate
+          className="flex flex-col gap-4"
+        >
+          {plan && (
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusChip status={planPumpStatus(plan.status)} size="sm" />
+              {isOpened && (
+                <span className="text-[12px] text-ink-muted">
+                  Linked to an opened Shift — editing is disabled.
+                </span>
               )}
-              {activeTemplates.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} ({t.startTime}–{t.endTime})
-                </option>
-              ))}
-              {plan && !activeTemplates.some((t) => t.id === plan.shiftTemplateId) && (
-                <option value={plan.shiftTemplateId}>
-                  {plan.templateName} ({plan.startTime}–{plan.endTime})
-                </option>
+              {!isOpened && !canPlan && (
+                <span className="text-[12px] text-ink-muted">
+                  Read-only view — you do not have permission to edit shift plans.
+                </span>
               )}
-            </Select>
-          </Field>
-
-          <Field
-            label="Business date"
-            htmlFor="plan-business-date"
-            required
-            error={errors.businessDate?.message}
-          >
-            <DatePickerButton
-              id="plan-business-date"
-              variant="field"
-              aria-label="Business date"
-              value={businessDate}
-              disabled={readOnly || !!plan}
-              invalid={!!errors.businessDate}
-              onChange={(date) => setValue('businessDate', date, { shouldValidate: true })}
-            />
-          </Field>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">
-              Dispensers, Attendants &amp; POS Terminals
-            </span>
-            <span className="font-mono text-[12px] tabular-nums text-ink-muted">
-              {rows.length} of {duOptions.length} selected
-            </span>
-          </div>
-
-          {assignmentError && (
-            <p role="alert" className="text-[12px] text-danger-fg">
-              {assignmentError}
-            </p>
-          )}
-
-          {duOptions.length === 0 ? (
-            <Panel className="p-3 text-[12px] text-ink-muted">
-              No active Dispensers configured at this station.
-            </Panel>
-          ) : (
-            <div className="flex flex-col gap-2">
-              {duOptions.map((du) => {
-                const label =
-                  dispenserLabel({ duCode: du.code, duName: du.name }) ?? du.code ?? du.name ?? '';
-                const row = rows.find((r) => r.duId === du.id);
-                const active = !!row;
-                const duHasConflict = draftConflicts.some(
-                  (c) =>
-                    (c.resourceType === 'DU' && c.resourceId === du.id) ||
-                    (row && c.resourceType === 'ATTENDANT' && c.resourceId === row.userId) ||
-                    (row &&
-                      c.resourceType === 'TERMINAL' &&
-                      row.terminalIds.includes(c.resourceId)),
-                );
-
-                return (
-                  <Panel
-                    key={du.id}
-                    className={
-                      duHasConflict
-                        ? 'border-warning-fg/50 bg-warning-bg/30 p-3'
-                        : active
-                          ? 'p-3'
-                          : 'p-2.5 opacity-75'
-                    }
-                  >
-                    <div className="flex flex-col gap-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] font-medium text-ink-strong">
-                          <input
-                            type="checkbox"
-                            checked={active}
-                            disabled={readOnly}
-                            onChange={() => toggleDu(du.id)}
-                          />
-                          <span className="font-mono">{label}</span>
-                        </label>
-                        <div className="flex items-center gap-1.5">
-                          {duHasConflict && (
-                            <Icon
-                              name="alert-triangle"
-                              size="xs"
-                              className="text-warning-fg"
-                              aria-label={`${label} has an overlap warning`}
-                            />
-                          )}
-                          {active && (
-                            <Chip tone="neutral" size="sm">
-                              {row.terminalIds.length > 0
-                                ? `${row.terminalIds.length} POS`
-                                : 'No POS'}
-                            </Chip>
-                          )}
-                        </div>
-                      </div>
-
-                      {active && row && (
-                        <div className="flex flex-col gap-2.5 pl-5">
-                          <Field label="Attendant" htmlFor={`plan-attendant-${du.id}`} required>
-                            <Select
-                              id={`plan-attendant-${du.id}`}
-                              value={row.userId}
-                              disabled={readOnly}
-                              onChange={(e) => updateRowUser(du.id, e.target.value)}
-                            >
-                              <option value="">— Select attendant —</option>
-                              {staffOptions.map((u) => (
-                                <option key={u.id} value={u.id}>
-                                  {u.fullName}
-                                  {u.role ? ` (${u.role})` : ''}
-                                </option>
-                              ))}
-                            </Select>
-                          </Field>
-
-                          {terminalOptions.length > 0 && (
-                            <Field
-                              label="Payment terminals"
-                              hint="Select one or more POS terminals for this Dispenser"
-                            >
-                              <div className="flex flex-wrap gap-1.5 pt-0.5">
-                                {terminalOptions.map((t) => {
-                                  const selected = row.terminalIds.includes(t.id);
-                                  const ownerDuId = claimedByDuMap.get(t.id);
-                                  const usedByOtherDu =
-                                    ownerDuId !== undefined && ownerDuId !== du.id;
-                                  const usedShared = sharedSet.has(t.id);
-                                  const disabled = readOnly || usedByOtherDu || usedShared;
-                                  const suffix = usedByOtherDu
-                                    ? ' (used)'
-                                    : usedShared
-                                      ? ' (shared)'
-                                      : '';
-                                  return (
-                                    <ToggleChip
-                                      key={t.id}
-                                      pressed={selected}
-                                      disabled={disabled}
-                                      onClick={() => toggleTerminalOnDu(du.id, t.id)}
-                                    >
-                                      {t.label}
-                                      {suffix}
-                                    </ToggleChip>
-                                  );
-                                })}
-                              </div>
-                            </Field>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </Panel>
-                );
-              })}
             </div>
           )}
-        </div>
 
-        {terminalOptions.length > 0 && (
-          <Panel className="p-3" role="group" aria-label="Shift-wide shared terminals">
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">
-                  Shift-wide shared terminals
-                </span>
-                <Chip tone="neutral" size="sm">
-                  {sharedTerminalIds.length} shared
-                </Chip>
+          {apiError && <Banner severity="danger">{apiError}</Banner>}
+
+          {isDateOutsideRange && extraPlansQ.isError && (
+            <Banner severity="warning">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                <span>Couldn&apos;t load overlap checks for {formatShortDay(businessDate)}.</span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  onClick={() => void extraPlansQ.refetch()}
+                >
+                  Retry
+                </Button>
               </div>
-              <p className="text-[12px] text-ink-muted">
-                Terminals not tied to a single Dispenser (available across the shift).
+            </Banner>
+          )}
+
+          {draftConflicts.length > 0 && (
+            <Banner
+              severity="warning"
+              title={`${draftConflicts.length} overlap warning${draftConflicts.length === 1 ? '' : 's'} (non-blocking)`}
+            >
+              <ul className="m-0 flex list-disc flex-col gap-0.5 pl-4 text-[12px]">
+                {draftConflicts.map((c, idx) => (
+                  <li key={`${c.conflictingPlanId}-${c.resourceType}-${c.resourceId}-${idx}`}>
+                    {describeConflict(c, conflictLookup)}
+                  </li>
+                ))}
+              </ul>
+            </Banner>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field
+              label="Shift template"
+              htmlFor="plan-shift-template"
+              required
+              error={errors.shiftTemplateId?.message}
+            >
+              <Select
+                id="plan-shift-template"
+                disabled={readOnly || !!plan}
+                invalid={!!errors.shiftTemplateId}
+                {...register('shiftTemplateId')}
+              >
+                {activeTemplates.length === 0 && !plan && (
+                  <option value="">No active templates</option>
+                )}
+                {activeTemplates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} ({formatTimeRange12h(t.startTime, t.endTime)})
+                  </option>
+                ))}
+                {plan && !activeTemplates.some((t) => t.id === plan.shiftTemplateId) && (
+                  <option value={plan.shiftTemplateId}>
+                    {plan.templateName} ({formatTimeRange12h(plan.startTime, plan.endTime)})
+                  </option>
+                )}
+              </Select>
+            </Field>
+
+            <Field
+              label="Business date"
+              htmlFor="plan-business-date"
+              required
+              error={errors.businessDate?.message}
+            >
+              <DatePickerButton
+                id="plan-business-date"
+                variant="field"
+                aria-label="Business date"
+                value={businessDate}
+                disabled={readOnly || !!plan}
+                invalid={!!errors.businessDate}
+                onChange={(date) => setValue('businessDate', date, { shouldValidate: true })}
+              />
+            </Field>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">
+                Dispensers, Attendants &amp; POS Terminals
+              </span>
+              <span className="font-mono text-[12px] tabular-nums text-ink-muted">
+                {rows.length} of {duOptions.length} selected
+              </span>
+            </div>
+
+            {assignmentError && (
+              <p role="alert" className="text-[12px] text-danger-fg">
+                {assignmentError}
               </p>
-              <div className="flex flex-wrap gap-1.5">
-                {terminalOptions.map((t) => {
-                  const selected = sharedSet.has(t.id);
-                  const claimedDuId = claimedByDuMap.get(t.id);
-                  const claimedByDu = claimedDuId !== undefined;
+            )}
+
+            {duOptions.length === 0 ? (
+              <Panel className="p-3 text-[12px] text-ink-muted">
+                No active Dispensers configured at this station.
+              </Panel>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {duOptions.map((du) => {
+                  const label =
+                    dispenserLabel({ duCode: du.code, duName: du.name }) ??
+                    du.code ??
+                    du.name ??
+                    '';
+                  const row = rows.find((r) => r.duId === du.id);
+                  const active = !!row;
+                  const duHasConflict = draftConflicts.some(
+                    (c) =>
+                      (c.resourceType === 'DU' && c.resourceId === du.id) ||
+                      (row && c.resourceType === 'ATTENDANT' && c.resourceId === row.userId) ||
+                      (row &&
+                        c.resourceType === 'TERMINAL' &&
+                        row.terminalIds.includes(c.resourceId)),
+                  );
+
                   return (
-                    <ToggleChip
-                      key={t.id}
-                      pressed={selected}
-                      disabled={readOnly || claimedByDu}
-                      onClick={() => toggleSharedTerminal(t.id)}
+                    <Panel
+                      key={du.id}
+                      className={
+                        duHasConflict
+                          ? 'border-warning-fg/50 bg-warning-bg/30 p-3'
+                          : active
+                            ? 'p-3'
+                            : 'p-2.5 opacity-75'
+                      }
                     >
-                      {t.label}
-                      {claimedByDu ? ' (on DU)' : ''}
-                    </ToggleChip>
+                      <div className="flex flex-col gap-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <Checkbox
+                            id={`plan-du-${du.id}`}
+                            checked={active}
+                            disabled={readOnly}
+                            label={<span className="font-mono">{label}</span>}
+                            onChange={() => toggleDu(du.id)}
+                          />
+                          <div className="flex items-center gap-1.5">
+                            {duHasConflict && (
+                              <Icon
+                                name="alert-triangle"
+                                size="xs"
+                                className="text-warning-fg"
+                                aria-label={`${label} has an overlap warning`}
+                              />
+                            )}
+                            {active && (
+                              <Chip tone="neutral" size="sm">
+                                {row.terminalIds.length > 0
+                                  ? `${row.terminalIds.length} POS`
+                                  : 'No POS'}
+                              </Chip>
+                            )}
+                          </div>
+                        </div>
+
+                        {active && row && (
+                          <div className="flex flex-col gap-2.5 pl-5">
+                            <Field label="Attendant" htmlFor={`plan-attendant-${du.id}`} required>
+                              <Select
+                                id={`plan-attendant-${du.id}`}
+                                value={row.userId}
+                                disabled={readOnly}
+                                onChange={(e) => updateRowUser(du.id, e.target.value)}
+                              >
+                                <option value="">— Select attendant —</option>
+                                {staffOptions.map((u) => (
+                                  <option key={u.id} value={u.id}>
+                                    {u.fullName}
+                                    {u.role ? ` (${u.role})` : ''}
+                                  </option>
+                                ))}
+                              </Select>
+                            </Field>
+
+                            {terminalOptions.length > 0 && (
+                              <Field
+                                label="Payment terminals"
+                                hint="Select one or more POS terminals for this Dispenser"
+                              >
+                                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                  {terminalOptions.map((t) => {
+                                    const selected = row.terminalIds.includes(t.id);
+                                    const ownerDuId = claimedByDuMap.get(t.id);
+                                    const usedByOtherDu =
+                                      ownerDuId !== undefined && ownerDuId !== du.id;
+                                    const usedShared = sharedSet.has(t.id);
+                                    const disabled = readOnly || usedByOtherDu || usedShared;
+                                    const suffix = usedByOtherDu
+                                      ? ' (used)'
+                                      : usedShared
+                                        ? ' (shared)'
+                                        : '';
+                                    return (
+                                      <ToggleChip
+                                        key={t.id}
+                                        pressed={selected}
+                                        disabled={disabled}
+                                        onClick={() => toggleTerminalOnDu(du.id, t.id)}
+                                      >
+                                        {t.label}
+                                        {suffix}
+                                      </ToggleChip>
+                                    );
+                                  })}
+                                </div>
+                              </Field>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </Panel>
                   );
                 })}
               </div>
-            </div>
-          </Panel>
-        )}
+            )}
+          </div>
 
-        <Field
-          label="Notes"
-          htmlFor="plan-notes"
-          hint="Visible to Managers and Staff on the roster"
-          error={errors.notes?.message}
-        >
-          <Textarea
-            id="plan-notes"
-            rows={2}
-            disabled={readOnly}
-            placeholder="e.g. Tanker expected at 08:00, keep DU3 on diesel"
-            invalid={!!errors.notes}
-            {...register('notes')}
-          />
-        </Field>
-      </Form>
+          {terminalOptions.length > 0 && (
+            <Panel className="p-3" role="group" aria-label="Shift-wide shared terminals">
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">
+                    Shift-wide shared terminals
+                  </span>
+                  <Chip tone="neutral" size="sm">
+                    {sharedTerminalIds.length} shared
+                  </Chip>
+                </div>
+                <p className="text-[12px] text-ink-muted">
+                  Terminals not tied to a single Dispenser (available across the shift).
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {terminalOptions.map((t) => {
+                    const selected = sharedSet.has(t.id);
+                    const claimedDuId = claimedByDuMap.get(t.id);
+                    const claimedByDu = claimedDuId !== undefined;
+                    return (
+                      <ToggleChip
+                        key={t.id}
+                        pressed={selected}
+                        disabled={readOnly || claimedByDu}
+                        onClick={() => toggleSharedTerminal(t.id)}
+                      >
+                        {t.label}
+                        {claimedByDu ? ' (on DU)' : ''}
+                      </ToggleChip>
+                    );
+                  })}
+                </div>
+              </div>
+            </Panel>
+          )}
+
+          <Field
+            label="Notes"
+            htmlFor="plan-notes"
+            hint="Visible to Managers and Staff on the roster"
+            error={errors.notes?.message}
+          >
+            <Textarea
+              id="plan-notes"
+              rows={2}
+              disabled={readOnly}
+              placeholder="e.g. Tanker expected at 08:00, keep DU3 on diesel"
+              invalid={!!errors.notes}
+              {...register('notes')}
+            />
+          </Field>
+        </Form>
+      </DataSection>
     </Drawer>
   );
 };
