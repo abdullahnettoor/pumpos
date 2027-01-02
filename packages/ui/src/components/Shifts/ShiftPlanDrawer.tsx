@@ -753,7 +753,7 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
             )}
 
             {duOptions.length === 0 ? (
-              <Panel className="p-3 text-[12px] text-ink-muted">
+              <Panel flush className="p-3 text-[12px] text-ink-muted">
                 No active Dispensers configured at this station.
               </Panel>
             ) : (
@@ -778,6 +778,7 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
                   return (
                     <Panel
                       key={du.id}
+                      flush
                       className={
                         duHasConflict
                           ? 'border-warning-fg/50 bg-warning-bg/30 p-3'
@@ -877,7 +878,7 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
           </div>
 
           {terminalOptions.length > 0 && (
-            <Panel className="p-3" role="group" aria-label="Shift-wide shared terminals">
+            <Panel flush className="p-3" role="group" aria-label="Shift-wide shared terminals">
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">

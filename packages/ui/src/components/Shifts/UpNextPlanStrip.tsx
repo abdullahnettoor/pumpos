@@ -64,7 +64,7 @@ export const UpNextPlanStrip: React.FC<UpNextPlanStripProps> = ({
     : 'Up next from plan';
 
   return (
-    <Panel className="mb-3 px-3.5 py-2.5" role="region" aria-label="Up next from plan">
+    <Panel flush className="mb-3 px-3.5 py-2.5" role="region" aria-label="Up next from plan">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Icon name="calendar" size="xs" className="text-ink-muted" aria-hidden="true" />
