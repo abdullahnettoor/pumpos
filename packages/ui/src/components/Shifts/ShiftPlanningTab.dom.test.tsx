@@ -995,4 +995,35 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
     });
     expect(screen.queryByText(/A shift plan already exists for/i)).toBeNull();
   });
+
+  it('uses "View existing plan" copy when the duplicate slot is already OPENED', async () => {
+    const client = createTestQueryClient();
+    seedStatic(client);
+    client.setQueryData(queryKeys.shiftPlans('st-1', '2026-10-13', '2026-10-15'), {
+      plans: [{ ...planMorning, status: 'OPENED', openedShiftId: 'shift-1' }],
+      warnings: [],
+    });
+
+    renderWithProviders(
+      <ShiftPlanningTab
+        stationId="st-1"
+        currentBusinessDate="2026-10-14"
+        dayStartsAt="06:00"
+        canPlan
+        canOpen
+      />,
+      { queryClient: client },
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Plan shift/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/An opened shift plan already exists for/i)).toBeDefined();
+    });
+    expect(screen.getByRole('button', { name: 'View existing plan' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Edit existing plan' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Save plan' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
 });

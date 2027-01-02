@@ -675,18 +675,13 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
           {apiError && <Banner severity="danger">{apiError}</Banner>}
 
           {isDateOutsideRange && extraPlansQ.isError && (
-            <Banner severity="warning">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                <span>Couldn&apos;t load overlap checks for {formatShortDay(businessDate)}.</span>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="xs"
-                  onClick={() => void extraPlansQ.refetch()}
-                >
-                  Retry
-                </Button>
-              </div>
+            <Banner
+              severity="warning"
+              actionLabel="Retry"
+              onAction={() => void extraPlansQ.refetch()}
+            >
+              Overlap and duplicate-slot checks are temporarily unavailable for{' '}
+              {formatShortDay(businessDate)} (the server still enforces slot uniqueness on save).
             </Banner>
           )}
 
@@ -738,25 +733,39 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
           </div>
 
           {existingSlotPlan && (
-            <Banner severity="danger">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                <span>
+            <Banner
+              severity="danger"
+              actionLabel={
+                onEditPlan
+                  ? existingSlotPlan.status === 'OPENED'
+                    ? 'View existing plan'
+                    : 'Edit existing plan'
+                  : undefined
+              }
+              onAction={onEditPlan ? () => onEditPlan(existingSlotPlan) : undefined}
+            >
+              {existingSlotPlan.status === 'OPENED' ? (
+                <>
+                  An opened shift plan already exists for{' '}
+                  <strong>{selectedTemplate?.name ?? existingSlotPlan.templateName}</strong> on{' '}
+                  <strong>{formatShortDay(businessDate)}</strong>. Pick another template or date, or
+                  view the existing plan.
+                </>
+              ) : existingSlotPlan.status === 'SKIPPED' ? (
+                <>
+                  A skipped shift plan already exists for{' '}
+                  <strong>{selectedTemplate?.name ?? existingSlotPlan.templateName}</strong> on{' '}
+                  <strong>{formatShortDay(businessDate)}</strong>. Pick another template or date, or
+                  edit the existing plan to restore or delete it.
+                </>
+              ) : (
+                <>
                   A shift plan already exists for{' '}
                   <strong>{selectedTemplate?.name ?? existingSlotPlan.templateName}</strong> on{' '}
                   <strong>{formatShortDay(businessDate)}</strong>. Pick another template or date, or
                   edit the existing plan.
-                </span>
-                {onEditPlan && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="xs"
-                    onClick={() => onEditPlan(existingSlotPlan)}
-                  >
-                    Edit existing plan
-                  </Button>
-                )}
-              </div>
+                </>
+              )}
             </Banner>
           )}
 
