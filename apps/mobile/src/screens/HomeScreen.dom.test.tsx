@@ -58,17 +58,15 @@ vi.mock('@pump/ui', async (importOriginal) => {
       feed.supplierStations.push(stationId);
       return q(feed.suppliers);
     },
+    useMyUpcomingPlans: () =>
+      q(feed.upcomingPlans, {
+        isLoading: feed.upcomingPlansLoading,
+        isError: feed.upcomingPlansError,
+        refetch: feed.upcomingPlansRefetch,
+      }),
   };
 });
 vi.mock('../lib/alerts.js', () => ({ useMobileAlerts: () => feed.alerts }));
-vi.mock('./home/useMyUpcomingPlans.js', () => ({
-  useMyUpcomingPlans: () =>
-    q(feed.upcomingPlans, {
-      isLoading: feed.upcomingPlansLoading,
-      isError: feed.upcomingPlansError,
-      refetch: feed.upcomingPlansRefetch,
-    }),
-}));
 
 const { HomeScreen } = await import('./HomeScreen.js');
 const { NavProvider, useNav } = await import('../shell/nav.js');

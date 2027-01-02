@@ -5,12 +5,8 @@ import {
   type UpdateShiftPlanBody,
 } from '@pump/shared';
 import {
-  BusinessEvents,
   conflictError,
   err,
-  eventFromContext,
-  invariantViolation,
-  notFoundError,
   ok,
   validationError,
   type EventPublisher,
@@ -19,7 +15,12 @@ import {
   type UseCase,
 } from '../../../kernel/index.js';
 import type { InServiceDispenserReader, StaffDirectory } from '../shifts/open-shift.js';
-import { loadPlanConflictWarnings, validateShiftPlanResources } from './helpers.js';
+import {
+  loadEditableShiftPlan,
+  loadPlanConflictWarnings,
+  publishShiftPlanUpdateEvent,
+  validateShiftPlanResources,
+} from './helpers.js';
 import type {
   ShiftPlanRepository,
   ShiftPlanResourceReader,
@@ -71,25 +72,14 @@ export class UpdateShiftPlan implements UseCase<UpdateShiftPlanCommand, UpdateSh
     }
     const cmd = parsed.data;
 
-    const existing = await this.deps.shiftPlans.findById(ctx.organizationId, parsedId.data, {
-      forUpdate: true,
-    });
-    if (
-      !existing ||
-      existing.archivedAt !== null ||
-      (ctx.stationId && existing.stationId !== ctx.stationId)
-    ) {
-      return err(notFoundError('ShiftPlan', parsedId.data));
-    }
-
-    if (existing.status === 'OPENED') {
-      return err(
-        invariantViolation('Opened shift plans cannot be edited', {
-          planId: existing.id,
-          openedShiftId: existing.openedShiftId,
-        }),
-      );
-    }
+    const loaded = await loadEditableShiftPlan(
+      this.deps.shiftPlans,
+      ctx,
+      parsedId.data,
+      'Opened shift plans cannot be edited',
+    );
+    if (!loaded.ok) return err(loaded.error);
+    const existing = loaded.plan;
 
     const nextAssignments =
       cmd.assignments ??
@@ -154,24 +144,7 @@ export class UpdateShiftPlan implements UseCase<UpdateShiftPlanCommand, UpdateSh
       new Set([updated.id]),
     );
 
-    const transitionedToSkipped = existing.status !== 'SKIPPED' && updated.status === 'SKIPPED';
-    await this.deps.events.publish([
-      eventFromContext(ctx, {
-        eventType: transitionedToSkipped
-          ? BusinessEvents.SHIFT_PLAN_SKIPPED
-          : BusinessEvents.SHIFT_PLAN_UPDATED,
-        aggregateType: 'shift_plan',
-        aggregateId: updated.id,
-        stationId: updated.stationId,
-        payload: {
-          planId: updated.id,
-          businessDate: updated.businessDate,
-          shiftTemplateId: updated.shiftTemplateId,
-          status: updated.status,
-          previousStatus: existing.status,
-        },
-      }),
-    ]);
+    await publishShiftPlanUpdateEvent(this.deps.events, ctx, updated, existing.status);
 
     return ok({ plan: updated, warnings });
   }

@@ -2,7 +2,7 @@ export function makeFakeDb(
   selectQueue: any[][] = [],
   executeQueue: any[][] = [],
   insertQueue?: any[][],
-  options: { onExecute?: (statement: unknown) => void } = {},
+  options: { onExecute?: (statement: unknown) => void; updateQueue?: any[][] } = {},
 ) {
   const counter = { selects: 0, executes: 0, inserts: 0, updates: 0, deletes: 0 };
   const chain = (rows: any[]) => {
@@ -37,7 +37,7 @@ export function makeFakeDb(
     },
     update: () => {
       counter.updates += 1;
-      return chain([]);
+      return chain(options.updateQueue ? (options.updateQueue.shift() ?? []) : []);
     },
     delete: () => {
       counter.deletes += 1;

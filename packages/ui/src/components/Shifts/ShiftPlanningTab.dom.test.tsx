@@ -74,28 +74,79 @@ const STATION = {
 } as never;
 
 const TEMPLATES = [
-  { id: 'tpl-m8', name: 'Morning 8h', startTime: '06:00', endTime: '14:00', isActive: true },
-  { id: 'tpl-d12', name: 'Day 12h', startTime: '06:00', endTime: '18:00', isActive: true },
-  { id: 'tpl-a8', name: 'Afternoon 8h', startTime: '14:00', endTime: '22:00', isActive: true },
-  { id: 'tpl-n8', name: 'Night 8h', startTime: '22:00', endTime: '06:00', isActive: true },
+  {
+    id: '20000000-0000-4000-8000-000000000001',
+    name: 'Morning 8h',
+    startTime: '06:00',
+    endTime: '14:00',
+    isActive: true,
+  },
+  {
+    id: '20000000-0000-4000-8000-000000000002',
+    name: 'Day 12h',
+    startTime: '06:00',
+    endTime: '18:00',
+    isActive: true,
+  },
+  {
+    id: '20000000-0000-4000-8000-000000000003',
+    name: 'Afternoon 8h',
+    startTime: '14:00',
+    endTime: '22:00',
+    isActive: true,
+  },
+  {
+    id: '20000000-0000-4000-8000-000000000004',
+    name: 'Night 8h',
+    startTime: '22:00',
+    endTime: '06:00',
+    isActive: true,
+  },
 ];
 
 const DISPENSERS = [
-  { id: 'du-1', code: 'DU1', name: 'DU1', status: 'ACTIVE' },
-  { id: 'du-2', code: 'DU2', name: 'DU2', status: 'ACTIVE' },
+  { id: '30000000-0000-4000-8000-000000000001', code: 'DU1', name: 'DU1', status: 'ACTIVE' },
+  { id: '30000000-0000-4000-8000-000000000002', code: 'DU2', name: 'DU2', status: 'ACTIVE' },
 ];
 
 const STAFF = [
-  { id: 'u-ravi', fullName: 'Ravi Kumar', role: 'Attendant', isActive: true },
-  { id: 'u-kiran', fullName: 'Kiran Nair', role: 'Attendant', isActive: true },
-  { id: 'u-suresh', fullName: 'Suresh Babu', role: 'Attendant', isActive: true },
+  {
+    id: '40000000-0000-4000-8000-000000000001',
+    fullName: 'Ravi Kumar',
+    role: 'Attendant',
+    isActive: true,
+  },
+  {
+    id: '40000000-0000-4000-8000-000000000002',
+    fullName: 'Kiran Nair',
+    role: 'Attendant',
+    isActive: true,
+  },
+  {
+    id: '40000000-0000-4000-8000-000000000003',
+    fullName: 'Suresh Babu',
+    role: 'Attendant',
+    isActive: true,
+  },
 ];
 
 const TERMINALS = [
-  { id: 'term-1', label: 'HDFC-1', supportsCard: true, supportsUpi: true, isActive: true },
-  { id: 'term-2', label: 'Paytm-1', supportsCard: false, supportsUpi: true, isActive: true },
   {
-    id: 'term-shared',
+    id: '50000000-0000-4000-8000-000000000001',
+    label: 'HDFC-1',
+    supportsCard: true,
+    supportsUpi: true,
+    isActive: true,
+  },
+  {
+    id: '50000000-0000-4000-8000-000000000002',
+    label: 'Paytm-1',
+    supportsCard: false,
+    supportsUpi: true,
+    isActive: true,
+  },
+  {
+    id: '50000000-0000-4000-8000-000000000003',
     label: 'Pine-Shared',
     supportsCard: true,
     supportsUpi: true,
@@ -104,11 +155,11 @@ const TERMINALS = [
 ];
 
 const planMorning: ShiftPlanWithAssignments = {
-  id: 'plan-m8',
+  id: '60000000-0000-4000-8000-000000000001',
   organizationId: 'org-1',
   stationId: 'st-1',
   businessDate: '2026-10-14',
-  shiftTemplateId: 'tpl-m8',
+  shiftTemplateId: '20000000-0000-4000-8000-000000000001',
   templateName: 'Morning 8h',
   startTime: '06:00',
   endTime: '14:00',
@@ -121,22 +172,49 @@ const planMorning: ShiftPlanWithAssignments = {
   createdAt: '2026-10-14T00:00:00Z',
   updatedAt: '2026-10-14T00:00:00Z',
   assignments: [
-    { duId: 'du-1', duCode: 'DU1', duName: 'DU1', userId: 'u-ravi', userName: 'Ravi Kumar' },
-    { duId: 'du-2', duCode: 'DU2', duName: 'DU2', userId: 'u-kiran', userName: 'Kiran Nair' },
+    {
+      duId: '30000000-0000-4000-8000-000000000001',
+      duCode: 'DU1',
+      duName: 'DU1',
+      userId: '40000000-0000-4000-8000-000000000001',
+      userName: 'Ravi Kumar',
+    },
+    {
+      duId: '30000000-0000-4000-8000-000000000002',
+      duCode: 'DU2',
+      duName: 'DU2',
+      userId: '40000000-0000-4000-8000-000000000002',
+      userName: 'Kiran Nair',
+    },
   ],
   terminalLinks: [
-    { terminalId: 'term-1', terminalLabel: 'HDFC-1', terminalCode: null, duId: 'du-1' },
-    { terminalId: 'term-2', terminalLabel: 'Paytm-1', terminalCode: null, duId: 'du-1' },
-    { terminalId: 'term-shared', terminalLabel: 'Pine-Shared', terminalCode: null, duId: null },
+    {
+      terminalId: '50000000-0000-4000-8000-000000000001',
+      terminalLabel: 'HDFC-1',
+      terminalCode: null,
+      duId: '30000000-0000-4000-8000-000000000001',
+    },
+    {
+      terminalId: '50000000-0000-4000-8000-000000000002',
+      terminalLabel: 'Paytm-1',
+      terminalCode: null,
+      duId: '30000000-0000-4000-8000-000000000001',
+    },
+    {
+      terminalId: '50000000-0000-4000-8000-000000000003',
+      terminalLabel: 'Pine-Shared',
+      terminalCode: null,
+      duId: null,
+    },
   ],
 };
 
 const planDay12Conflict: ShiftPlanWithAssignments = {
-  id: 'plan-d12',
+  id: '60000000-0000-4000-8000-000000000002',
   organizationId: 'org-1',
   stationId: 'st-1',
   businessDate: '2026-10-14',
-  shiftTemplateId: 'tpl-d12',
+  shiftTemplateId: '20000000-0000-4000-8000-000000000002',
   templateName: 'Day 12h',
   startTime: '06:00',
   endTime: '18:00',
@@ -149,27 +227,33 @@ const planDay12Conflict: ShiftPlanWithAssignments = {
   createdAt: '2026-10-14T00:00:00Z',
   updatedAt: '2026-10-14T00:00:00Z',
   assignments: [
-    { duId: 'du-2', duCode: 'DU2', duName: 'DU2', userId: 'u-ravi', userName: 'Ravi Kumar' },
+    {
+      duId: '30000000-0000-4000-8000-000000000002',
+      duCode: 'DU2',
+      duName: 'DU2',
+      userId: '40000000-0000-4000-8000-000000000001',
+      userName: 'Ravi Kumar',
+    },
   ],
   terminalLinks: [],
 };
 
 const conflictWarnings: ShiftPlanConflictWarning[] = [
   {
-    planId: 'plan-m8',
-    conflictingPlanId: 'plan-d12',
+    planId: '60000000-0000-4000-8000-000000000001',
+    conflictingPlanId: '60000000-0000-4000-8000-000000000002',
     conflictingTemplateName: 'Day 12h',
     conflictingBusinessDate: '2026-10-14',
     resourceType: 'ATTENDANT',
-    resourceId: 'u-ravi',
+    resourceId: '40000000-0000-4000-8000-000000000001',
   },
   {
-    planId: 'plan-d12',
-    conflictingPlanId: 'plan-m8',
+    planId: '60000000-0000-4000-8000-000000000002',
+    conflictingPlanId: '60000000-0000-4000-8000-000000000001',
     conflictingTemplateName: 'Morning 8h',
     conflictingBusinessDate: '2026-10-14',
     resourceType: 'ATTENDANT',
-    resourceId: 'u-ravi',
+    resourceId: '40000000-0000-4000-8000-000000000001',
   },
 ];
 
@@ -281,20 +365,20 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
     const duConflictWarnings: ShiftPlanConflictWarning[] = [
       ...conflictWarnings,
       {
-        planId: 'plan-m8',
-        conflictingPlanId: 'plan-d12',
+        planId: '60000000-0000-4000-8000-000000000001',
+        conflictingPlanId: '60000000-0000-4000-8000-000000000002',
         conflictingTemplateName: 'Day 12h',
         conflictingBusinessDate: '2026-10-14',
         resourceType: 'DU',
-        resourceId: 'du-2',
+        resourceId: '30000000-0000-4000-8000-000000000002',
       },
       {
-        planId: 'plan-d12',
-        conflictingPlanId: 'plan-m8',
+        planId: '60000000-0000-4000-8000-000000000002',
+        conflictingPlanId: '60000000-0000-4000-8000-000000000001',
         conflictingTemplateName: 'Morning 8h',
         conflictingBusinessDate: '2026-10-14',
         resourceType: 'DU',
-        resourceId: 'du-2',
+        resourceId: '30000000-0000-4000-8000-000000000002',
       },
     ];
     getShiftPlans.mockResolvedValue({
@@ -403,7 +487,7 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
   it('renders OPENED plan as read-only in ShiftPlanDrawer with StatusChip', () => {
     const openedPlan: ShiftPlanWithAssignments = {
       ...planMorning,
-      id: 'plan-opened',
+      id: '60000000-0000-4000-8000-000000000003',
       status: 'OPENED',
       openedShiftId: 'sh-99',
     };
@@ -638,12 +722,22 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
     fireEvent.click(screen.getByLabelText('DU2'));
 
     // Pick attendants
-    fireEvent.change(screen.getByLabelText(/Attendant/i, { selector: '#plan-attendant-du-1' }), {
-      target: { value: 'u-ravi' },
-    });
-    fireEvent.change(screen.getByLabelText(/Attendant/i, { selector: '#plan-attendant-du-2' }), {
-      target: { value: 'u-kiran' },
-    });
+    fireEvent.change(
+      screen.getByLabelText(/Attendant/i, {
+        selector: '#plan-attendant-30000000-0000-4000-8000-000000000001',
+      }),
+      {
+        target: { value: '40000000-0000-4000-8000-000000000001' },
+      },
+    );
+    fireEvent.change(
+      screen.getByLabelText(/Attendant/i, {
+        selector: '#plan-attendant-30000000-0000-4000-8000-000000000002',
+      }),
+      {
+        target: { value: '40000000-0000-4000-8000-000000000002' },
+      },
+    );
 
     // Claim TWO POS terminals on DU1
     const hdfcOnDu1 = screen.getAllByRole('button', { name: /HDFC-1/ })[0];
@@ -677,15 +771,27 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
     expect(createShiftPlan.mock.calls[0][0]).toEqual({
       stationId: 'st-1',
       businessDate: '2026-10-14',
-      shiftTemplateId: 'tpl-m8',
+      shiftTemplateId: '20000000-0000-4000-8000-000000000001',
       assignments: [
-        { duId: 'du-1', userId: 'u-ravi' },
-        { duId: 'du-2', userId: 'u-kiran' },
+        {
+          duId: '30000000-0000-4000-8000-000000000001',
+          userId: '40000000-0000-4000-8000-000000000001',
+        },
+        {
+          duId: '30000000-0000-4000-8000-000000000002',
+          userId: '40000000-0000-4000-8000-000000000002',
+        },
       ],
       terminalLinks: [
-        { terminalId: 'term-1', duId: 'du-1' },
-        { terminalId: 'term-2', duId: 'du-1' },
-        { terminalId: 'term-shared', duId: null },
+        {
+          terminalId: '50000000-0000-4000-8000-000000000001',
+          duId: '30000000-0000-4000-8000-000000000001',
+        },
+        {
+          terminalId: '50000000-0000-4000-8000-000000000002',
+          duId: '30000000-0000-4000-8000-000000000001',
+        },
+        { terminalId: '50000000-0000-4000-8000-000000000003', duId: null },
       ],
       notes: null,
     });
@@ -715,16 +821,25 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
     fireEvent.click(within(strip).getByRole('button', { name: 'Open shift' }));
 
     expect(
-      (screen.getByLabelText('Attendant', { selector: '#attendant-du-1' }) as HTMLSelectElement)
-        .value,
-    ).toBe('u-ravi');
+      (
+        screen.getByLabelText('Attendant', {
+          selector: '#attendant-30000000-0000-4000-8000-000000000001',
+        }) as HTMLSelectElement
+      ).value,
+    ).toBe('40000000-0000-4000-8000-000000000001');
     expect(
-      (screen.getByLabelText('Attendant', { selector: '#attendant-du-2' }) as HTMLSelectElement)
-        .value,
-    ).toBe('u-kiran');
+      (
+        screen.getByLabelText('Attendant', {
+          selector: '#attendant-30000000-0000-4000-8000-000000000002',
+        }) as HTMLSelectElement
+      ).value,
+    ).toBe('40000000-0000-4000-8000-000000000002');
     expect(
-      (screen.getByLabelText('Opening float (₹)', { selector: '#float-du-1' }) as HTMLInputElement)
-        .value,
+      (
+        screen.getByLabelText('Opening float (₹)', {
+          selector: '#float-30000000-0000-4000-8000-000000000001',
+        }) as HTMLInputElement
+      ).value,
     ).toBe('');
 
     const startBtn = screen.getByRole('button', {
@@ -736,17 +851,31 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
     await waitFor(() => expect(openShift).toHaveBeenCalledTimes(1));
     expect(openShift.mock.calls[0][0]).toMatchObject({
       stationId: 'st-1',
-      shiftTemplateId: 'tpl-m8',
+      shiftTemplateId: '20000000-0000-4000-8000-000000000001',
       businessDate: '2026-10-14',
-      planId: 'plan-m8',
+      planId: '60000000-0000-4000-8000-000000000001',
       staffAssignments: [
-        { duId: 'du-1', userId: 'u-ravi', openingFloat: 0 },
-        { duId: 'du-2', userId: 'u-kiran', openingFloat: 0 },
+        {
+          duId: '30000000-0000-4000-8000-000000000001',
+          userId: '40000000-0000-4000-8000-000000000001',
+          openingFloat: 0,
+        },
+        {
+          duId: '30000000-0000-4000-8000-000000000002',
+          userId: '40000000-0000-4000-8000-000000000002',
+          openingFloat: 0,
+        },
       ],
       terminalLinks: [
-        { terminalId: 'term-1', duId: 'du-1' },
-        { terminalId: 'term-2', duId: 'du-1' },
-        { terminalId: 'term-shared', duId: null },
+        {
+          terminalId: '50000000-0000-4000-8000-000000000001',
+          duId: '30000000-0000-4000-8000-000000000001',
+        },
+        {
+          terminalId: '50000000-0000-4000-8000-000000000002',
+          duId: '30000000-0000-4000-8000-000000000001',
+        },
+        { terminalId: '50000000-0000-4000-8000-000000000003', duId: null },
       ],
     });
   });
@@ -763,6 +892,7 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
     const { rerender } = renderWithProviders(
       <UpNextPlanStrip
         plans={fourPlans}
+        currentBusinessDate="2026-10-14"
         canOpen={false}
         canPlan={false}
         onOpenFromPlan={vi.fn()}
@@ -777,7 +907,22 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
 
     rerender(
       <UpNextPlanStrip
+        plans={[{ ...planMorning, id: 'p-tomorrow', businessDate: '2026-10-15' }]}
+        currentBusinessDate="2026-10-14"
+        canOpen
+        canPlan
+        onOpenFromPlan={vi.fn()}
+        onSkipPlan={vi.fn()}
+        onViewRoster={onViewRoster}
+      />,
+    );
+    expect(screen.getByText('Up next from plan · Thu 15 Oct')).toBeDefined();
+    expect(screen.getByText('Thu 15 Oct')).toBeDefined();
+
+    rerender(
+      <UpNextPlanStrip
         plans={undefined}
+        currentBusinessDate="2026-10-14"
         isError
         onRetry={onRetry}
         canOpen

@@ -62,9 +62,6 @@ export type PumpStatus =
   | 'active'
   | 'inactive'
   | 'archived'
-  | 'plan-planned'
-  | 'plan-opened'
-  | 'plan-skipped'
   // Sync
   | 'synced'
   | 'syncing'
@@ -169,9 +166,9 @@ export const STATUS_MAP: Record<PumpStatus, StatusMeta> = {
   'shift-live': vocab('shift-live', Radio, { pulse: true }),
   'shift-past-end': vocab('shift-past-end', AlertTriangle),
   'shift-closed': vocab('shift-closed', Lock),
-  'plan-planned': { label: 'Planned', tone: 'info', icon: Clock },
-  'plan-opened': { label: 'Opened', tone: 'success', icon: PlayCircle },
-  'plan-skipped': { label: 'Skipped', tone: 'neutral', icon: CircleSlash },
+  'plan-planned': vocab('plan-planned', Clock),
+  'plan-opened': vocab('plan-opened', PlayCircle),
+  'plan-skipped': vocab('plan-skipped', CircleSlash),
 
   // Business Day / DSSR
   'day-open': vocab('day-open', PlayCircle),

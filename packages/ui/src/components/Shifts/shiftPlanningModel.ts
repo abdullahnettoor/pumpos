@@ -321,3 +321,15 @@ export function formatCopyToastMessage(res: CopyShiftPlansResponse): {
     isInfoOnly: res.copiedCount === 0,
   };
 }
+
+export function filterActiveDispensers<T extends { status?: string | null }>(
+  items: readonly T[] | undefined,
+): T[] {
+  return (items ?? []).filter((d) => !d.status || d.status === 'ACTIVE');
+}
+
+export function filterActiveByFlag<T extends { isActive?: boolean }>(
+  items: readonly T[] | undefined,
+): T[] {
+  return (items ?? []).filter((item) => item.isActive !== false);
+}

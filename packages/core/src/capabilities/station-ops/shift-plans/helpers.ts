@@ -6,10 +6,22 @@ import {
   type ShiftPlanConflictWarning,
   type ShiftPlanTerminalLinkInput,
 } from '@pump/shared';
-import { invariantViolation, validationError } from '../../../kernel/index.js';
-import type { CoreError } from '@pump/shared';
+import {
+  BusinessEvents,
+  eventFromContext,
+  invariantViolation,
+  notFoundError,
+  validationError,
+  type EventPublisher,
+  type ExecutionContext,
+} from '../../../kernel/index.js';
+import type { CoreError, ShiftPlanStatus } from '@pump/shared';
 import type { InServiceDispenserReader, StaffDirectory } from '../shifts/open-shift.js';
-import type { ShiftPlanRepository, ShiftPlanResourceReader } from './ports.js';
+import type {
+  ShiftPlanRepository,
+  ShiftPlanResourceReader,
+  ShiftPlanWithAssignments,
+} from './ports.js';
 
 export interface ShiftPlanValidationDeps {
   dispensers: InServiceDispenserReader;
@@ -156,4 +168,61 @@ export async function loadPlanConflictWarnings(
   return detectShiftPlanConflicts(windowPlans, businessDayStartsAt ?? '00:00').filter((w) =>
     planIds.has(w.planId),
   );
+}
+
+/**
+ * Load a non-archived shift plan scoped to `(organizationId, stationId)` with
+ * `FOR UPDATE` locking and reject `OPENED` plans before mutating.
+ */
+export async function loadEditableShiftPlan(
+  repo: Pick<ShiftPlanRepository, 'findById'>,
+  ctx: Pick<ExecutionContext, 'organizationId' | 'stationId'>,
+  planId: string,
+  openedErrorMessage: string,
+): Promise<{ ok: true; plan: ShiftPlanWithAssignments } | { ok: false; error: CoreError }> {
+  const existing = await repo.findById(ctx.organizationId, planId, { forUpdate: true });
+  if (
+    !existing ||
+    existing.archivedAt !== null ||
+    (ctx.stationId && existing.stationId !== ctx.stationId)
+  ) {
+    return { ok: false, error: notFoundError('ShiftPlan', planId) };
+  }
+  if (existing.status === 'OPENED') {
+    return {
+      ok: false,
+      error: invariantViolation(openedErrorMessage, {
+        planId: existing.id,
+        openedShiftId: existing.openedShiftId,
+      }),
+    };
+  }
+  return { ok: true, plan: existing };
+}
+
+/** Publish `SHIFT_PLAN_SKIPPED` on transition to `SKIPPED`, else `SHIFT_PLAN_UPDATED`. */
+export async function publishShiftPlanUpdateEvent(
+  events: EventPublisher,
+  ctx: ExecutionContext,
+  updated: ShiftPlanWithAssignments,
+  previousStatus: ShiftPlanStatus,
+): Promise<void> {
+  const transitionedToSkipped = previousStatus !== 'SKIPPED' && updated.status === 'SKIPPED';
+  await events.publish([
+    eventFromContext(ctx, {
+      eventType: transitionedToSkipped
+        ? BusinessEvents.SHIFT_PLAN_SKIPPED
+        : BusinessEvents.SHIFT_PLAN_UPDATED,
+      aggregateType: 'shift_plan',
+      aggregateId: updated.id,
+      stationId: updated.stationId,
+      payload: {
+        planId: updated.id,
+        businessDate: updated.businessDate,
+        shiftTemplateId: updated.shiftTemplateId,
+        status: updated.status,
+        previousStatus,
+      },
+    }),
+  ]);
 }

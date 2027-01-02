@@ -1,7 +1,13 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { schema, type DbClient } from '@pump/db';
-import { ArchiveShiftPlan, CopyShiftPlans, CreateShiftPlan, UpdateShiftPlan } from '@pump/core';
+import {
+  ArchiveShiftPlan,
+  CopyShiftPlans,
+  CreateShiftPlan,
+  UpdateShiftPlan,
+  UpdateShiftPlanStatus,
+} from '@pump/core';
 import {
   businessDateSettings,
   can,
@@ -65,6 +71,26 @@ function requireShiftPlanWrite(c: Context<ShiftPlansEnv>, stationId?: string): R
     );
   }
   return null;
+}
+
+async function authorizeShiftPlanRow(
+  c: Context<ShiftPlansEnv>,
+  planId: string,
+): Promise<{ stationId: string } | Response> {
+  const auth = await authorizeRowStation(c.var.db, c.var.user, schema.shiftPlans, planId);
+  if (!auth.authorized) {
+    if (auth.reason === 'NOT_FOUND') {
+      return c.json(
+        { success: false, error: { code: 'NOT_FOUND', message: 'Shift plan not found' } },
+        404,
+      );
+    }
+    return c.json(
+      { success: false, error: { code: 'FORBIDDEN', message: 'No access to this station' } },
+      403,
+    );
+  }
+  return { stationId: auth.stationId };
 }
 
 export const shiftPlansRouter = new Hono<ShiftPlansEnv>();
@@ -282,31 +308,39 @@ shiftPlansRouter.patch(
     const { planId } = c.req.valid('param');
     const body = c.req.valid('json');
     const db = c.var.db;
-    const auth = await authorizeRowStation(db, user, schema.shiftPlans, planId);
-    if (!auth.authorized) {
-      if (auth.reason === 'NOT_FOUND') {
-        return c.json(
-          { success: false, error: { code: 'NOT_FOUND', message: 'Shift plan not found' } },
-          404,
-        );
-      }
-      return c.json(
-        { success: false, error: { code: 'FORBIDDEN', message: 'No access to this station' } },
-        403,
-      );
-    }
+    const auth = await authorizeShiftPlanRow(c, planId);
+    if (auth instanceof Response) return auth;
     const clock = await loadStationClock(db, user.organizationId, auth.stationId);
     if (!clock) return stationNotFound(c);
 
-    const result = await runInTransaction(db, (tx, events) =>
-      new UpdateShiftPlan({
-        shiftPlans: new DrizzleShiftPlanRepository(tx),
-        dispensers: new DrizzleDispenserRepository(tx),
-        staff: new DrizzleStaffDirectory(tx),
-        resources: new DrizzleShiftPlanResourceReader(tx),
-        events,
-      }).execute({ ...body, planId }, buildContext(user, { stationId: auth.stationId, ...clock })),
-    );
+    const isStatusOnly =
+      body.status !== undefined &&
+      body.assignments === undefined &&
+      body.terminalLinks === undefined &&
+      body.notes === undefined;
+
+    const result = isStatusOnly
+      ? await runInTransaction(db, (tx, events) =>
+          new UpdateShiftPlanStatus({
+            shiftPlans: new DrizzleShiftPlanRepository(tx),
+            events,
+          }).execute(
+            { planId, status: body.status! },
+            buildContext(user, { stationId: auth.stationId, ...clock }),
+          ),
+        )
+      : await runInTransaction(db, (tx, events) =>
+          new UpdateShiftPlan({
+            shiftPlans: new DrizzleShiftPlanRepository(tx),
+            dispensers: new DrizzleDispenserRepository(tx),
+            staff: new DrizzleStaffDirectory(tx),
+            resources: new DrizzleShiftPlanResourceReader(tx),
+            events,
+          }).execute(
+            { ...body, planId },
+            buildContext(user, { stationId: auth.stationId, ...clock }),
+          ),
+        );
     return sendResult(c, result);
   },
 );
@@ -322,19 +356,8 @@ shiftPlansRouter.delete(
     if (denied) return denied;
     const { planId } = c.req.valid('param');
     const db = c.var.db;
-    const auth = await authorizeRowStation(db, user, schema.shiftPlans, planId);
-    if (!auth.authorized) {
-      if (auth.reason === 'NOT_FOUND') {
-        return c.json(
-          { success: false, error: { code: 'NOT_FOUND', message: 'Shift plan not found' } },
-          404,
-        );
-      }
-      return c.json(
-        { success: false, error: { code: 'FORBIDDEN', message: 'No access to this station' } },
-        403,
-      );
-    }
+    const auth = await authorizeShiftPlanRow(c, planId);
+    if (auth instanceof Response) return auth;
 
     const result = await runInTransaction(db, (tx, events) =>
       new ArchiveShiftPlan({

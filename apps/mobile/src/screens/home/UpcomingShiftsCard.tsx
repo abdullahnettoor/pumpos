@@ -1,8 +1,7 @@
 import React from 'react';
-import { formatCalendarDate } from '@pump/shared';
-import { formatTimeRange12h } from '@pump/ui/src/pump-ds/time-input/time.js';
+import { dispenserLabel, formatCalendarDate, type UserUpcomingPlan } from '@pump/shared';
+import { formatTimeRange12h, useMyUpcomingPlans } from '@pump/ui';
 import { ListGroup, SectionLabel, StateCard } from '../../ui/index.js';
-import { useMyUpcomingPlans, type UpcomingShiftPlan } from './useMyUpcomingPlans.js';
 
 const MAX_UPCOMING_SHIFTS = 5;
 
@@ -13,12 +12,15 @@ function formatWindow(startTime: string, endTime: string): string {
 }
 
 /** Compact read-only row label for a planned shift's assigned Dispensers. */
-function formatDispensers(plan: UpcomingShiftPlan): string {
-  return plan.dus.map((du) => du.duCode || du.duName).join(', ');
+function formatDispensers(plan: UserUpcomingPlan): string {
+  return plan.dus
+    .map((du) => dispenserLabel({ duCode: du.duCode, duName: du.duName }) ?? du.duCode ?? du.duName)
+    .filter(Boolean)
+    .join(', ');
 }
 
 interface ViewProps {
-  plans: readonly UpcomingShiftPlan[] | undefined;
+  plans: readonly UserUpcomingPlan[] | undefined;
   isLoading: boolean;
   isError: boolean;
   onRetry?: () => void;
