@@ -80,13 +80,16 @@ function makeApp(opts: {
   assignedStationIds?: string[];
   selectQueue?: unknown[][];
   executeQueue?: unknown[][];
+  updateQueue?: unknown[][];
   withIdempotency?: boolean;
   withHealthyAccess?: boolean;
 }) {
   const queue = opts.withHealthyAccess
     ? [...healthyAccessReads(), ...(opts.selectQueue ?? [])]
     : [...(opts.selectQueue ?? [])];
-  const { db, counter } = makeFakeDb(queue, opts.executeQueue ?? []);
+  const { db, counter } = makeFakeDb(queue, opts.executeQueue ?? [], undefined, {
+    updateQueue: opts.updateQueue,
+  });
   const idemStore = new MemoryIdempotencyStore();
   const idempotency = opts.withIdempotency ? createIdempotencyMiddleware(() => idemStore) : null;
   const app = new Hono<{ Variables: { db: unknown; user: unknown } }>();
@@ -458,5 +461,82 @@ describe('shift plans routes — access, validation & self-scoping', () => {
       }),
     });
     expect(mismatch.status).toBe(409);
+  });
+
+  it('PATCH /shifts/plans/:planId dispatches status-only bodies to UpdateShiftPlanStatus and field edits to UpdateShiftPlan', async () => {
+    const planRow = (status: string, notes: string | null) => ({
+      plan: {
+        id: PLAN_1,
+        organizationId: ORG_1,
+        stationId: ST_1,
+        businessDate: '2027-01-01',
+        shiftTemplateId: TPL_1,
+        status,
+        openedShiftId: null,
+        notes,
+        createdBy: USER_1,
+        updatedBy: null,
+        archivedAt: null,
+        createdAt: new Date('2027-01-01T00:00:00.000Z'),
+        updatedAt: new Date('2027-01-01T00:00:00.000Z'),
+      },
+      templateName: 'Morning',
+      startTime: '06:00',
+      endTime: '14:00',
+    });
+
+    const statusApp = makeApp({
+      role: 'Manager',
+      withHealthyAccess: true,
+      updateQueue: [[{ id: PLAN_1 }]], // update ... returning id
+      selectQueue: [
+        [{ stationId: ST_1 }], // authorizeRowStation
+        [{ settings: { timezone: 'Asia/Kolkata', business_day_starts_at: '06:00' } }], // clock
+        [{ id: PLAN_1 }], // findById forUpdate lock
+        [planRow('PLANNED', null)], // findById hydrated
+        [], // assignments
+        [], // terminals
+        [planRow('SKIPPED', null)], // update reload
+        [], // assignments
+        [], // terminals
+        [], // loadPlanConflictWarnings
+      ],
+    }).app;
+    const statusRes = await statusApp.request(`/shifts/plans/${PLAN_1}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'SKIPPED' }),
+    });
+    expect(statusRes.status).toBe(200);
+    const statusBody = (await statusRes.json()) as any;
+    expect(statusBody.success).toBe(true);
+    expect(statusBody.data.plan.status).toBe('SKIPPED');
+
+    const editApp = makeApp({
+      role: 'Manager',
+      withHealthyAccess: true,
+      updateQueue: [[{ id: PLAN_1 }]], // update ... returning id
+      selectQueue: [
+        [{ stationId: ST_1 }], // authorizeRowStation
+        [{ settings: { timezone: 'Asia/Kolkata', business_day_starts_at: '06:00' } }], // clock
+        [{ id: PLAN_1 }], // findById forUpdate lock
+        [planRow('PLANNED', null)], // findById hydrated
+        [], // assignments
+        [], // terminals
+        [planRow('PLANNED', 'Tanker expected')], // update reload
+        [], // assignments
+        [], // terminals
+        [], // loadPlanConflictWarnings
+      ],
+    }).app;
+    const editRes = await editApp.request(`/shifts/plans/${PLAN_1}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notes: 'Tanker expected' }),
+    });
+    expect(editRes.status).toBe(200);
+    const editBody = (await editRes.json()) as any;
+    expect(editBody.success).toBe(true);
+    expect(editBody.data.plan.notes).toBe('Tanker expected');
   });
 });

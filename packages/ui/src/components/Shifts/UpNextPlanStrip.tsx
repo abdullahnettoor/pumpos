@@ -6,8 +6,8 @@ import { formatShortDay } from '../../utils/format.js';
 
 export interface UpNextPlanStripProps {
   plans: readonly ShiftPlanWithAssignments[] | undefined;
-  /** Station's current Business Date (`YYYY-MM-DD`). When provided, fallback plans for a later date display their date explicitly. */
-  currentBusinessDate?: string;
+  /** Station's current Business Date (`YYYY-MM-DD`). Fallback plans for a later date display their date explicitly. */
+  currentBusinessDate: string;
   isError?: boolean;
   onRetry?: () => void;
   canOpen: boolean;
@@ -58,9 +58,7 @@ export const UpNextPlanStrip: React.FC<UpNextPlanStripProps> = ({
   if (allPlanned.length === 0) return null;
   const upcoming = allPlanned.slice(0, MAX_VISIBLE_PLANS);
   const remainingCount = allPlanned.length - upcoming.length;
-  const allFuture =
-    currentBusinessDate !== undefined &&
-    allPlanned.every((p) => p.businessDate !== currentBusinessDate);
+  const allFuture = allPlanned.every((p) => p.businessDate !== currentBusinessDate);
   const headingLabel = allFuture
     ? `Up next from plan · ${formatShortDay(allPlanned[0].businessDate)}`
     : 'Up next from plan';
@@ -98,7 +96,7 @@ export const UpNextPlanStrip: React.FC<UpNextPlanStripProps> = ({
               className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-border-soft bg-surface-alt px-2.5 py-1.5"
             >
               <div className="flex flex-wrap items-center gap-2 text-[13px]">
-                {currentBusinessDate !== undefined && plan.businessDate !== currentBusinessDate && (
+                {plan.businessDate !== currentBusinessDate && (
                   <Chip tone="info" size="sm">
                     {formatShortDay(plan.businessDate)}
                   </Chip>

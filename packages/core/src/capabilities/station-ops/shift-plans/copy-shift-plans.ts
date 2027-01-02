@@ -224,22 +224,24 @@ export class CopyShiftPlans implements UseCase<CopyShiftPlansBody, CopyShiftPlan
       createdIds,
     );
 
-    await this.deps.events.publish([
-      eventFromContext(ctx, {
-        eventType: BusinessEvents.SHIFT_PLANS_COPIED,
-        aggregateType: 'shift_plan',
-        aggregateId: createdPlans[0]?.id ?? cmd.stationId,
-        stationId: cmd.stationId,
-        payload: {
-          mode: cmd.mode,
-          sourceStartDate: cmd.sourceStartDate,
-          targetStartDate: cmd.targetStartDate,
-          copiedCount: createdPlans.length,
-          skippedCount,
-          createdPlanIds: createdPlans.map((p) => p.id),
-        },
-      }),
-    ]);
+    if (createdPlans.length > 0) {
+      await this.deps.events.publish([
+        eventFromContext(ctx, {
+          eventType: BusinessEvents.SHIFT_PLANS_COPIED,
+          aggregateType: 'shift_plan',
+          aggregateId: createdPlans[0].id,
+          stationId: cmd.stationId,
+          payload: {
+            mode: cmd.mode,
+            sourceStartDate: cmd.sourceStartDate,
+            targetStartDate: cmd.targetStartDate,
+            copiedCount: createdPlans.length,
+            skippedCount,
+            createdPlanIds: createdPlans.map((p) => p.id),
+          },
+        }),
+      ]);
+    }
 
     return ok({
       copiedCount: createdPlans.length,

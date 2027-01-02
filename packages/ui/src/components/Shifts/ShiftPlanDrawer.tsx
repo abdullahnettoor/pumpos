@@ -43,9 +43,8 @@ import { formatShortDay } from '../../utils/format.js';
 import {
   buildConflictLookup,
   describeConflict,
+  filterActiveByFlag,
   filterActiveDispensers,
-  filterActiveStaff,
-  filterActiveTerminals,
   planPumpStatus,
 } from './shiftPlanningModel.js';
 
@@ -98,30 +97,16 @@ export interface ShiftPlanDrawerProps {
 }
 
 /**
- * Form schema derived from `createShiftPlanBodySchema` so all fields
- * (`businessDate`, `shiftTemplateId`, `notes`, `assignments`, `terminalLinks`)
- * are validated together inside `useZodForm`. IDs use `min(1)` here so test
- * fixtures with non-UUID ids still work; the API enforces UUIDs.
+ * Form schema reusing the shared `createShiftPlanBodySchema` contract so
+ * UUID checks and array/length constraints stay identical across UI and API.
  */
-const shiftPlanFormSchema = createShiftPlanBodySchema
-  .pick({ businessDate: true, notes: true })
-  .extend({
-    shiftTemplateId: z.string().min(1, 'Select a shift template'),
-    assignments: z
-      .array(
-        z.object({
-          duId: z.string().min(1),
-          userId: z.string().min(1, 'Select an Attendant'),
-        }),
-      )
-      .min(1, 'Select at least one Dispenser for this shift plan.'),
-    terminalLinks: z.array(
-      z.object({
-        terminalId: z.string().min(1),
-        duId: z.string().min(1).nullable(),
-      }),
-    ),
-  });
+const shiftPlanFormSchema = createShiftPlanBodySchema.pick({
+  businessDate: true,
+  shiftTemplateId: true,
+  notes: true,
+  assignments: true,
+  terminalLinks: true,
+});
 
 type ShiftPlanFormValues = z.input<typeof shiftPlanFormSchema>;
 
@@ -203,11 +188,11 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
     [templatesQ.data],
   );
   const terminals = useMemo(
-    () => filterActiveTerminals(terminalsQ.data as ShiftPlanTerminalOption[] | undefined),
+    () => filterActiveByFlag(terminalsQ.data as ShiftPlanTerminalOption[] | undefined),
     [terminalsQ.data],
   );
   const staff = useMemo(
-    () => filterActiveStaff(usersQ.data as ShiftPlanStaffOption[] | undefined),
+    () => filterActiveByFlag(usersQ.data as ShiftPlanStaffOption[] | undefined),
     [usersQ.data],
   );
 
@@ -437,7 +422,7 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
     setApiError(null);
 
     const assignments = values.assignments.map((r) => ({ duId: r.duId, userId: r.userId }));
-    const terminalLinks = values.terminalLinks.map((t) => ({
+    const terminalLinks = (values.terminalLinks ?? []).map((t) => ({
       terminalId: t.terminalId,
       duId: t.duId,
     }));
