@@ -175,7 +175,7 @@ const DayGanttView: React.FC<DayGanttViewProps> = ({
 
   if (displayDispensers.length === 0) {
     return (
-      <Panel className="p-6">
+      <Panel flush className="p-6">
         <EmptyState
           icon={<Icon name="dispenser" size="md" />}
           title="No dispensers configured"
@@ -320,7 +320,7 @@ const DayGanttView: React.FC<DayGanttViewProps> = ({
       <div className="flex flex-col gap-2" data-testid="attendant-hours-strip">
         <SectionHeader title={`Attendant hours · ${formatShortDay(selectedDate)}`} />
         {attendantLoad.length === 0 ? (
-          <Panel className="px-3.5 py-3 text-[12px] text-ink-muted">
+          <Panel flush className="px-3.5 py-3 text-[12px] text-ink-muted">
             No shifts planned for {formatShortDay(selectedDate)}.
           </Panel>
         ) : (
@@ -328,6 +328,7 @@ const DayGanttView: React.FC<DayGanttViewProps> = ({
             {attendantLoad.map((u) => (
               <Panel
                 key={u.userId}
+                flush
                 className={u.hasConflict ? 'border-warning-fg/60 bg-warning-bg/50 p-2.5' : 'p-2.5'}
               >
                 <div className="flex items-center justify-between gap-1">
