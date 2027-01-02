@@ -17,7 +17,12 @@ import {
   User,
   type Role,
   type DashboardOpenShift,
-  ShiftOpenPayload,
+  type ShiftOpenPayload,
+  type ShiftPlanAssignment,
+  type ShiftPlanTerminalLink,
+  type ShiftPlanWithAssignments,
+  type UpcomingPlanDu,
+  type UserUpcomingPlan,
   ShiftClosePayload,
   AttendantHandoverInput,
   type HandoverExpense,
@@ -91,7 +96,6 @@ import {
   type UserPermissionsView,
   type HeadNature,
   type TankRulesSettings,
-  type ShiftPlanStatus,
   type ShiftPlanConflictWarning,
   type CreateShiftPlanBody,
   type UpdateShiftPlanBody,
@@ -149,41 +153,13 @@ export interface UpdateOpenShiftSetupResult {
 
 export type CancelShiftPayload = CancelShiftBody;
 
-export interface ShiftPlanAssignment {
-  duId: string;
-  duCode: string;
-  duName: string;
-  userId: string;
-  userName: string;
-}
-
-export interface ShiftPlanTerminalLink {
-  terminalId: string;
-  terminalLabel: string;
-  terminalCode: string | null;
-  duId: string | null;
-}
-
-export interface ShiftPlanWithAssignments {
-  id: string;
-  organizationId: string;
-  stationId: string;
-  businessDate: string; // YYYY-MM-DD
-  shiftTemplateId: string;
-  templateName: string;
-  startTime: string; // HH:MM
-  endTime: string; // HH:MM
-  status: ShiftPlanStatus;
-  openedShiftId: string | null;
-  notes: string | null;
-  createdBy: string;
-  updatedBy: string | null;
-  archivedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-  assignments: ShiftPlanAssignment[];
-  terminalLinks: ShiftPlanTerminalLink[];
-}
+export type {
+  ShiftPlanAssignment,
+  ShiftPlanTerminalLink,
+  ShiftPlanWithAssignments,
+  UpcomingPlanDu,
+  UserUpcomingPlan,
+};
 
 export interface ShiftPlansListResponse {
   plans: ShiftPlanWithAssignments[];
@@ -192,6 +168,10 @@ export interface ShiftPlansListResponse {
 
 export interface UpNextShiftPlansResponse {
   plans: ShiftPlanWithAssignments[];
+}
+
+export interface MyUpcomingPlansResponse {
+  plans: UserUpcomingPlan[];
 }
 
 export interface ShiftPlanMutationResponse {
@@ -1213,6 +1193,11 @@ export class CloudShiftService {
   async getUpNextShiftPlans(stationId: string): Promise<UpNextShiftPlansResponse> {
     const query = new URLSearchParams({ stationId });
     return request<UpNextShiftPlansResponse>(`/shifts/plans/up-next?${query.toString()}`);
+  }
+
+  async getMyUpcomingPlans(): Promise<UserUpcomingPlan[]> {
+    const data = await request<MyUpcomingPlansResponse>('/shifts/my-upcoming-plans');
+    return data.plans ?? [];
   }
 
   async createShiftPlan(

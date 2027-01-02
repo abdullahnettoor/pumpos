@@ -1279,6 +1279,7 @@ export const ShiftsManagement: React.FC<ShiftsManagementProps> = ({
               {!openFormVisible && !awaitingOpenedShift && (
                 <UpNextPlanStrip
                   plans={upNextQ.data?.plans}
+                  currentBusinessDate={currentBusinessDate}
                   isError={upNextQ.isError}
                   onRetry={() => void upNextQ.refetch()}
                   canOpen={canOpenShifts}

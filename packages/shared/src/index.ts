@@ -32,6 +32,7 @@ export * from './types/party-ageing.js';
 export * from './types/daily-debtors-payables.js';
 export * from './types/party-ledger.js';
 export * from './types/decantation.js';
+export * from './types/shift-plans.js';
 export * from './schemas/validation.js';
 export * from './schemas/shift-setup.js';
 export * from './schemas/shift-plans.js';

@@ -183,6 +183,7 @@ export type {
 } from './components/primitives/Field.js';
 export { computeRange } from './pump-ds/date-range/index.js';
 export type { DateRange, RangePreset, RangeClock } from './pump-ds/date-range/index.js';
+export { formatTimeRange12h } from './pump-ds/time-input/index.js';
 export { Checkbox, Switch } from './components/primitives/Toggle.js';
 export type { CheckboxProps, SwitchProps } from './components/primitives/Toggle.js';
 export { Tooltip, TooltipProvider } from './components/primitives/Tooltip.js';

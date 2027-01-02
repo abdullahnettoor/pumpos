@@ -2,9 +2,12 @@ import React from 'react';
 import { dispenserLabel } from '@pump/shared';
 import { Button, Chip, Icon, Panel, formatTimeRange12h } from '../../pump-ds/index.js';
 import type { ShiftPlanWithAssignments } from '../../services/cloud.js';
+import { formatShortDay } from '../../utils/format.js';
 
 export interface UpNextPlanStripProps {
   plans: readonly ShiftPlanWithAssignments[] | undefined;
+  /** Station's current Business Date (`YYYY-MM-DD`). When provided, fallback plans for a later date display their date explicitly. */
+  currentBusinessDate?: string;
   isError?: boolean;
   onRetry?: () => void;
   canOpen: boolean;
@@ -25,6 +28,7 @@ const MAX_VISIBLE_PLANS = 3;
  */
 export const UpNextPlanStrip: React.FC<UpNextPlanStripProps> = ({
   plans,
+  currentBusinessDate,
   isError = false,
   onRetry,
   canOpen,
@@ -54,6 +58,12 @@ export const UpNextPlanStrip: React.FC<UpNextPlanStripProps> = ({
   if (allPlanned.length === 0) return null;
   const upcoming = allPlanned.slice(0, MAX_VISIBLE_PLANS);
   const remainingCount = allPlanned.length - upcoming.length;
+  const allFuture =
+    currentBusinessDate !== undefined &&
+    allPlanned.every((p) => p.businessDate !== currentBusinessDate);
+  const headingLabel = allFuture
+    ? `Up next from plan · ${formatShortDay(allPlanned[0].businessDate)}`
+    : 'Up next from plan';
 
   return (
     <Panel className="mb-3 px-3.5 py-2.5" role="region" aria-label="Up next from plan">
@@ -61,7 +71,7 @@ export const UpNextPlanStrip: React.FC<UpNextPlanStripProps> = ({
         <div className="flex items-center gap-2">
           <Icon name="calendar" size="xs" className="text-ink-muted" aria-hidden="true" />
           <span className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">
-            Up next from plan
+            {headingLabel}
           </span>
           <Chip tone="neutral" size="sm">
             {allPlanned.length}
@@ -88,6 +98,11 @@ export const UpNextPlanStrip: React.FC<UpNextPlanStripProps> = ({
               className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-border-soft bg-surface-alt px-2.5 py-1.5"
             >
               <div className="flex flex-wrap items-center gap-2 text-[13px]">
+                {currentBusinessDate !== undefined && plan.businessDate !== currentBusinessDate && (
+                  <Chip tone="info" size="sm">
+                    {formatShortDay(plan.businessDate)}
+                  </Chip>
+                )}
                 <span className="font-medium text-ink-strong">{plan.templateName}</span>
                 <span className="font-mono text-[12px] tabular-nums text-ink-muted">
                   ({formatTimeRange12h(plan.startTime, plan.endTime)})

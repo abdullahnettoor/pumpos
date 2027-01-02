@@ -36,6 +36,7 @@ import {
   type TankLevelSettings,
   type UpdateShiftPlanBody,
   type UserPermissionsView,
+  type UserUpcomingPlan,
 } from '@pump/shared';
 import { patchQueryData } from './patches/applyPatch.js';
 import {
@@ -192,6 +193,7 @@ export const queryKeys = {
     ['shift-plans', stationId, from, to] as const,
   upNextShiftPlansPrefix: () => ['shift-plans-up-next'] as const,
   upNextShiftPlans: (stationId: string) => ['shift-plans-up-next', stationId] as const,
+  myUpcomingPlans: () => ['my-upcoming-plans'] as const,
   dashboardSummary: (stationId: string) => ['dashboard-summary', stationId] as const,
   shiftTransactions: (shiftId: string) => ['shift-transactions', shiftId] as const,
   merchandiseHandovers: (shiftId: string) => ['merchandise-handovers', shiftId] as const,
@@ -1329,6 +1331,20 @@ export function useUpNextShiftPlans(
     queryKey: queryKeys.upNextShiftPlans(stationId ?? ''),
     queryFn: () => shiftService.getUpNextShiftPlans(stationId!),
     enabled: !!stationId,
+    ...TIER.operational,
+    ...options,
+  });
+}
+
+/**
+ * Self-scoped read of the signed-in user's next 7 Business Days of `PLANNED`
+ * shift assignments across their assigned stations (`GET /shifts/my-upcoming-plans`).
+ * Operational tier: 15s staleTime, never persisted.
+ */
+export function useMyUpcomingPlans(options?: Options<UserUpcomingPlan[]>) {
+  return useQuery({
+    queryKey: queryKeys.myUpcomingPlans(),
+    queryFn: () => shiftService.getMyUpcomingPlans(),
     ...TIER.operational,
     ...options,
   });
@@ -2584,6 +2600,7 @@ export function useInvalidateOperational() {
       inv(['shift-summaries']),
       inv(queryKeys.shiftPlansPrefix()),
       inv(queryKeys.upNextShiftPlansPrefix()),
+      inv(queryKeys.myUpcomingPlans()),
       inv(['dashboard-summary']),
       inv(['business-day-list']),
       inv(['shift-transactions']),
@@ -2942,6 +2959,7 @@ export function useCancelShiftMutation(stationId: string | null | undefined) {
 function invalidateShiftPlanQueries(qc: QueryClient): void {
   void qc.invalidateQueries({ queryKey: queryKeys.shiftPlansPrefix() });
   void qc.invalidateQueries({ queryKey: queryKeys.upNextShiftPlansPrefix() });
+  void qc.invalidateQueries({ queryKey: queryKeys.myUpcomingPlans() });
 }
 
 export function useCreateShiftPlanMutation() {

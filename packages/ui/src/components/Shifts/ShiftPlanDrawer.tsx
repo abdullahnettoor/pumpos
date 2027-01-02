@@ -40,7 +40,14 @@ import {
 } from '../../query/hooks.js';
 import type { ShiftPlanWithAssignments } from '../../services/cloud.js';
 import { formatShortDay } from '../../utils/format.js';
-import { buildConflictLookup, describeConflict, planPumpStatus } from './shiftPlanningModel.js';
+import {
+  buildConflictLookup,
+  describeConflict,
+  filterActiveDispensers,
+  filterActiveStaff,
+  filterActiveTerminals,
+  planPumpStatus,
+} from './shiftPlanningModel.js';
 
 export interface ShiftPlanTemplateOption {
   id: string;
@@ -90,17 +97,33 @@ export interface ShiftPlanDrawerProps {
   onOpenFromPlan?: (plan: ShiftPlanWithAssignments) => void;
 }
 
-interface DraftRow {
-  duId: string;
-  userId: string;
-  terminalIds: string[];
-}
+/**
+ * Form schema derived from `createShiftPlanBodySchema` so all fields
+ * (`businessDate`, `shiftTemplateId`, `notes`, `assignments`, `terminalLinks`)
+ * are validated together inside `useZodForm`. IDs use `min(1)` here so test
+ * fixtures with non-UUID ids still work; the API enforces UUIDs.
+ */
+const shiftPlanFormSchema = createShiftPlanBodySchema
+  .pick({ businessDate: true, notes: true })
+  .extend({
+    shiftTemplateId: z.string().min(1, 'Select a shift template'),
+    assignments: z
+      .array(
+        z.object({
+          duId: z.string().min(1),
+          userId: z.string().min(1, 'Select an Attendant'),
+        }),
+      )
+      .min(1, 'Select at least one Dispenser for this shift plan.'),
+    terminalLinks: z.array(
+      z.object({
+        terminalId: z.string().min(1),
+        duId: z.string().min(1).nullable(),
+      }),
+    ),
+  });
 
-const formMetaSchema = createShiftPlanBodySchema.pick({ businessDate: true, notes: true }).extend({
-  shiftTemplateId: z.string().min(1, 'Select a shift template'),
-});
-
-type FormMetaValues = z.input<typeof formMetaSchema>;
+type ShiftPlanFormValues = z.input<typeof shiftPlanFormSchema>;
 
 function mergeOptionsWithPlan<T extends { id: string }>(
   base: readonly T[],
@@ -122,26 +145,27 @@ export const ShiftPlanDrawer: React.FC<ShiftPlanDrawerProps> = (props) => {
   return <ShiftPlanDrawerBody key={formKey} {...props} />;
 };
 
-function buildInitialRows(
+function buildInitialAssignments(
   plan: ShiftPlanWithAssignments | null,
   defaultDuId?: string,
   fallbackFirstDuId?: string,
-): DraftRow[] {
+): Array<{ duId: string; userId: string }> {
   if (plan) {
     return plan.assignments.map((a) => ({
       duId: a.duId,
       userId: a.userId,
-      terminalIds: plan.terminalLinks.filter((t) => t.duId === a.duId).map((t) => t.terminalId),
     }));
   }
-  if (defaultDuId) return [{ duId: defaultDuId, userId: '', terminalIds: [] }];
-  if (fallbackFirstDuId) return [{ duId: fallbackFirstDuId, userId: '', terminalIds: [] }];
+  if (defaultDuId) return [{ duId: defaultDuId, userId: '' }];
+  if (fallbackFirstDuId) return [{ duId: fallbackFirstDuId, userId: '' }];
   return [];
 }
 
-function buildInitialSharedTerminals(plan: ShiftPlanWithAssignments | null): string[] {
+function buildInitialTerminalLinks(
+  plan: ShiftPlanWithAssignments | null,
+): Array<{ terminalId: string; duId: string | null }> {
   if (!plan) return [];
-  return plan.terminalLinks.filter((t) => t.duId === null).map((t) => t.terminalId);
+  return plan.terminalLinks.map((t) => ({ terminalId: t.terminalId, duId: t.duId }));
 }
 
 const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
@@ -171,10 +195,7 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
   const usersQ = useUsers();
 
   const dispensers = useMemo(
-    () =>
-      ((dispensersQ.data ?? []) as ShiftPlanDispenserOption[]).filter(
-        (d) => !d.status || d.status === 'ACTIVE',
-      ),
+    () => filterActiveDispensers(dispensersQ.data as ShiftPlanDispenserOption[] | undefined),
     [dispensersQ.data],
   );
   const templates = useMemo(
@@ -182,12 +203,11 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
     [templatesQ.data],
   );
   const terminals = useMemo(
-    () =>
-      ((terminalsQ.data ?? []) as ShiftPlanTerminalOption[]).filter((t) => t.isActive !== false),
+    () => filterActiveTerminals(terminalsQ.data as ShiftPlanTerminalOption[] | undefined),
     [terminalsQ.data],
   );
   const staff = useMemo(
-    () => ((usersQ.data ?? []) as ShiftPlanStaffOption[]).filter((u) => u.isActive !== false),
+    () => filterActiveStaff(usersQ.data as ShiftPlanStaffOption[] | undefined),
     [usersQ.data],
   );
 
@@ -199,22 +219,33 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
   const isSkipped = plan?.status === 'SKIPPED';
   const readOnly = !canPlan || isOpened;
 
+  const fallbackFirstDuId = dispensers[0]?.id;
+  const initialAssignments = useMemo(
+    () => buildInitialAssignments(plan, defaultDuId, fallbackFirstDuId),
+    [plan, defaultDuId, fallbackFirstDuId],
+  );
+  const initialTerminalLinks = useMemo(() => buildInitialTerminalLinks(plan), [plan]);
+
   const {
     register,
     watch,
     setValue,
     handleSubmit,
     formState: { errors },
-  } = useZodForm<FormMetaValues>(formMetaSchema, {
+  } = useZodForm<ShiftPlanFormValues>(shiftPlanFormSchema, {
     defaultValues: {
       shiftTemplateId: fallbackTemplateId,
       businessDate: plan?.businessDate ?? defaultDate,
       notes: plan?.notes ?? '',
+      assignments: initialAssignments,
+      terminalLinks: initialTerminalLinks,
     },
     values: {
       shiftTemplateId: fallbackTemplateId,
       businessDate: plan?.businessDate ?? defaultDate,
       notes: plan?.notes ?? '',
+      assignments: initialAssignments,
+      terminalLinks: initialTerminalLinks,
     },
     resetOptions: { keepDirtyValues: true },
   });
@@ -222,6 +253,24 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
   const watchedTemplateId = watch('shiftTemplateId');
   const shiftTemplateId = watchedTemplateId || fallbackTemplateId;
   const businessDate = watch('businessDate');
+  const formAssignments = watch('assignments');
+  const formTerminalLinks = watch('terminalLinks');
+
+  const rows = useMemo(
+    () =>
+      (formAssignments ?? []).map((a) => ({
+        duId: a.duId,
+        userId: a.userId,
+        terminalIds: (formTerminalLinks ?? [])
+          .filter((t) => t.duId === a.duId)
+          .map((t) => t.terminalId),
+      })),
+    [formAssignments, formTerminalLinks],
+  );
+  const sharedTerminalIds = useMemo(
+    () => (formTerminalLinks ?? []).filter((t) => t.duId === null).map((t) => t.terminalId),
+    [formTerminalLinks],
+  );
 
   // When the user edits Business date outside the parent's loaded range, fetch
   // the ±1 day window so live conflict detection stays accurate.
@@ -243,13 +292,6 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
     return [...byId.values()];
   }, [allPlans, extraPlansQ.data]);
 
-  const [rows, setRows] = useState<DraftRow[]>(() =>
-    buildInitialRows(plan, defaultDuId, dispensers[0]?.id),
-  );
-  const [sharedTerminalIds, setSharedTerminalIds] = useState<string[]>(() =>
-    buildInitialSharedTerminals(plan),
-  );
-  const [assignmentError, setAssignmentError] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
 
   const selectedTemplate = useMemo(
@@ -319,42 +361,64 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
 
   const toggleDu = (duId: string) => {
     if (readOnly) return;
-    setAssignmentError(null);
-    setRows((prev) =>
-      prev.some((r) => r.duId === duId)
-        ? prev.filter((r) => r.duId !== duId)
-        : [...prev, { duId, userId: '', terminalIds: [] }],
-    );
+    const current = formAssignments ?? [];
+    const exists = current.some((a) => a.duId === duId);
+    const nextAssignments = exists
+      ? current.filter((a) => a.duId !== duId)
+      : [...current, { duId, userId: '' }];
+    setValue('assignments', nextAssignments, { shouldValidate: true, shouldDirty: true });
+    if (exists) {
+      const nextLinks = (formTerminalLinks ?? []).filter((t) => t.duId !== duId);
+      setValue('terminalLinks', nextLinks, { shouldValidate: true, shouldDirty: true });
+    }
   };
 
   const updateRowUser = (duId: string, userId: string) => {
     if (readOnly) return;
-    setAssignmentError(null);
-    setRows((prev) => prev.map((r) => (r.duId === duId ? { ...r, userId } : r)));
+    const nextAssignments = (formAssignments ?? []).map((a) =>
+      a.duId === duId ? { ...a, userId } : a,
+    );
+    setValue('assignments', nextAssignments, { shouldValidate: true, shouldDirty: true });
   };
 
   const toggleTerminalOnDu = (duId: string, terminalId: string) => {
     if (readOnly) return;
-    setRows((prev) =>
-      prev.map((r) => {
-        if (r.duId !== duId) return r;
-        const has = r.terminalIds.includes(terminalId);
-        return {
-          ...r,
-          terminalIds: has
-            ? r.terminalIds.filter((id) => id !== terminalId)
-            : [...r.terminalIds, terminalId],
-        };
-      }),
-    );
+    const current = formTerminalLinks ?? [];
+    const has = current.some((t) => t.duId === duId && t.terminalId === terminalId);
+    const nextLinks = has
+      ? current.filter((t) => !(t.duId === duId && t.terminalId === terminalId))
+      : [...current, { terminalId, duId }];
+    setValue('terminalLinks', nextLinks, { shouldValidate: true, shouldDirty: true });
   };
 
   const toggleSharedTerminal = (terminalId: string) => {
     if (readOnly) return;
-    setSharedTerminalIds((prev) =>
-      prev.includes(terminalId) ? prev.filter((id) => id !== terminalId) : [...prev, terminalId],
-    );
+    const current = formTerminalLinks ?? [];
+    const has = current.some((t) => t.duId === null && t.terminalId === terminalId);
+    const nextLinks = has
+      ? current.filter((t) => !(t.duId === null && t.terminalId === terminalId))
+      : [...current, { terminalId, duId: null }];
+    setValue('terminalLinks', nextLinks, { shouldValidate: true, shouldDirty: true });
   };
+
+  const assignmentError = useMemo(() => {
+    const aErr = errors.assignments;
+    if (!aErr) return null;
+    if (typeof aErr.message === 'string') return aErr.message;
+    if (Array.isArray(aErr)) {
+      for (let i = 0; i < aErr.length; i++) {
+        if (aErr[i]?.userId?.message) {
+          const duId = formAssignments?.[i]?.duId;
+          const du = dispensers.find((d) => d.id === duId);
+          const label = du
+            ? (dispenserLabel({ duCode: du.code, duName: du.name }) ?? du.code)
+            : 'DU';
+          return `Select an Attendant for ${label}.`;
+        }
+      }
+    }
+    return null;
+  }, [errors.assignments, formAssignments, dispensers]);
 
   const refsFailedOrPending =
     templatesQ.isError ||
@@ -368,29 +432,16 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
 
   const busy = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
 
-  const onSubmit = async (meta: FormMetaValues) => {
+  const onSubmit = async (values: ShiftPlanFormValues) => {
     if (readOnly || refsFailedOrPending) return;
     setApiError(null);
-    setAssignmentError(null);
 
-    if (rows.length === 0) {
-      setAssignmentError('Select at least one Dispenser for this shift plan.');
-      return;
-    }
-    const unassigned = rows.find((r) => !r.userId);
-    if (unassigned) {
-      const du = dispensers.find((d) => d.id === unassigned.duId);
-      const label = du ? (dispenserLabel({ duCode: du.code, duName: du.name }) ?? du.code) : 'DU';
-      setAssignmentError(`Select an Attendant for ${label}.`);
-      return;
-    }
-
-    const assignments = rows.map((r) => ({ duId: r.duId, userId: r.userId }));
-    const terminalLinks = [
-      ...rows.flatMap((r) => r.terminalIds.map((terminalId) => ({ terminalId, duId: r.duId }))),
-      ...sharedTerminalIds.map((terminalId) => ({ terminalId, duId: null as string | null })),
-    ];
-    const trimmedNotes = (meta.notes ?? '').trim() || null;
+    const assignments = values.assignments.map((r) => ({ duId: r.duId, userId: r.userId }));
+    const terminalLinks = values.terminalLinks.map((t) => ({
+      terminalId: t.terminalId,
+      duId: t.duId,
+    }));
+    const trimmedNotes = (values.notes ?? '').trim() || null;
 
     try {
       if (plan) {
@@ -410,8 +461,8 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
       } else {
         const body = {
           stationId,
-          businessDate: meta.businessDate,
-          shiftTemplateId: meta.shiftTemplateId,
+          businessDate: values.businessDate,
+          shiftTemplateId: values.shiftTemplateId,
           assignments,
           terminalLinks,
           notes: trimmedNotes,

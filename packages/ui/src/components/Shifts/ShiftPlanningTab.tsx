@@ -40,6 +40,9 @@ import {
   buildConflictLookup,
   computeAttendantDayLoad,
   describeConflict,
+  filterActiveDispensers,
+  filterActiveStaff,
+  filterActiveTerminals,
   formatCopyToastMessage,
   groupConflictsByPlan,
   initialsOf,
@@ -602,19 +605,15 @@ export const ShiftPlanningTab: React.FC<ShiftPlanningTabProps> = ({
   const conflictsByPlan = useMemo(() => groupConflictsByPlan(allWarnings), [allWarnings]);
 
   const dispensers = useMemo(
-    () =>
-      ((dispensersQ.data ?? []) as ShiftPlanDispenserOption[]).filter(
-        (d) => !d.status || d.status === 'ACTIVE',
-      ),
+    () => filterActiveDispensers(dispensersQ.data as ShiftPlanDispenserOption[] | undefined),
     [dispensersQ.data],
   );
   const terminals = useMemo(
-    () =>
-      ((terminalsQ.data ?? []) as ShiftPlanTerminalOption[]).filter((t) => t.isActive !== false),
+    () => filterActiveTerminals(terminalsQ.data as ShiftPlanTerminalOption[] | undefined),
     [terminalsQ.data],
   );
   const staff = useMemo(
-    () => ((usersQ.data ?? []) as ShiftPlanStaffOption[]).filter((u) => u.isActive !== false),
+    () => filterActiveStaff(usersQ.data as ShiftPlanStaffOption[] | undefined),
     [usersQ.data],
   );
 

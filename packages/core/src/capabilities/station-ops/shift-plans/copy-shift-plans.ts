@@ -227,8 +227,8 @@ export class CopyShiftPlans implements UseCase<CopyShiftPlansBody, CopyShiftPlan
     await this.deps.events.publish([
       eventFromContext(ctx, {
         eventType: BusinessEvents.SHIFT_PLANS_COPIED,
-        aggregateType: 'Station',
-        aggregateId: cmd.stationId,
+        aggregateType: 'shift_plan',
+        aggregateId: createdPlans[0]?.id ?? cmd.stationId,
         stationId: cmd.stationId,
         payload: {
           mode: cmd.mode,
@@ -236,6 +236,7 @@ export class CopyShiftPlans implements UseCase<CopyShiftPlansBody, CopyShiftPlan
           targetStartDate: cmd.targetStartDate,
           copiedCount: createdPlans.length,
           skippedCount,
+          createdPlanIds: createdPlans.map((p) => p.id),
         },
       }),
     ]);

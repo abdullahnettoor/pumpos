@@ -50,6 +50,7 @@ vi.mock('@pump/ui', async (importOriginal) => {
   return {
     ...actual,
     useMyAssignment: () => assignment,
+    useMyUpcomingPlans: () => upcomingPlans,
     useAccess: () => access,
     useStations: () => ({
       data: [
@@ -74,9 +75,6 @@ vi.mock('@pump/ui', async (importOriginal) => {
 });
 
 vi.mock('../components/CashCountSheet.js', () => ({ CashCountSheet: () => null }));
-vi.mock('./home/useMyUpcomingPlans.js', () => ({
-  useMyUpcomingPlans: () => upcomingPlans,
-}));
 
 const { AttendantScreen } = await import('./AttendantScreen.js');
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');

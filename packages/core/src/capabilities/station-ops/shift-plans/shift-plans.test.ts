@@ -21,6 +21,7 @@ import type {
   UpdateShiftPlanPatch,
 } from './ports.js';
 import { UpdateShiftPlan } from './update-shift-plan.js';
+import { UpdateShiftPlanStatus } from './update-shift-plan-status.js';
 
 const ORG_1 = '00000000-0000-4000-8000-000000000001';
 const ORG_2 = '00000000-0000-4000-8000-000000000002';
@@ -595,10 +596,49 @@ describe('CopyShiftPlans', () => {
         reason: 'NO_ACTIVE_ASSIGNMENTS',
       },
     ]);
-    const copyEvent = h.eventStore.events.find(
-      (e) => e.eventType === BusinessEvents.SHIFT_PLANS_COPIED,
+    const copyEvent = h.eventStore.events
+      .filter((e) => e.eventType === BusinessEvents.SHIFT_PLANS_COPIED)
+      .at(-1);
+    expect(copyEvent).toMatchObject({
+      aggregateType: 'shift_plan',
+      aggregateId: weekRes.data.createdPlans[0]?.id,
+    });
+  });
+
+  it('UpdateShiftPlanStatus toggles PLANNED <-> SKIPPED and rejects OPENED plans', async () => {
+    const h = makeHarness();
+    const create = new CreateShiftPlan(h.deps);
+    const updateStatus = new UpdateShiftPlanStatus({
+      shiftPlans: h.shiftPlans,
+      events: h.deps.events,
+    });
+
+    const created = await create.execute(
+      {
+        stationId: ST_1,
+        businessDate: '2027-01-01',
+        shiftTemplateId: TPL_MORNING,
+        assignments: [{ duId: DU_1, userId: USER_1 }],
+      },
+      makeCtx(),
     );
-    expect(copyEvent).toMatchObject({ aggregateType: 'Station', aggregateId: ST_1 });
+    if (!created.success) throw new Error('expected create success');
+    const planId = created.data.plan.id;
+
+    const skipped = await updateStatus.execute({ planId, status: 'SKIPPED' }, makeCtx());
+    expect(skipped.success).toBe(true);
+    if (skipped.success) expect(skipped.data.plan.status).toBe('SKIPPED');
+    expect(h.eventStore.events.at(-1)?.eventType).toBe(BusinessEvents.SHIFT_PLAN_SKIPPED);
+
+    const restored = await updateStatus.execute({ planId, status: 'PLANNED' }, makeCtx());
+    expect(restored.success).toBe(true);
+    if (restored.success) expect(restored.data.plan.status).toBe('PLANNED');
+    expect(h.eventStore.events.at(-1)?.eventType).toBe(BusinessEvents.SHIFT_PLAN_UPDATED);
+
+    h.rows[0].status = 'OPENED';
+    const rejected = await updateStatus.execute({ planId, status: 'SKIPPED' }, makeCtx());
+    expect(rejected.success).toBe(false);
+    if (!rejected.success) expect(rejected.error.code).toBe('INVARIANT_VIOLATION');
   });
 
   it('handles atomic conflict returns, invalid actorId/planId, and forUpdate locking', async () => {

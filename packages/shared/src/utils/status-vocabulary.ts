@@ -21,6 +21,8 @@ export type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 export type VarianceStatusState = 'balanced' | 'surplus' | 'short';
 export type HandoverStatusState = 'handover-pending' | 'handover-due' | 'handover-recorded';
 export type ShiftStatusState = 'shift-live' | 'shift-past-end' | 'shift-closed';
+/** A Shift Plan (roster slot) lifecycle state. */
+export type ShiftPlanStatusState = 'plan-planned' | 'plan-opened' | 'plan-skipped';
 /** A Business Day and its DSSR. */
 export type DayStatusState = 'day-open' | 'day-draft' | 'day-sealed' | 'day-final';
 /** A party (customer, supplier, member) or a setup record. */
@@ -79,6 +81,7 @@ export type PumpState =
   | PriceStatusState
   | HandoverStatusState
   | ShiftStatusState
+  | ShiftPlanStatusState
   | DayStatusState
   | PartyStatusState
   | MemberStatusState
@@ -130,6 +133,10 @@ const VOCABULARY: Record<PumpState, StatusPresentation> = {
   'shift-live': { label: 'Live', tone: 'success' },
   'shift-past-end': { label: 'Past scheduled end', tone: 'warning' },
   'shift-closed': { label: 'Closed', tone: 'neutral' },
+
+  'plan-planned': { label: 'Planned', tone: 'info' },
+  'plan-opened': { label: 'Opened', tone: 'success' },
+  'plan-skipped': { label: 'Skipped', tone: 'neutral' },
 
   'day-open': { label: 'Open', tone: 'success' },
   'day-draft': { label: 'Draft', tone: 'warning' },

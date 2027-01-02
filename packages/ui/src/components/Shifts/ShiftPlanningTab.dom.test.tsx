@@ -777,6 +777,19 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
 
     rerender(
       <UpNextPlanStrip
+        plans={[{ ...planMorning, id: 'p-tomorrow', businessDate: '2026-10-15' }]}
+        currentBusinessDate="2026-10-14"
+        canOpen
+        canPlan
+        onOpenFromPlan={vi.fn()}
+        onSkipPlan={vi.fn()}
+        onViewRoster={onViewRoster}
+      />,
+    );
+    expect(screen.getAllByText(/15 Oct/i).length).toBeGreaterThan(0);
+
+    rerender(
+      <UpNextPlanStrip
         plans={undefined}
         isError
         onRetry={onRetry}
