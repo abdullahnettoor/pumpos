@@ -814,6 +814,7 @@ export const ShiftPlanningTab: React.FC<ShiftPlanningTabProps> = ({
         canPlan={canPlan}
         canOpen={canOpen}
         onOpenFromPlan={onOpenFromPlan}
+        onEditPlan={openEditDrawer}
       />
     </div>
   );

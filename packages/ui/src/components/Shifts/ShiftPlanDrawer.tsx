@@ -94,6 +94,8 @@ export interface ShiftPlanDrawerProps {
   canPlan: boolean;
   canOpen: boolean;
   onOpenFromPlan?: (plan: ShiftPlanWithAssignments) => void;
+  /** Switches the drawer straight into editing an already-occupied `(date, template)` slot. */
+  onEditPlan?: (plan: ShiftPlanWithAssignments) => void;
 }
 
 /**
@@ -166,6 +168,7 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
   canPlan,
   canOpen,
   onOpenFromPlan,
+  onEditPlan,
 }) => {
   const toast = useToast();
   const confirm = useConfirm();
@@ -293,8 +296,20 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
     [templates, shiftTemplateId, plan],
   );
 
+  const existingSlotPlan = useMemo(() => {
+    if (plan || !shiftTemplateId || !isValidBusinessDate(businessDate)) return null;
+    return (
+      referencePlans.find(
+        (p) =>
+          p.archivedAt === null &&
+          p.businessDate === businessDate &&
+          p.shiftTemplateId === shiftTemplateId,
+      ) ?? null
+    );
+  }, [plan, shiftTemplateId, businessDate, referencePlans]);
+
   const draftConflicts = useMemo(() => {
-    if (!selectedTemplate || !isValidBusinessDate(businessDate)) return [];
+    if (!selectedTemplate || !isValidBusinessDate(businessDate) || existingSlotPlan) return [];
     const draftId = plan?.id ?? '__draft__';
     const draftCandidate: ShiftPlanConflictCandidate = {
       id: draftId,
@@ -337,6 +352,7 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
     sharedTerminalIds,
     referencePlans,
     dayStartsAt,
+    existingSlotPlan,
   ]);
 
   const conflictLookup = useMemo(
@@ -418,7 +434,7 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
   const busy = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
 
   const onSubmit = async (values: ShiftPlanFormValues) => {
-    if (readOnly || refsFailedOrPending) return;
+    if (readOnly || refsFailedOrPending || existingSlotPlan) return;
     setApiError(null);
 
     const assignments = values.assignments.map((r) => ({ duId: r.duId, userId: r.userId }));
@@ -618,7 +634,7 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
                 variant="primary"
                 size="sm"
                 loading={createMutation.isPending || updateMutation.isPending}
-                disabled={busy || refsFailedOrPending}
+                disabled={busy || refsFailedOrPending || !!existingSlotPlan}
               >
                 {plan ? 'Save changes' : 'Save plan'}
               </Button>
@@ -674,21 +690,6 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
             </Banner>
           )}
 
-          {draftConflicts.length > 0 && (
-            <Banner
-              severity="warning"
-              title={`${draftConflicts.length} overlap warning${draftConflicts.length === 1 ? '' : 's'} (non-blocking)`}
-            >
-              <ul className="m-0 flex list-disc flex-col gap-0.5 pl-4 text-[12px]">
-                {draftConflicts.map((c, idx) => (
-                  <li key={`${c.conflictingPlanId}-${c.resourceType}-${c.resourceId}-${idx}`}>
-                    {describeConflict(c, conflictLookup)}
-                  </li>
-                ))}
-              </ul>
-            </Banner>
-          )}
-
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field
               label="Shift template"
@@ -736,6 +737,29 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
             </Field>
           </div>
 
+          {existingSlotPlan && (
+            <Banner severity="danger">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                <span>
+                  A shift plan already exists for{' '}
+                  <strong>{selectedTemplate?.name ?? existingSlotPlan.templateName}</strong> on{' '}
+                  <strong>{formatShortDay(businessDate)}</strong>. Pick another template or date, or
+                  edit the existing plan.
+                </span>
+                {onEditPlan && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="xs"
+                    onClick={() => onEditPlan(existingSlotPlan)}
+                  >
+                    Edit existing plan
+                  </Button>
+                )}
+              </div>
+            </Banner>
+          )}
+
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">
@@ -745,6 +769,21 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
                 {rows.length} of {duOptions.length} selected
               </span>
             </div>
+
+            {draftConflicts.length > 0 && (
+              <Banner
+                severity="warning"
+                title={`${draftConflicts.length} overlap warning${draftConflicts.length === 1 ? '' : 's'} (non-blocking)`}
+              >
+                <ul className="m-0 flex list-disc flex-col gap-0.5 pl-4 text-[12px]">
+                  {draftConflicts.map((c, idx) => (
+                    <li key={`${c.conflictingPlanId}-${c.resourceType}-${c.resourceId}-${idx}`}>
+                      {describeConflict(c, conflictLookup)}
+                    </li>
+                  ))}
+                </ul>
+              </Banner>
+            )}
 
             {assignmentError && (
               <p role="alert" className="text-[12px] text-danger-fg">
