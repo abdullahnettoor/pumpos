@@ -94,6 +94,8 @@ export interface ShiftPlanDrawerProps {
   canPlan: boolean;
   canOpen: boolean;
   onOpenFromPlan?: (plan: ShiftPlanWithAssignments) => void;
+  /** Switches the drawer straight into editing an already-occupied `(date, template)` slot. */
+  onEditPlan?: (plan: ShiftPlanWithAssignments) => void;
 }
 
 /**
@@ -166,6 +168,7 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
   canPlan,
   canOpen,
   onOpenFromPlan,
+  onEditPlan,
 }) => {
   const toast = useToast();
   const confirm = useConfirm();
@@ -293,8 +296,20 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
     [templates, shiftTemplateId, plan],
   );
 
+  const existingSlotPlan = useMemo(() => {
+    if (plan || !shiftTemplateId || !isValidBusinessDate(businessDate)) return null;
+    return (
+      referencePlans.find(
+        (p) =>
+          p.archivedAt === null &&
+          p.businessDate === businessDate &&
+          p.shiftTemplateId === shiftTemplateId,
+      ) ?? null
+    );
+  }, [plan, shiftTemplateId, businessDate, referencePlans]);
+
   const draftConflicts = useMemo(() => {
-    if (!selectedTemplate || !isValidBusinessDate(businessDate)) return [];
+    if (!selectedTemplate || !isValidBusinessDate(businessDate) || existingSlotPlan) return [];
     const draftId = plan?.id ?? '__draft__';
     const draftCandidate: ShiftPlanConflictCandidate = {
       id: draftId,
@@ -337,6 +352,7 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
     sharedTerminalIds,
     referencePlans,
     dayStartsAt,
+    existingSlotPlan,
   ]);
 
   const conflictLookup = useMemo(
@@ -418,7 +434,7 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
   const busy = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
 
   const onSubmit = async (values: ShiftPlanFormValues) => {
-    if (readOnly || refsFailedOrPending) return;
+    if (readOnly || refsFailedOrPending || existingSlotPlan) return;
     setApiError(null);
 
     const assignments = values.assignments.map((r) => ({ duId: r.duId, userId: r.userId }));
@@ -618,7 +634,7 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
                 variant="primary"
                 size="sm"
                 loading={createMutation.isPending || updateMutation.isPending}
-                disabled={busy || refsFailedOrPending}
+                disabled={busy || refsFailedOrPending || !!existingSlotPlan}
               >
                 {plan ? 'Save changes' : 'Save plan'}
               </Button>
@@ -659,33 +675,13 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
           {apiError && <Banner severity="danger">{apiError}</Banner>}
 
           {isDateOutsideRange && extraPlansQ.isError && (
-            <Banner severity="warning">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                <span>Couldn&apos;t load overlap checks for {formatShortDay(businessDate)}.</span>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="xs"
-                  onClick={() => void extraPlansQ.refetch()}
-                >
-                  Retry
-                </Button>
-              </div>
-            </Banner>
-          )}
-
-          {draftConflicts.length > 0 && (
             <Banner
               severity="warning"
-              title={`${draftConflicts.length} overlap warning${draftConflicts.length === 1 ? '' : 's'} (non-blocking)`}
+              actionLabel="Retry"
+              onAction={() => void extraPlansQ.refetch()}
             >
-              <ul className="m-0 flex list-disc flex-col gap-0.5 pl-4 text-[12px]">
-                {draftConflicts.map((c, idx) => (
-                  <li key={`${c.conflictingPlanId}-${c.resourceType}-${c.resourceId}-${idx}`}>
-                    {describeConflict(c, conflictLookup)}
-                  </li>
-                ))}
-              </ul>
+              Overlap and duplicate-slot checks are temporarily unavailable for{' '}
+              {formatShortDay(businessDate)} (the server still enforces slot uniqueness on save).
             </Banner>
           )}
 
@@ -736,6 +732,43 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
             </Field>
           </div>
 
+          {existingSlotPlan && (
+            <Banner
+              severity="danger"
+              actionLabel={
+                onEditPlan
+                  ? existingSlotPlan.status === 'OPENED'
+                    ? 'View existing plan'
+                    : 'Edit existing plan'
+                  : undefined
+              }
+              onAction={onEditPlan ? () => onEditPlan(existingSlotPlan) : undefined}
+            >
+              {existingSlotPlan.status === 'OPENED' ? (
+                <>
+                  An opened shift plan already exists for{' '}
+                  <strong>{selectedTemplate?.name ?? existingSlotPlan.templateName}</strong> on{' '}
+                  <strong>{formatShortDay(businessDate)}</strong>. Pick another template or date, or
+                  view the existing plan.
+                </>
+              ) : existingSlotPlan.status === 'SKIPPED' ? (
+                <>
+                  A skipped shift plan already exists for{' '}
+                  <strong>{selectedTemplate?.name ?? existingSlotPlan.templateName}</strong> on{' '}
+                  <strong>{formatShortDay(businessDate)}</strong>. Pick another template or date, or
+                  edit the existing plan to restore or delete it.
+                </>
+              ) : (
+                <>
+                  A shift plan already exists for{' '}
+                  <strong>{selectedTemplate?.name ?? existingSlotPlan.templateName}</strong> on{' '}
+                  <strong>{formatShortDay(businessDate)}</strong>. Pick another template or date, or
+                  edit the existing plan.
+                </>
+              )}
+            </Banner>
+          )}
+
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">
@@ -746,6 +779,21 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
               </span>
             </div>
 
+            {draftConflicts.length > 0 && (
+              <Banner
+                severity="warning"
+                title={`${draftConflicts.length} overlap warning${draftConflicts.length === 1 ? '' : 's'} (non-blocking)`}
+              >
+                <ul className="m-0 flex list-disc flex-col gap-0.5 pl-4 text-[12px]">
+                  {draftConflicts.map((c, idx) => (
+                    <li key={`${c.conflictingPlanId}-${c.resourceType}-${c.resourceId}-${idx}`}>
+                      {describeConflict(c, conflictLookup)}
+                    </li>
+                  ))}
+                </ul>
+              </Banner>
+            )}
+
             {assignmentError && (
               <p role="alert" className="text-[12px] text-danger-fg">
                 {assignmentError}
@@ -753,7 +801,7 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
             )}
 
             {duOptions.length === 0 ? (
-              <Panel className="p-3 text-[12px] text-ink-muted">
+              <Panel flush className="p-3 text-[12px] text-ink-muted">
                 No active Dispensers configured at this station.
               </Panel>
             ) : (
@@ -778,6 +826,7 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
                   return (
                     <Panel
                       key={du.id}
+                      flush
                       className={
                         duHasConflict
                           ? 'border-warning-fg/50 bg-warning-bg/30 p-3'
@@ -877,7 +926,7 @@ const ShiftPlanDrawerBody: React.FC<ShiftPlanDrawerProps> = ({
           </div>
 
           {terminalOptions.length > 0 && (
-            <Panel className="p-3" role="group" aria-label="Shift-wide shared terminals">
+            <Panel flush className="p-3" role="group" aria-label="Shift-wide shared terminals">
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">

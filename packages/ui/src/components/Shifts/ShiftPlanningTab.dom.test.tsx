@@ -958,4 +958,72 @@ describe('Shift Planning Tab & Bridge (#903)', () => {
       expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined();
     });
   });
+
+  it('shows inline duplicate-slot banner, hides redundant overlap warnings, disables Save, and switches to edit mode', async () => {
+    const client = createTestQueryClient();
+    seedStatic(client);
+    client.setQueryData(queryKeys.shiftPlans('st-1', '2026-10-13', '2026-10-15'), {
+      plans: [planMorning],
+      warnings: [],
+    });
+
+    renderWithProviders(
+      <ShiftPlanningTab
+        stationId="st-1"
+        currentBusinessDate="2026-10-14"
+        dayStartsAt="06:00"
+        canPlan
+        canOpen
+      />,
+      { queryClient: client },
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Plan shift/i }));
+
+    // Default template is Morning 8h on 2026-10-14, which already exists.
+    await waitFor(() => {
+      expect(screen.getByText(/A shift plan already exists for/i)).toBeDefined();
+    });
+    expect(screen.queryByText(/overlap warning/i)).toBeNull();
+    expect((screen.getByRole('button', { name: 'Save plan' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit existing plan' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Save changes' })).toBeDefined();
+    });
+    expect(screen.queryByText(/A shift plan already exists for/i)).toBeNull();
+  });
+
+  it('uses "View existing plan" copy when the duplicate slot is already OPENED', async () => {
+    const client = createTestQueryClient();
+    seedStatic(client);
+    client.setQueryData(queryKeys.shiftPlans('st-1', '2026-10-13', '2026-10-15'), {
+      plans: [{ ...planMorning, status: 'OPENED', openedShiftId: 'shift-1' }],
+      warnings: [],
+    });
+
+    renderWithProviders(
+      <ShiftPlanningTab
+        stationId="st-1"
+        currentBusinessDate="2026-10-14"
+        dayStartsAt="06:00"
+        canPlan
+        canOpen
+      />,
+      { queryClient: client },
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Plan shift/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/An opened shift plan already exists for/i)).toBeDefined();
+    });
+    expect(screen.getByRole('button', { name: 'View existing plan' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Edit existing plan' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Save plan' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
 });
